@@ -1,0 +1,36 @@
+:root {
+  --bg: #fbfbfa;
+  --panel: #f0efec;
+  --text: #1f1f1d;
+  --muted: #6b6a66;
+  --border: #d9d7d2;
+  --accent: #2f6fbf;
+  --tile-grid: rgba(0, 0, 0, 0.08);
+  color-scheme: light dark;
+  font-family: system-ui, sans-serif;
+  font-size: 14px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1b1b1a;
+    --panel: #252523;
+    --text: #ecebe8;
+    --muted: #a3a19c;
+    --border: #3a3936;
+    --accent: #7aa9e6;
+    --tile-grid: rgba(255, 255, 255, 0.08);
+  }
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}

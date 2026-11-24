@@ -1,0 +1,18 @@
+# Example cfedit-server configuration. Copy to cfedit.toml and adjust.
+
+listen = "127.0.0.1:8080"
+
+# Built web client (cd web && npm ci && npm run build). Leave out to serve
+# only the API, e.g. when using `npm run dev` with its proxy.
+web_dir = "web/dist"
+
+# Git working clones. cfedit reads their checked-out branch.
+[[repository]]
+name = "crossfire-maps"
+path = "/srv/cfedit/crossfire-maps"
+mount = "maps"
+
+[[repository]]
+name = "crossfire-arch"
+path = "/srv/cfedit/crossfire-arch"
+mount = "arch"
