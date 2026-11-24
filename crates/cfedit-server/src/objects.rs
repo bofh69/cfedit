@@ -1,0 +1,243 @@
+//! Editor objects: random groups, shape groups, prefabs and palettes,
+//! stored in the database rather than in git. Each belongs to a user and is
+//! private or shared; everyone sees their own and the shared ones, and only
+//! the owner can change or delete one (others copy it instead).
+//!
+//! The server keeps each definition as opaque JSON; the editor knows its
+//! shape.
+
+use crate::api::{ApiError, ApiResult, SharedState, bad_request};
+use crate::copies::LOCAL_USER;
+use axum::{
+    Json, Router,
+    extract::{Path, Query, State},
+    http::StatusCode,
+    routing::{get, put},
+};
+use serde::{Deserialize, Serialize};
+use serde_json::value::RawValue;
+
+/// Largest definition, as JSON; prefabs of big areas are the largest.
+pub const MAX_DATA: usize = 1024 * 1024;
+const MAX_NAME: usize = 200;
+const KINDS: [&str; 4] = ["random", "shape", "prefab", "palette"];
+
+pub fn router() -> Router<SharedState> {
+    Router::new()
+        .route("/editor-objects", get(list).post(create))
+        .route("/editor-objects/{id}", put(update).get(show).delete(remove))
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct Row {
+    id: i64,
+    owner_id: i64,
+    owner: String,
+    kind: String,
+    name: String,
+    shared: bool,
+    data: String,
+    version: i64,
+    created_at: String,
+    updated_at: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct EditorObject {
+    pub id: i64,
+    pub kind: String,
+    pub name: String,
+    pub shared: bool,
+    /// The owner's display name.
+    pub owner: String,
+    /// Whether the current user owns it, and so may change it.
+    pub mine: bool,
+    pub version: i64,
+    pub created_at: String,
+    pub updated_at: String,
+    pub data: Box<RawValue>,
+}
+
+impl TryFrom<Row> for EditorObject {
+    type Error = ApiError;
+    fn try_from(r: Row) -> ApiResult<Self> {
+        let data = RawValue::from_string(r.data).map_err(|_| {
+            ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "stored data is not JSON")
+        })?;
+        Ok(EditorObject {
+            id: r.id,
+            kind: r.kind,
+            name: r.name,
+            shared: r.shared,
+            owner: r.owner,
+            mine: r.owner_id == LOCAL_USER,
+            version: r.version,
+            created_at: r.created_at,
+            updated_at: r.updated_at,
+            data,
+        })
+    }
+}
+
+#[derive(Deserialize)]
+struct ListQuery {
+    kind: Option<String>,
+}
+
+async fn list(
+    State(state): State<SharedState>,
+    Query(q): Query<ListQuery>,
+) -> ApiResult<Json<Vec<EditorObject>>> {
+    if let Some(k) = &q.kind
+        && !KINDS.contains(&k.as_str())
+    {
+        return Err(bad_request("unknown kind"));
+    }
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT o.id, o.owner_id, u.display_name AS owner, o.kind, o.name, \
+         o.shared, o.data, o.version, o.created_at, o.updated_at \
+         FROM editor_object o JOIN user u ON u.id = o.owner_id \
+         WHERE (o.owner_id = ? OR o.shared = 1) AND (? IS NULL OR o.kind = ?) \
+         ORDER BY o.kind, o.name COLLATE NOCASE, o.id",
+    )
+    .bind(LOCAL_USER)
+    .bind(&q.kind)
+    .bind(&q.kind)
+    .fetch_all(&state.store.pool)
+    .await?;
+    Ok(Json(
+        rows.into_iter()
+            .map(EditorObject::try_from)
+            .collect::<ApiResult<_>>()?,
+    ))
+}
+
+/// An object the current user can see, or 404.
+async fn load(state: &SharedState, id: i64) -> ApiResult<EditorObject> {
+    let row: Option<Row> = sqlx::query_as(
+        "SELECT o.id, o.owner_id, u.display_name AS owner, o.kind, o.name, \
+         o.shared, o.data, o.version, o.created_at, o.updated_at \
+         FROM editor_object o JOIN user u ON u.id = o.owner_id \
+         WHERE o.id = ? AND (o.owner_id = ? OR o.shared = 1)",
+    )
+    .bind(id)
+    .bind(LOCAL_USER)
+    .fetch_optional(&state.store.pool)
+    .await?;
+    row.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such editor object"))?
+        .try_into()
+}
+
+async fn show(
+    State(state): State<SharedState>,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<EditorObject>> {
+    Ok(Json(load(&state, id).await?))
+}
+
+#[derive(Deserialize)]
+struct NewObject {
+    kind: String,
+    name: String,
+    #[serde(default)]
+    shared: bool,
+    data: Box<RawValue>,
+}
+
+fn check(name: &str, data: &RawValue) -> ApiResult<()> {
+    if name.trim().is_empty() || name.len() > MAX_NAME {
+        return Err(bad_request("the name must be 1 to 200 characters"));
+    }
+    if data.get().len() > MAX_DATA {
+        return Err(ApiError::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "definition too large",
+        ));
+    }
+    if !data.get().trim_start().starts_with('{') {
+        return Err(bad_request("data must be a JSON object"));
+    }
+    Ok(())
+}
+
+async fn create(
+    State(state): State<SharedState>,
+    Json(o): Json<NewObject>,
+) -> ApiResult<(StatusCode, Json<EditorObject>)> {
+    if !KINDS.contains(&o.kind.as_str()) {
+        return Err(bad_request("unknown kind"));
+    }
+    check(&o.name, &o.data)?;
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO editor_object (owner_id, kind, name, shared, data) \
+         VALUES (?, ?, ?, ?, ?) RETURNING id",
+    )
+    .bind(LOCAL_USER)
+    .bind(&o.kind)
+    .bind(o.name.trim())
+    .bind(o.shared)
+    .bind(o.data.get())
+    .fetch_one(&state.store.pool)
+    .await?;
+    Ok((StatusCode::CREATED, Json(load(&state, id).await?)))
+}
+
+#[derive(Deserialize)]
+struct Update {
+    name: String,
+    shared: bool,
+    data: Box<RawValue>,
+    /// The version the change was made to; a newer one is a conflict.
+    version: i64,
+}
+
+async fn update(
+    State(state): State<SharedState>,
+    Path(id): Path<i64>,
+    Json(u): Json<Update>,
+) -> ApiResult<Json<EditorObject>> {
+    check(&u.name, &u.data)?;
+    let current = load(&state, id).await?;
+    if !current.mine {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "only the owner can change this; make a copy instead",
+        ));
+    }
+    let done = sqlx::query(
+        "UPDATE editor_object SET name = ?, shared = ?, data = ?, version = version + 1, \
+         updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') \
+         WHERE id = ? AND owner_id = ? AND version = ?",
+    )
+    .bind(u.name.trim())
+    .bind(u.shared)
+    .bind(u.data.get())
+    .bind(id)
+    .bind(LOCAL_USER)
+    .bind(u.version)
+    .execute(&state.store.pool)
+    .await?;
+    if done.rows_affected() == 0 {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "it was changed elsewhere; reload it and try again",
+        ));
+    }
+    Ok(Json(load(&state, id).await?))
+}
+
+async fn remove(State(state): State<SharedState>, Path(id): Path<i64>) -> ApiResult<StatusCode> {
+    let current = load(&state, id).await?;
+    if !current.mine {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "only the owner can delete this",
+        ));
+    }
+    sqlx::query("DELETE FROM editor_object WHERE id = ? AND owner_id = ?")
+        .bind(id)
+        .bind(LOCAL_USER)
+        .execute(&state.store.pool)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}

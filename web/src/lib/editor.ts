@@ -114,11 +114,14 @@ function connected(
  *   (x, y), or none; that object is replaced, or the arch is added on
  *   empty tiles. Floor arches cannot be used.
  *
+ * `arch` can also be a function that picks the arch for each tile (from a
+ * random group); the caller then chooses a layer that suits its arches.
+ *
  * Returns the new document and the number of tiles changed.
  */
 export function floodFill(
   doc: MapDocument,
-  arch: string,
+  arch: string | (() => string | undefined),
   x: number,
   y: number,
   width: number,
@@ -126,8 +129,10 @@ export function floodFill(
   index: ArchIndex | null,
   layer: FillLayer = "floor",
 ): { doc: MapDocument; tiles: number } {
-  const floorArch = archIsFloor(arch, index);
-  if (layer === "floor" ? !floorArch : floorArch) return { doc, tiles: 0 };
+  if (typeof arch === "string") {
+    const floorArch = archIsFloor(arch, index);
+    if (layer === "floor" ? !floorArch : floorArch) return { doc, tiles: 0 };
+  }
   // Index the layer once instead of scanning the map per tile: the arch
   // on the layer per tile, and the objects a fill would replace.
   const key = new Map<number, string>();
@@ -151,12 +156,16 @@ export function floodFill(
   const area = connected(keyOf, x, y, width, height);
   const remove = new Set<number>();
   for (const k of area) for (const id of replaced.get(k) ?? []) remove.add(id);
-  const create = (k: number) =>
-    MapObject.create(arch, k % width, Math.floor(k / width), doc.newline);
+  const create = (k: number): MapObject[] => {
+    const a = typeof arch === "string" ? arch : arch();
+    return a
+      ? [MapObject.create(a, k % width, Math.floor(k / width), doc.newline)]
+      : [];
+  };
   if (layer === "top") {
     // The new objects go on top of what is left on each tile.
     return {
-      doc: doc.remove(remove).add([...area].map(create)),
+      doc: doc.remove(remove).add([...area].flatMap(create)),
       tiles: area.size,
     };
   }
@@ -166,7 +175,7 @@ export function floodFill(
     .filter((o) => !remove.has(o.id) && area.has(o.view.y * width + o.view.x));
   for (const o of others) remove.add(o.id);
   return {
-    doc: doc.remove(remove).add([...[...area].map(create), ...others]),
+    doc: doc.remove(remove).add([...[...area].flatMap(create), ...others]),
     tiles: area.size,
   };
 }

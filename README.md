@@ -6,7 +6,7 @@ See [DESIGN.md](DESIGN.md) for the design.
 
 ## Status
 
-Milestone 1 (formats and git mirror) is done, and most of milestone 2 (private copies and the map editor):
+Milestone 1 (formats and git mirror) is done, most of milestone 2 (private copies and the map editor), and the first part of milestone 3 (editor objects):
 
 - `crates/cf-formats`: lossless parser and serialiser for map and arch files. Every map in crossfire-maps and every `.arc` file in crossfire-arch parses and re-serialises byte for byte (checked in CI).
 - `crates/cfedit-server`:
@@ -15,12 +15,16 @@ Milestone 1 (formats and git mirror) is done, and most of milestone 2 (private c
   - private copies stored in SQLite plus a content-addressed blob store: start a copy from the branch head or any older commit (or a new file), save numbered versions (with a check that stops two tabs overwriting each other), restore an old version, discard, and bring in changes made in git since the copy started. Maps merge object by object (`cf_formats::merge_maps`), so edits to different objects, or objects added on both sides, never clash; other files use git's line merge. On a conflict nothing changes and the conflicting objects are listed.
 - `web`: a Svelte 5 + TypeScript + Vite client with a file tree (folders start collapsed; search shows matching files with their folders open), a resizable file panel, a map view drawn with the real arch images (multi-tile objects and floor smoothing included; Ctrl+wheel zooms the map), a tile inspector that shows where exits and teleporters lead (arrows on the same map; links to follow them to other maps, or double-click the exit; red rings for exits to maps that do not exist), the edges of the maps a tiled map joins onto (`tile_path_1`..`4`, as on the world maps) drawn dimmed around it, where double-clicking moves to that map in the viewer or to your copy of it in the editor, History and Source tabs under each file (read-only views of old versions from the history), and a copy editor with:
   - a visual map editor: select a tile or drag out an area; inspect tiles and edit object attributes; move the selection (Move tool or arrow keys), copy, cut, paste and delete it; paint (drag paints every tile; a floor replaces the tile's floor), erase (or right-click), flood fill on the floor layer or the top-object layer, pick an arch from the map (or Alt+click), an arch palette with search and recently used arches, map properties (name, size, region, difficulty), and undo/redo;
+  - editor objects, stored in the database (not in git), private or shared, in a Groups and a Prefabs tab next to the arches:
+    - random groups: arches with weights (shown as percentages); Paint and Fill pick one per tile;
+    - shape groups: 16 pieces, one per way of joining the four neighbours, so drawing gives corners, T pieces and crossings; erasing re-joins the neighbours; Fill re-tiles the walls in the selection (joining a rough wall, or swapping one wall style for another). The wall families in crossfire-arch (`bwall`, `dwall`, `stwall`, … 37 of them) are built in, and can be copied to change;
+    - prefabs: “Save as prefab” on a selection, then stamp it with Paint;
   - a text editor for any file;
   - versions with view and restore, and a “Bring in changes from git” button when the file has changed in git since the copy started.
 
   The editor changes only the lines it touches: unchanged objects keep their exact text, and new objects are added at the end of the file. The browser has its own map model (`web/src/lib/mapdoc.ts`) instead of the WASM build of `cf-formats` that DESIGN.md plans; CI checks that it also round-trips every map in crossfire-maps.
 
-Not there yet: in the map editor, shape groups and the other editor objects, editing messages and inventories visually, mirroring and rotating; users and permissions, reviews and commits, and sync. Copies all belong to one built-in local user, and every file is readable by anyone who can reach the server, so run it only on a trusted network for now.
+Not there yet: in the map editor, palettes (and importing the pickmaps), the magic-wand selection, rectangle and line tools, editing messages and inventories visually, mirroring and rotating; users and permissions, reviews and commits, and sync. Copies all belong to one built-in local user, and every file is readable by anyone who can reach the server, so run it only on a trusted network for now.
 
 ## Running it
 
@@ -62,6 +66,8 @@ To run it by hand instead, copy `cfedit.example.toml` to `cfedit.toml`, set the 
 | `POST /api/v1/copies/{id}/rebase` | Merge the changes made in git since the copy started; 409 with `details` on conflicts |
 | `POST /api/v1/copies/{id}/restore` | `{"version": n}`: save an old version's content as the new current version |
 | `GET /api/v1/copies/{id}/map?version=`, `POST /api/v1/parse/map` | Map view of a copy version, or of map text sent in the body |
+| `GET /api/v1/editor-objects?kind=`, `POST /api/v1/editor-objects` | Your own and shared editor objects (`random`, `shape`, `prefab`, `palette`); create one: `{"kind", "name", "shared", "data"}` |
+| `GET`, `PUT`, `DELETE /api/v1/editor-objects/{id}` | Show, change (`{"name", "shared", "data", "version"}`; 409 if changed elsewhere) or delete one; only the owner may change or delete |
 
 These paths differ from the sketch in DESIGN.md (`/files/{path}/content` and so on), because a path parameter that can hold slashes has to come last in the route.
 

@@ -4,6 +4,7 @@ pub mod api;
 pub mod archindex;
 pub mod config;
 pub mod copies;
+pub mod objects;
 pub mod paths;
 pub mod repo;
 pub mod store;

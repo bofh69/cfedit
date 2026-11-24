@@ -41,6 +41,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/hooks/git/{name}", post(webhook))
         .route("/parse/map", post(parse_map))
         .merge(crate::copies::router())
+        .merge(crate::objects::router())
         .with_state(state)
 }
 

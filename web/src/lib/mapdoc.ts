@@ -210,6 +210,15 @@ export class MapObject {
     return new MapObject(lines, this.id);
   }
 
+  /** A copy of another arch, keeping its attributes and its id. */
+  withArch(arch: string, newline: string): MapObject {
+    const [first, ...rest] = this.lines;
+    return new MapObject(
+      [`arch ${arch}${terminator(first ?? "") || newline}`, ...rest],
+      this.id,
+    );
+  }
+
   /** A copy moved to (x, y); zero coordinates are left out, as in map files. */
   movedTo(x: number, y: number, newline: string): MapObject {
     return this.withAttr("x", x === 0 ? null : String(x), newline).withAttr(

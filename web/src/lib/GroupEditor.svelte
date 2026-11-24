@@ -1,0 +1,444 @@
+<script lang="ts">
+  // Edits a random group, a shape group or a prefab's name and sharing,
+  // in a dialog.
+  import type { ArchIndex } from "./api";
+  import { archThumb } from "./brush";
+  import {
+    builtinShapes,
+    emptySlots,
+    percentages,
+    SLOT_GLYPHS,
+    SLOT_NAMES,
+    type Piece,
+    type RandomGroup,
+    type ShapeGroup,
+  } from "./groups";
+  import { ofKind, removeObject, saveObject } from "./library.svelte";
+  import type { Editing } from "./brush";
+
+  let {
+    editing,
+    index,
+    onclose,
+  }: {
+    editing: Editing;
+    index: ArchIndex | null;
+    /** Called when done, with the saved object's id if one was saved. */
+    onclose: (savedId?: number) => void;
+  } = $props();
+
+  // A working copy; nothing changes until Save.
+  // svelte-ignore state_referenced_locally
+  let name = $state(editing.name);
+  // svelte-ignore state_referenced_locally
+  let shared = $state(editing.shared);
+  // svelte-ignore state_referenced_locally
+  let random = $state<RandomGroup>(
+    editing.kind === "random"
+      ? ($state.snapshot(editing.data) as RandomGroup)
+      : { entries: [] },
+  );
+  // svelte-ignore state_referenced_locally
+  let shape = $state<ShapeGroup>(
+    editing.kind === "shape"
+      ? normaliseShape($state.snapshot(editing.data) as ShapeGroup)
+      : { slots: Array<Piece | null>(16).fill(null), joins: [] },
+  );
+  let joinsText = $state((shape.joins ?? []).join(" "));
+  let error = $state<string | null>(null);
+  let busy = $state(false);
+  let dialog: HTMLDialogElement | undefined = $state();
+
+  $effect(() => {
+    dialog?.showModal();
+  });
+
+  function normaliseShape(g: ShapeGroup): ShapeGroup {
+    const slots = Array.from({ length: 16 }, (_, i) => g.slots?.[i] ?? null);
+    return { slots, joins: g.joins ?? [] };
+  }
+
+  const archNames = $derived(index ? Object.keys(index.arches).sort() : []);
+  const randoms = $derived(
+    ofKind<RandomGroup>("random").filter((o) => o.id !== editing.id),
+  );
+  const families = $derived(index ? builtinShapes(index) : []);
+  const pct = $derived(percentages(random.entries));
+  const canSave = $derived(editing.mine || editing.id === undefined);
+
+  // Slots laid out like the design document's tables: ends and straights,
+  // then corners and T pieces.
+  const ORDER = [0, 1, 2, 4, 8, 5, 10, 15, 3, 6, 12, 9, 7, 11, 13, 14];
+
+  function slotKind(p: Piece | null): "arch" | "random" {
+    return p && typeof p === "object" ? "random" : "arch";
+  }
+
+  function fromFamily(family: string) {
+    const f = families.find((x) => x.family === family);
+    if (!f) return;
+    shape.slots = [...f.group.slots];
+    if (!name.trim()) name = family;
+  }
+
+  async function save(asCopy = false) {
+    error = null;
+    busy = true;
+    try {
+      let data: unknown = editing.data;
+      if (editing.kind === "random") {
+        data = {
+          entries: random.entries
+            .map((e) => ({ arch: e.arch.trim(), weight: Number(e.weight) }))
+            .filter((e) => e.arch && e.weight > 0),
+        };
+      } else if (editing.kind === "shape") {
+        data = {
+          slots: shape.slots.map((p) =>
+            typeof p === "string" ? p.trim() || null : p,
+          ),
+          joins: joinsText.split(/[\s,]+/).filter(Boolean),
+        };
+      }
+      const copy = asCopy || !canSave;
+      const saved = await saveObject({
+        id: copy ? undefined : editing.id,
+        kind: editing.kind,
+        name: copy && name === editing.name ? `${name} (copy)` : name,
+        shared,
+        data,
+        version: editing.version,
+      });
+      dialog?.close();
+      onclose(saved.id);
+    } catch (e) {
+      error = (e as Error).message;
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function remove() {
+    if (editing.id === undefined) return;
+    if (!confirm(`Delete “${editing.name}”? This cannot be undone.`)) return;
+    busy = true;
+    try {
+      await removeObject(editing.id);
+      dialog?.close();
+      onclose();
+    } catch (e) {
+      error = (e as Error).message;
+    } finally {
+      busy = false;
+    }
+  }
+
+  const title = $derived(
+    { random: "Random group", shape: "Shape group", prefab: "Prefab" }[
+      editing.kind as "random" | "shape" | "prefab"
+    ] ?? "Editor object",
+  );
+</script>
+
+<datalist id="cfedit-arch-names">
+  {#each archNames as a (a)}<option value={a}></option>{/each}
+</datalist>
+
+<dialog bind:this={dialog} onclose={() => onclose()}>
+  <form method="dialog" onsubmit={(e) => e.preventDefault()}>
+    <h2>{editing.id === undefined ? `New ${title.toLowerCase()}` : title}</h2>
+    {#if !canSave}
+      <p class="muted">
+        This belongs to someone else, or is built in; saving makes your own
+        copy.
+      </p>
+    {/if}
+    <div class="meta">
+      <label>
+        Name <input bind:value={name} required maxlength="200" />
+      </label>
+      <label title="Shared objects can be used by everyone who edits maps">
+        <input type="checkbox" bind:checked={shared} /> Shared
+      </label>
+    </div>
+
+    {#if editing.kind === "random"}
+      <p class="muted">
+        Each tile gets one of these, picked by weight. Give an arch twice the
+        weight to make it twice as likely.
+      </p>
+      <table class="entries">
+        <thead>
+          <tr><th></th><th>Arch</th><th>Weight</th><th>Share</th><th></th></tr>
+        </thead>
+        <tbody>
+          {#each random.entries as e, i (i)}
+            {@const src = archThumb(e.arch, index)}
+            <tr>
+              <td class="thumb">
+                {#if src}<img {src} alt="" />{/if}
+              </td>
+              <td>
+                <input
+                  bind:value={e.arch}
+                  list="cfedit-arch-names"
+                  aria-label="Arch"
+                />
+              </td>
+              <td>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  bind:value={e.weight}
+                  aria-label="Weight"
+                  class="num"
+                />
+              </td>
+              <td class="pct">{pct[i]?.toFixed(1)}%</td>
+              <td>
+                <button
+                  type="button"
+                  class="link"
+                  title="Remove"
+                  onclick={() =>
+                    (random.entries = random.entries.filter((_, j) => j !== i))}
+                >
+                  ✕
+                </button>
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+      <button
+        type="button"
+        onclick={() =>
+          (random.entries = [...random.entries, { arch: "", weight: 1 }])}
+      >
+        Add arch
+      </button>
+    {:else if editing.kind === "shape"}
+      <p class="muted">
+        Each slot is the piece for one way of joining the neighbours (lines show
+        the joined sides, north up). Empty slots fall back to the nearest piece.
+      </p>
+      {#if families.length > 0}
+        <label>
+          Fill the slots from a wall family
+          <select
+            onchange={(e) => {
+              fromFamily(e.currentTarget.value);
+              e.currentTarget.value = "";
+            }}
+          >
+            <option value="">Choose…</option>
+            {#each families as f (f.family)}
+              <option value={f.family}>{f.family}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
+      <div class="slots">
+        {#each ORDER as m (m)}
+          {@const p = shape.slots[m] ?? null}
+          {@const src = typeof p === "string" ? archThumb(p, index) : null}
+          <div class="slot">
+            <div class="head" title={SLOT_NAMES[m]}>
+              <span class="glyph">{SLOT_GLYPHS[m]}</span>
+              {SLOT_NAMES[m]}
+              {#if src}<img {src} alt="" />{/if}
+            </div>
+            {#if slotKind(p) === "arch"}
+              <input
+                value={(p as string | null) ?? ""}
+                list="cfedit-arch-names"
+                aria-label={`${SLOT_NAMES[m]} arch`}
+                oninput={(e) =>
+                  (shape.slots[m] = e.currentTarget.value || null)}
+              />
+            {/if}
+            {#if randoms.length > 0}
+              <select
+                aria-label={`${SLOT_NAMES[m]}: random group`}
+                value={p && typeof p === "object" ? String(p.random) : ""}
+                onchange={(e) => {
+                  const v = e.currentTarget.value;
+                  shape.slots[m] = v ? { random: Number(v) } : null;
+                }}
+              >
+                <option value="">
+                  {p && typeof p === "object"
+                    ? "an arch"
+                    : "or a random group…"}
+                </option>
+                {#each randoms as r (r.id)}
+                  <option value={String(r.id)}>{r.name}</option>
+                {/each}
+              </select>
+            {/if}
+          </div>
+        {/each}
+      </div>
+      <label class="joins">
+        Also joins to (arch names, e.g. doors)
+        <input bind:value={joinsText} placeholder="door_1 door_2" />
+      </label>
+      {#if emptySlots(shape).length > 0 && emptySlots(shape).length < 16}
+        <p class="warn">
+          Empty: {emptySlots(shape).join(", ")}.
+        </p>
+      {/if}
+    {:else}
+      <p class="muted">
+        {(editing.data as { width?: number }).width} × {(
+          editing.data as { height?: number }
+        ).height} tiles, {(editing.data as { objects?: unknown[] }).objects
+          ?.length ?? 0} objects.
+      </p>
+    {/if}
+
+    {#if error}<p class="error">{error}</p>{/if}
+    <div class="buttons">
+      {#if editing.id !== undefined && editing.mine}
+        <button type="button" class="danger" disabled={busy} onclick={remove}>
+          Delete
+        </button>
+      {/if}
+      <span class="grow"></span>
+      <button
+        type="button"
+        onclick={() => {
+          dialog?.close();
+        }}
+      >
+        Cancel
+      </button>
+      {#if editing.id !== undefined && editing.mine}
+        <button type="button" disabled={busy} onclick={() => save(true)}>
+          Save as a copy
+        </button>
+      {/if}
+      <button
+        type="button"
+        class="primary"
+        disabled={busy || !name.trim()}
+        onclick={() => save()}
+      >
+        {canSave ? "Save" : "Save my copy"}
+      </button>
+    </div>
+  </form>
+</dialog>
+
+<style>
+  dialog {
+    max-width: min(860px, 94vw);
+    width: 100%;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--bg);
+    color: var(--text);
+    padding: 16px 20px;
+  }
+  dialog::backdrop {
+    background: rgba(0, 0, 0, 0.4);
+  }
+  h2 {
+    margin: 0 0 12px;
+    font-size: 16px;
+  }
+  .meta {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+  }
+  input:not([type="checkbox"]),
+  select {
+    padding: 4px 6px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--bg);
+    color: inherit;
+    min-width: 0;
+  }
+  .num {
+    width: 70px;
+  }
+  .entries td,
+  .entries th {
+    padding: 2px 6px 2px 0;
+    text-align: left;
+  }
+  .thumb img,
+  .head img {
+    width: 24px;
+    height: 24px;
+    image-rendering: pixelated;
+    object-fit: contain;
+  }
+  .thumb {
+    width: 28px;
+  }
+  .pct {
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .slots {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+    gap: 8px;
+    margin: 8px 0;
+  }
+  .slot {
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--muted);
+    min-height: 24px;
+  }
+  .glyph {
+    font-family: ui-monospace, monospace;
+    font-size: 16px;
+    color: var(--text);
+  }
+  .joins {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .buttons {
+    display: flex;
+    gap: 8px;
+    margin-top: 16px;
+  }
+  .grow {
+    flex: 1;
+  }
+  .muted {
+    color: var(--muted);
+  }
+  .warn {
+    color: #b9770e;
+  }
+  .error {
+    color: #c0392b;
+  }
+  .link {
+    border: 0;
+    background: none;
+    cursor: pointer;
+    color: var(--muted);
+  }
+</style>

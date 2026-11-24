@@ -5,7 +5,7 @@
 </script>
 
 <script lang="ts">
-  import ArchPalette from "./ArchPalette.svelte";
+  import BrushPanel from "./BrushPanel.svelte";
   import MapCanvas from "./MapCanvas.svelte";
   import { faceUrl, type ArchIndex } from "./api";
   import {
@@ -25,6 +25,24 @@
     type Rect,
   } from "./editor";
   import { objectFace } from "./faces";
+  import { type Brush } from "./brush";
+  import {
+    builtinShapes,
+    drawShape,
+    pickRandom,
+    rejoinAround,
+    retile,
+    rng,
+    shapeArches,
+    type RandomGroup,
+    type ShapeGroup,
+  } from "./groups";
+  import {
+    library,
+    loadLibrary,
+    randomGroup,
+    saveObject,
+  } from "./library.svelte";
   import { MapDocument, type MapObject } from "./mapdoc";
   import type { TileEvent } from "./tiles";
 
@@ -71,7 +89,7 @@
       id: "paint",
       label: "Paint",
       key: "b",
-      hint: "Click or drag to place the arch; a floor replaces the floor. Right-click erases",
+      hint: "Click or drag to draw with the brush (an arch, a group, or a prefab to stamp); a floor replaces the floor. Right-click erases",
     },
     {
       id: "erase",
@@ -97,12 +115,78 @@
   let parseError = $state<string | null>(null);
   let tool = $state<Tool>("select");
   let fillLayer = $state<FillLayer>("floor");
-  // Fill the layer the chosen arch belongs on; it can still be changed.
-  $effect(() => {
-    if (arch && index)
-      fillLayer = index.arches[arch]?.is_floor ? "floor" : "top";
+  let brush = $state<Brush | null>(null);
+  /** The brush's arch, when it is a single arch. */
+  const arch = $derived(brush?.kind === "arch" ? brush.arch : null);
+  void loadLibrary();
+
+  const builtins = $derived(index ? builtinShapes(index) : []);
+  const randomOf = (b: Brush | null): RandomGroup | undefined =>
+    b?.kind === "random" ? randomGroup(b.id) : undefined;
+  function shapeOf(b: Brush | null): ShapeGroup | undefined {
+    if (b?.kind !== "shape") return undefined;
+    if ("family" in b)
+      return builtins.find((f) => f.family === b.family)?.group;
+    return library.objects.find((o) => o.id === b.id && o.kind === "shape")
+      ?.data as ShapeGroup | undefined;
+  }
+  function prefabOf(b: Brush | null): Clip | undefined {
+    if (b?.kind !== "prefab") return undefined;
+    return library.objects.find((o) => o.id === b.id && o.kind === "prefab")
+      ?.data as Clip | undefined;
+  }
+  /** What the brush is called, for the toolbar. */
+  const brushName = $derived.by(() => {
+    if (!brush) return null;
+    if (brush.kind === "arch") return brush.arch;
+    if (brush.kind === "shape" && "family" in brush) return brush.family;
+    const id = brush.id;
+    return library.objects.find((o) => o.id === id)?.name ?? "(deleted)";
   });
-  let arch = $state<string | null>(null);
+  /** The pieces of every shape group, to find walls to re-tile. */
+  const allWalls = $derived(
+    new Set([
+      ...builtins.flatMap((b) =>
+        b.group.slots.filter((p) => typeof p === "string"),
+      ),
+      ...library.objects
+        .filter((o) => o.kind === "shape")
+        .flatMap((o) => [...shapeArches(o.data as ShapeGroup, randomGroup)]),
+    ] as string[]),
+  );
+  /** Picks the arches of one stroke, so they can be told apart from the next. */
+  let strokeRandom = rng(1);
+  const shapeContext = (width: number, height: number) => ({
+    width,
+    height,
+    lookup: randomGroup,
+    random: strokeRandom,
+  });
+
+  // Fill the layer the brush's arches belong on; it can still be changed.
+  $effect(() => {
+    const b = brush;
+    if (!b || !index) return;
+    const arches =
+      b.kind === "arch"
+        ? [b.arch]
+        : (randomOf(b)?.entries.map((e) => e.arch) ?? []);
+    if (arches.length === 0) return;
+    const floors = arches.every((a) => index.arches[a]?.is_floor);
+    fillLayer = floors ? "floor" : "top";
+  });
+
+  /** Where a prefab would be stamped, under the pointer. */
+  const stampGhost = $derived.by((): Rect | null => {
+    const clip = tool === "paint" ? prefabOf(brush) : undefined;
+    if (!clip || !hoverTile) return null;
+    return {
+      x0: hoverTile.x,
+      y0: hoverTile.y,
+      x1: hoverTile.x + clip.width - 1,
+      y1: hoverTile.y + clip.height - 1,
+    };
+  });
   let recent = $state<string[]>(loadRecent());
   let undo = $state.raw<MapDocument[]>([]);
   let redo = $state.raw<MapDocument[]>([]);
@@ -158,8 +242,15 @@
     }
   }
 
+  function chooseBrush(b: Brush) {
+    if (b.kind === "arch") return choose(b.arch);
+    brush = b;
+    if (tool === "pick" || tool === "select" || tool === "erase")
+      tool = "paint";
+  }
+
   function choose(a: string) {
-    arch = a;
+    brush = { kind: "arch", arch: a };
     recent = [a, ...recent.filter((r) => r !== a)].slice(0, 16);
     try {
       localStorage.setItem("cfedit.recentArches", JSON.stringify(recent));
@@ -215,6 +306,7 @@
     if (e.kind === "down") {
       strokeStart = doc;
       notice = null;
+      strokeRandom = rng((Math.random() * 2 ** 32) >>> 0);
     }
     const picking = e.alt || tool === "pick";
     if (picking || tool === "select" || readonly) {
@@ -274,39 +366,132 @@
     if (e.kind !== "up") {
       if (e.button === 2 || tool === "erase") {
         doc = erase(doc, x, y, e.shift);
-      } else if (tool === "paint") {
-        if (!arch) {
-          if (e.kind === "down")
-            notice = "Choose an arch in the palette first.";
-        } else {
-          doc = paint(doc, arch, x, y, index);
-        }
-      } else if (tool === "fill" && e.kind === "down") {
-        if (!arch) notice = "Choose an arch in the palette first.";
-        else {
-          const r = floodFill(
+        // Erasing a wall piece re-joins the pieces around it.
+        const g = shapeOf(brush);
+        if (g)
+          doc = rejoinAround(
             doc,
-            arch,
+            g,
             x,
             y,
-            view.width,
-            view.height,
-            index,
-            fillLayer,
+            shapeContext(view.width, view.height),
           );
-          const floor = index?.arches[arch]?.is_floor === true;
-          if (r.tiles === 0 && fillLayer === "floor" && !floor) {
-            notice = `${arch} is not a floor; fill the top layer to place it.`;
-          } else if (r.tiles === 0 && fillLayer === "top" && floor) {
-            notice = `${arch} is a floor; fill the floor layer to place it.`;
-          }
-          doc = r.doc;
-        }
+      } else if (tool === "paint") {
+        paintWithBrush(x, y, e.kind === "down");
+      } else if (tool === "fill" && e.kind === "down") {
+        fillWithBrush(x, y);
       }
     }
     if (e.kind === "up" && strokeStart) {
       commit(strokeStart);
       strokeStart = null;
+    }
+  }
+
+  function paintWithBrush(x: number, y: number, first: boolean) {
+    if (!doc || !view) return;
+    const b = brush;
+    if (!b) {
+      if (first) notice = "Choose an arch or a group in the panel first.";
+      return;
+    }
+    if (b.kind === "arch") {
+      doc = paint(doc, b.arch, x, y, index);
+    } else if (b.kind === "random") {
+      const g = randomOf(b);
+      const a = g && pickRandom(g, strokeRandom);
+      if (a) doc = paint(doc, a, x, y, index);
+      else if (first) notice = "That random group has no arches.";
+    } else if (b.kind === "shape") {
+      const g = shapeOf(b);
+      if (g)
+        doc = drawShape(doc, g, x, y, shapeContext(view.width, view.height));
+    } else if (first) {
+      // A prefab is stamped once per click, with its top-left corner here.
+      const clip = prefabOf(b);
+      if (!clip) return;
+      const r = pasteAt(doc, clip, x, y, view.width, view.height, index);
+      doc = r.doc;
+      if (r.skipped)
+        notice = `${r.skipped} object(s) fell outside the map and were left out.`;
+    }
+  }
+
+  function fillWithBrush(x: number, y: number) {
+    if (!doc || !view) return;
+    const b = brush;
+    if (!b) {
+      notice = "Choose an arch or a group in the panel first.";
+      return;
+    }
+    if (b.kind === "shape") {
+      const g = shapeOf(b);
+      if (!g) return;
+      if (!selection) {
+        notice =
+          "Select the area first: filling with a shape group re-tiles the walls in the selection.";
+        return;
+      }
+      const r = retile(
+        doc,
+        g,
+        selection,
+        allWalls,
+        shapeContext(view.width, view.height),
+      );
+      if (r.tiles === 0)
+        notice = "There are no walls in the selection to re-tile.";
+      doc = r.doc;
+      return;
+    }
+    if (b.kind === "prefab") {
+      notice = "Prefabs are stamped with the Paint tool.";
+      return;
+    }
+    const g = randomOf(b);
+    const what =
+      b.kind === "arch"
+        ? b.arch
+        : () => (g ? pickRandom(g, strokeRandom) : undefined);
+    const r = floodFill(
+      doc,
+      what,
+      x,
+      y,
+      view.width,
+      view.height,
+      index,
+      fillLayer,
+    );
+    if (b.kind === "arch" && r.tiles === 0) {
+      const floor = index?.arches[b.arch]?.is_floor === true;
+      if (fillLayer === "floor" && !floor)
+        notice = `${b.arch} is not a floor; fill the top layer to place it.`;
+      else if (fillLayer === "top" && floor)
+        notice = `${b.arch} is a floor; fill the floor layer to place it.`;
+    }
+    doc = r.doc;
+  }
+
+  async function savePrefab() {
+    if (!doc || !selection) return;
+    const clip = copyIn(doc, selection);
+    if (clip.objects.length === 0) {
+      notice = "The selection is empty.";
+      return;
+    }
+    const name = prompt("Name for the prefab:");
+    if (!name?.trim()) return;
+    try {
+      const saved = await saveObject({
+        kind: "prefab",
+        name: name.trim(),
+        shared: false,
+        data: clip,
+      });
+      notice = `Saved the prefab “${saved.name}”. Pick it in Prefabs and click with Paint to stamp it.`;
+    } catch (e) {
+      notice = (e as Error).message;
     }
   }
 
@@ -495,12 +680,21 @@
       </button>
       <span class="sep"></span>
       <span class="current">
-        {#if arch}
-          {@const src = thumb(arch)}
+        {#if brushName}
+          {@const src = arch ? thumb(arch) : null}
           {#if src}<img {src} alt="" />{/if}
-          {arch}
+          {#if brush && brush.kind !== "arch"}
+            <span class="muted">
+              {brush.kind === "prefab"
+                ? "prefab"
+                : brush.kind === "shape"
+                  ? "shape group"
+                  : "random group"}
+            </span>
+          {/if}
+          {brushName}
         {:else}
-          <span class="muted">no arch chosen</span>
+          <span class="muted">nothing chosen</span>
         {/if}
       </span>
     </div>
@@ -521,7 +715,7 @@
         {index}
         {onpointer}
         {selection}
-        {ghost}
+        ghost={ghost ?? stampGhost}
         inspector={false}
         settings="edit"
         {path}
@@ -543,8 +737,7 @@
     <aside>
       {#if !readonly}
         <section>
-          <h3>Arches</h3>
-          <ArchPalette {index} selected={arch} {recent} onselect={choose} />
+          <BrushPanel {index} {brush} {recent} onchoose={chooseBrush} />
         </section>
       {/if}
 
@@ -572,6 +765,12 @@
               Paste
             </button>
             <button onclick={deleteSelection} title="Delete">Delete</button>
+            <button
+              onclick={savePrefab}
+              title="Save what is in the selection as a prefab you can stamp elsewhere"
+            >
+              Save as prefab
+            </button>
           </div>
         {/if}
         {#if !selection}

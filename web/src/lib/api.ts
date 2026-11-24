@@ -266,3 +266,57 @@ export async function rebaseCopy(
   if (!res.ok) throw new Error(body.error ?? `${res.status}`);
   return { ok: true, version: body.version ?? null };
 }
+
+// ── Editor objects ──────────────────────────────────────────────────────
+
+export type EditorObjectKind = "random" | "shape" | "prefab" | "palette";
+
+export interface EditorObject<D = unknown> {
+  id: number;
+  kind: EditorObjectKind;
+  name: string;
+  shared: boolean;
+  /** The owner's display name. */
+  owner: string;
+  /** Whether the current user owns it and may change it. */
+  mine: boolean;
+  version: number;
+  created_at: string;
+  updated_at: string;
+  data: D;
+}
+
+const json = (body: unknown): RequestInit => ({
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify(body),
+});
+
+export async function listEditorObjects(): Promise<EditorObject[]> {
+  return (await request(`${BASE}/editor-objects`)).json() as Promise<
+    EditorObject[]
+  >;
+}
+
+export async function createEditorObject(o: {
+  kind: EditorObjectKind;
+  name: string;
+  shared: boolean;
+  data: unknown;
+}): Promise<EditorObject> {
+  return (
+    await request(`${BASE}/editor-objects`, { method: "POST", ...json(o) })
+  ).json() as Promise<EditorObject>;
+}
+
+export async function updateEditorObject(
+  id: number,
+  o: { name: string; shared: boolean; data: unknown; version: number },
+): Promise<EditorObject> {
+  return (
+    await request(`${BASE}/editor-objects/${id}`, { method: "PUT", ...json(o) })
+  ).json() as Promise<EditorObject>;
+}
+
+export async function deleteEditorObject(id: number): Promise<void> {
+  await request(`${BASE}/editor-objects/${id}`, { method: "DELETE" });
+}
