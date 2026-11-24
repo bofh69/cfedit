@@ -3,6 +3,7 @@
 import type { ArchIndex, EditorObjectKind } from "./api";
 import { faceUrl } from "./api";
 import { objectFace } from "./faces";
+import { MapDocument, MapObject } from "./mapdoc";
 
 export type Brush =
   | { kind: "arch"; arch: string }
@@ -10,7 +11,14 @@ export type Brush =
   /** A saved shape group (`id`) or a built-in one from an arch family. */
   | { kind: "shape"; id: number }
   | { kind: "shape"; family: string }
-  | { kind: "prefab"; id: number };
+  | { kind: "prefab"; id: number }
+  /** One object with its own attributes, as in a pickmap: a preset. */
+  | { kind: "object"; lines: string[] };
+
+/** A palette: brushes of any kind, in order. */
+export interface Palette {
+  items: Brush[];
+}
 
 export function sameBrush(a: Brush | null, b: Brush | null): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
@@ -36,4 +44,45 @@ export interface Editing {
   version?: number;
   /** Whether the user may change it; others can only save a copy. */
   mine: boolean;
+}
+
+/** The object a preset brush places, at (0, 0). */
+export function presetObject(b: { lines: string[] }): MapObject {
+  return new MapObject(b.lines);
+}
+
+/**
+ * A palette from a pickmap: its objects in reading order (top row first),
+ * each once. Objects with their own attributes become presets; plain ones
+ * become arch brushes.
+ */
+export function paletteFromMap(text: string): Brush[] {
+  const doc = MapDocument.parse(text);
+  const objects = doc
+    .objects()
+    .map((o, i) => ({ o, i }))
+    .sort(
+      (a, b) => a.o.view.y - b.o.view.y || a.o.view.x - b.o.view.x || a.i - b.i,
+    );
+  const seen = new Set<string>();
+  const out: Brush[] = [];
+  for (const { o } of objects) {
+    const plain =
+      o.view.attrs.length === 0 &&
+      o.view.msg === undefined &&
+      !o.view.inventory?.length;
+    const b: Brush = plain
+      ? { kind: "arch", arch: o.arch }
+      : {
+          kind: "object",
+          lines: o
+            .movedTo(0, 0, "\n")
+            .lines.map((l) => l.replace(/\r?\n$/, "\n")),
+        };
+    const k = JSON.stringify(b);
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(b);
+  }
+  return out;
 }

@@ -22,10 +22,16 @@
     pasteAt,
     pick,
     rectFrom,
+    combine,
+    shiftRect,
+    wandSelect,
     type Rect,
+    type WandMatch,
   } from "./editor";
+  import { objectType } from "./exits";
+  import { lineTiles } from "./tiles";
   import { objectFace } from "./faces";
-  import { type Brush } from "./brush";
+  import { presetObject, type Brush } from "./brush";
   import {
     builtinShapes,
     drawShape,
@@ -71,13 +77,28 @@
     onchange?: (text: string) => void;
   } = $props();
 
-  type Tool = "paint" | "erase" | "fill" | "pick" | "select" | "move";
+  type Tool =
+    | "paint"
+    | "erase"
+    | "fill"
+    | "pick"
+    | "select"
+    | "wand"
+    | "move"
+    | "line"
+    | "rect";
   const TOOLS: { id: Tool; label: string; key: string; hint: string }[] = [
     {
       id: "select",
       label: "Select",
       key: "s",
-      hint: "Click a tile to inspect it, or drag to select an area. Ctrl+C/X/V copy, cut and paste; Delete removes; arrow keys move",
+      hint: "Click a tile to inspect it, or drag to select an area (Shift adds, Ctrl takes away). Ctrl+C/X/V copy, cut and paste; Delete removes; arrow keys move",
+    },
+    {
+      id: "wand",
+      label: "Wand",
+      key: "w",
+      hint: "Click to select the tiles that hold the same arch (or group, or type) as the top object there; Shift adds to the selection, Ctrl takes away",
     },
     {
       id: "move",
@@ -90,6 +111,18 @@
       label: "Paint",
       key: "b",
       hint: "Click or drag to draw with the brush (an arch, a group, or a prefab to stamp); a floor replaces the floor. Right-click erases",
+    },
+    {
+      id: "line",
+      label: "Line",
+      key: "l",
+      hint: "Drag to draw a straight line with the brush",
+    },
+    {
+      id: "rect",
+      label: "Rect",
+      key: "r",
+      hint: "Drag to draw a rectangle with the brush; hold Shift to fill it",
     },
     {
       id: "erase",
@@ -116,6 +149,14 @@
   let tool = $state<Tool>("select");
   let fillLayer = $state<FillLayer>("floor");
   let brush = $state<Brush | null>(null);
+  let wandMode = $state<"arch" | "group" | "type">("arch");
+  let wandContiguous = $state(true);
+  /** The selection when a Shift or Ctrl drag started, to add to or cut from. */
+  let baseSelection: Rect | null = null;
+  let selectOp: "replace" | "add" | "subtract" = "replace";
+  /** Redoes the last fill, line or rectangle with new random picks. */
+  let lastRoll = $state<(() => void) | null>(null);
+  let pendingRoll: (() => void) | null = null;
   /** The brush's arch, when it is a single arch. */
   const arch = $derived(brush?.kind === "arch" ? brush.arch : null);
   void loadLibrary();
@@ -140,6 +181,7 @@
     if (!brush) return null;
     if (brush.kind === "arch") return brush.arch;
     if (brush.kind === "shape" && "family" in brush) return brush.family;
+    if (brush.kind === "object") return presetObject(brush).arch;
     const id = brush.id;
     return library.objects.find((o) => o.id === id)?.name ?? "(deleted)";
   });
@@ -269,7 +311,12 @@
 
   /** Records `before` for undo after a finished edit. */
   function commit(before: MapDocument) {
-    if (!doc || doc === before) return;
+    lastRoll = pendingRoll;
+    pendingRoll = null;
+    if (!doc || doc === before) {
+      lastRoll = null;
+      return;
+    }
     undo = [...undo.slice(-199), before];
     redo = [];
     emit();
@@ -283,6 +330,7 @@
   }
 
   function undoStep() {
+    lastRoll = null;
     const prev = undo.at(-1);
     if (!prev || !doc) return;
     redo = [...redo, doc];
@@ -292,6 +340,7 @@
   }
 
   function redoStep() {
+    lastRoll = null;
     const next = redo.at(-1);
     if (!next || !doc) return;
     undo = [...undo, doc];
@@ -312,17 +361,54 @@
     if (picking || tool === "select" || readonly) {
       if (e.kind === "down") {
         anchor = { x, y };
-        selection = rectFrom(anchor, anchor);
-        selectedId = objectsAt(doc, x, y).at(-1)?.id ?? null;
+        selectOp = picking
+          ? "replace"
+          : e.shift
+            ? "add"
+            : e.ctrl
+              ? "subtract"
+              : "replace";
+        baseSelection = selection;
+        selection = combine(baseSelection, rectFrom(anchor, anchor), selectOp);
+        selectedId =
+          selectOp === "replace"
+            ? (objectsAt(doc, x, y).at(-1)?.id ?? null)
+            : null;
         if (picking && !readonly) {
           const a = pick(doc, x, y);
           if (a) choose(a);
         }
       } else if (e.kind === "drag" && anchor && !picking) {
-        selection = rectFrom(anchor, { x, y });
+        selection = combine(
+          baseSelection,
+          rectFrom(anchor, { x, y }),
+          selectOp,
+        );
         selectedId = null;
       } else if (e.kind === "up") {
         anchor = null;
+      }
+      return;
+    }
+    if (tool === "wand") {
+      if (e.kind === "down")
+        wand(x, y, e.shift ? "add" : e.ctrl ? "subtract" : "replace");
+      return;
+    }
+    if (tool === "line" || tool === "rect") {
+      if (e.kind === "down") {
+        anchor = { x, y };
+        ghost = shapeTilesRect(tool, anchor, anchor, e.shift);
+      } else if (anchor) {
+        const tiles = shapeTilesRect(tool, anchor, { x, y }, e.shift);
+        if (e.kind === "drag") ghost = tiles;
+        else {
+          ghost = null;
+          anchor = null;
+          drawTiles(tiles);
+          if (strokeStart) commit(strokeStart);
+          strokeStart = null;
+        }
       }
       return;
     }
@@ -335,7 +421,7 @@
       } else if (anchor && selection) {
         const dx = x - anchor.x;
         const dy = y - anchor.y;
-        const moved = shift(selection, dx, dy);
+        const moved = shiftRect(selection, dx, dy);
         if (e.kind === "drag") ghost = moved;
         else {
           const next = moveIn(
@@ -406,6 +492,17 @@
       const g = shapeOf(b);
       if (g)
         doc = drawShape(doc, g, x, y, shapeContext(view.width, view.height));
+    } else if (b.kind === "object") {
+      // A preset: this object, with its attributes, on top (a floor
+      // replaces the floor), unless the same object is already on top.
+      const want = presetObject(b).movedTo(x, y, doc.newline).lines.join("");
+      if (objectsAt(doc, x, y).at(-1)?.lines.join("") === want) return;
+      const clip = {
+        width: 1,
+        height: 1,
+        objects: [{ dx: 0, dy: 0, lines: b.lines }],
+      };
+      doc = pasteAt(doc, clip, x, y, view.width, view.height, index).doc;
     } else if (first) {
       // A prefab is stamped once per click, with its top-left corner here.
       const clip = prefabOf(b);
@@ -417,9 +514,118 @@
     }
   }
 
+  /** Whether a brush picks at random, so that re-rolling makes sense. */
+  function rolls(b: Brush | null): boolean {
+    if (b?.kind === "random") return true;
+    const g = shapeOf(b);
+    return !!g?.slots.some((p) => p && typeof p === "object");
+  }
+
+  /** The tiles of a line or rectangle, as a shaped selection. */
+  function shapeTilesRect(
+    kind: "line" | "rect",
+    a: { x: number; y: number },
+    b: { x: number; y: number },
+    filled: boolean,
+  ): Rect {
+    const tiles = new Set<string>();
+    if (kind === "line") {
+      tiles.add(`${a.x},${a.y}`);
+      for (const t of lineTiles(a, b)) tiles.add(`${t.x},${t.y}`);
+    } else {
+      const r = rectFrom(a, b);
+      for (let y = r.y0; y <= r.y1; y++)
+        for (let x = r.x0; x <= r.x1; x++)
+          if (filled || x === r.x0 || x === r.x1 || y === r.y0 || y === r.y1)
+            tiles.add(`${x},${y}`);
+    }
+    return { ...rectFrom(a, b), tiles };
+  }
+
+  /** Draws the brush on each tile of a line or rectangle. */
+  function drawTiles(r: Rect) {
+    if (brush?.kind === "prefab") {
+      notice = "Prefabs are stamped one at a time with the Paint tool.";
+      return;
+    }
+    const run = () => {
+      for (const t of r.tiles ?? []) {
+        const [tx, ty] = t.split(",").map(Number) as [number, number];
+        paintWithBrush(tx, ty, false);
+      }
+    };
+    if (!brush) {
+      notice = "Choose an arch or a group in the panel first.";
+      return;
+    }
+    run();
+    if (rolls(brush)) pendingRoll = run;
+  }
+
+  function reroll() {
+    const again = lastRoll;
+    const before = undo.at(-1);
+    if (!again || !before) return;
+    doc = before;
+    strokeRandom = rng((Math.random() * 2 ** 32) >>> 0);
+    again();
+    pendingRoll = null;
+    redo = [];
+    emit();
+  }
+
+  /** The groups an arch belongs to: its arches, for the wand. */
+  function groupArches(arch: string): Set<string> | null {
+    for (const b of builtins) {
+      const s = shapeArches(b.group, randomGroup);
+      if (s.has(arch)) return s;
+    }
+    for (const o of library.objects) {
+      if (o.kind === "shape") {
+        const s = shapeArches(o.data as ShapeGroup, randomGroup);
+        if (s.has(arch)) return s;
+      } else if (o.kind === "random") {
+        const s = new Set((o.data as RandomGroup).entries.map((e) => e.arch));
+        if (s.has(arch)) return s;
+      }
+    }
+    return null;
+  }
+
+  function wand(x: number, y: number, op: "replace" | "add" | "subtract") {
+    if (!doc || !view) return;
+    const target = objectsAt(doc, x, y).at(-1);
+    if (!target) {
+      if (op === "replace") selection = null;
+      return;
+    }
+    let match: WandMatch = (o) => o.arch === target.arch;
+    if (wandMode === "group") {
+      const arches = groupArches(target.arch);
+      if (arches) match = (o) => arches.has(o.arch);
+      else notice = `${target.arch} is in no group; selecting by arch.`;
+    } else if (wandMode === "type") {
+      const t = objectType(target.view, index);
+      if (t) match = (o) => objectType(o.view, index) === t;
+      else notice = `${target.arch} has no type; selecting by arch.`;
+    }
+    const r = wandSelect(
+      doc,
+      x,
+      y,
+      view.width,
+      view.height,
+      match,
+      wandContiguous,
+    );
+    selection = combine(selection, r, op);
+    selectedId = null;
+  }
+
   function fillWithBrush(x: number, y: number) {
     if (!doc || !view) return;
     const b = brush;
+    if (rolls(b)) pendingRoll = () => fillWithBrush(x, y);
     if (!b) {
       notice = "Choose an arch or a group in the panel first.";
       return;
@@ -444,8 +650,11 @@
       doc = r.doc;
       return;
     }
-    if (b.kind === "prefab") {
-      notice = "Prefabs are stamped with the Paint tool.";
+    if (b.kind === "prefab" || b.kind === "object") {
+      notice =
+        b.kind === "prefab"
+          ? "Prefabs are stamped with the Paint tool."
+          : "Presets are drawn with Paint, Line or Rect, not filled.";
       return;
     }
     const g = randomOf(b);
@@ -499,10 +708,6 @@
     edit((d) => d.replace(o.withAttr(key, value, d.newline)));
   }
 
-  function shift(r: Rect, dx: number, dy: number): Rect {
-    return { x0: r.x0 + dx, y0: r.y0 + dy, x1: r.x1 + dx, y1: r.y1 + dy };
-  }
-
   function copySelection(cut: boolean) {
     if (!doc || !selection) return;
     clipboard = copyIn(doc, selection);
@@ -553,7 +758,7 @@
     const next = moveIn(doc, r, dx, dy, view.width, view.height, index);
     if (next === doc) return;
     edit(() => next);
-    selection = shift(r, dx, dy);
+    selection = shiftRect(r, dx, dy);
   }
 
   function deleteObject(o: MapObject) {
@@ -654,6 +859,21 @@
           {t.label}
         </button>
       {/each}
+      {#if tool === "wand"}
+        <label title="What the wand compares">
+          Match
+          <select bind:value={wandMode}>
+            <option value="arch">Same arch</option>
+            <option value="group">Same group</option>
+            <option value="type">Same type</option>
+          </select>
+        </label>
+        <label
+          title="Only tiles connected to the clicked one, or the whole map"
+        >
+          <input type="checkbox" bind:checked={wandContiguous} /> Connected
+        </label>
+      {/if}
       {#if tool === "fill"}
         <label title="Which objects the fill replaces">
           Layer
@@ -678,6 +898,14 @@
       >
         Redo
       </button>
+      {#if lastRoll}
+        <button
+          onclick={reroll}
+          title="Draw the last fill, line or rectangle again with new random picks"
+        >
+          Re-roll
+        </button>
+      {/if}
       <span class="sep"></span>
       <span class="current">
         {#if brushName}
@@ -685,11 +913,12 @@
           {#if src}<img {src} alt="" />{/if}
           {#if brush && brush.kind !== "arch"}
             <span class="muted">
-              {brush.kind === "prefab"
-                ? "prefab"
-                : brush.kind === "shape"
-                  ? "shape group"
-                  : "random group"}
+              {{
+                prefab: "prefab",
+                shape: "shape group",
+                random: "random group",
+                object: "preset",
+              }[brush.kind]}
             </span>
           {/if}
           {brushName}

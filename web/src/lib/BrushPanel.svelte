@@ -3,10 +3,24 @@
   // built in from the wall families) and prefabs.
   import ArchPalette from "./ArchPalette.svelte";
   import GroupEditor from "./GroupEditor.svelte";
-  import type { ArchIndex, EditorObject } from "./api";
-  import { archThumb, sameBrush, type Brush, type Editing } from "./brush";
+  import { faceUrl, type ArchIndex, type EditorObject } from "./api";
+  import {
+    archThumb,
+    presetObject,
+    sameBrush,
+    type Brush,
+    type Editing,
+    type Palette,
+  } from "./brush";
+  import { objectFace } from "./faces";
+  import { loadPickmaps, type BuiltinPalette } from "./pickmaps";
   import { builtinShapes, type RandomGroup, type ShapeGroup } from "./groups";
-  import { library, loadLibrary } from "./library.svelte";
+  import {
+    library,
+    loadLibrary,
+    randomGroup,
+    saveObject,
+  } from "./library.svelte";
 
   let {
     index,
@@ -22,7 +36,7 @@
 
   void loadLibrary();
 
-  type Tab = "arches" | "groups" | "prefabs";
+  type Tab = "arches" | "groups" | "prefabs" | "palettes";
   let tab = $state<Tab>(loadTab());
   let query = $state("");
   let editing = $state<Editing | null>(null);
@@ -30,7 +44,13 @@
   function loadTab(): Tab {
     try {
       const t = localStorage.getItem("cfedit.brushTab");
-      if (t === "arches" || t === "groups" || t === "prefabs") return t;
+      if (
+        t === "arches" ||
+        t === "groups" ||
+        t === "prefabs" ||
+        t === "palettes"
+      )
+        return t;
     } catch {
       // Storage blocked.
     }
@@ -46,6 +66,148 @@
   });
 
   const builtins = $derived(index ? builtinShapes(index) : []);
+
+  // ── Palettes ──────────────────────────────────────────────────────
+  let pickmaps = $state<BuiltinPalette[]>([]);
+  let pickmapError = $state<string | null>(null);
+  let pickmapsAsked = false;
+  $effect(() => {
+    if (tab !== "palettes" || pickmapsAsked) return;
+    pickmapsAsked = true;
+    loadPickmaps()
+      .then((p) => (pickmaps = p))
+      .catch((e: Error) => (pickmapError = e.message));
+  });
+  /** The palette shown: `obj:<id>` for a saved one, `pick:<name>` for a pickmap. */
+  let paletteKey = $state(loadString("cfedit.palette"));
+  $effect(() => saveString("cfedit.palette", paletteKey));
+  let removing = $state(false);
+  let busy = $state(false);
+  let paletteError = $state<string | null>(null);
+  const palettes = $derived(
+    library.objects.filter((o) => o.kind === "palette"),
+  );
+  const current = $derived.by(() => {
+    if (paletteKey.startsWith("obj:")) {
+      const o = palettes.find((p) => `obj:${p.id}` === paletteKey);
+      if (o)
+        return { name: o.name, items: (o.data as Palette).items ?? [], own: o };
+    }
+    const b = pickmaps.find((p) => `pick:${p.name}` === paletteKey);
+    return b ? { name: b.name, items: b.items, own: null } : null;
+  });
+
+  function loadString(key: string): string {
+    try {
+      return localStorage.getItem(key) ?? "";
+    } catch {
+      return "";
+    }
+  }
+
+  function saveString(key: string, value: string) {
+    try {
+      localStorage.setItem(key, value);
+    } catch {
+      // Not remembered.
+    }
+  }
+
+  function itemThumb(b: Brush): string | null {
+    switch (b.kind) {
+      case "arch":
+        return archThumb(b.arch, index);
+      case "object": {
+        const face = index
+          ? objectFace(presetObject(b).view, index)
+          : undefined;
+        return index && face ? faceUrl(face, index.commit) : null;
+      }
+      case "random": {
+        const a = randomGroup(b.id)?.entries[0]?.arch;
+        return a ? archThumb(a, index) : null;
+      }
+      case "shape": {
+        const g =
+          "family" in b
+            ? builtins.find((f) => f.family === b.family)?.group
+            : (library.objects.find((o) => o.id === b.id)?.data as
+                ShapeGroup | undefined);
+        const a = g ? shapePreview(g)[0] : undefined;
+        return a ? archThumb(a, index) : null;
+      }
+      case "prefab": {
+        const clip = library.objects.find((o) => o.id === b.id)?.data as
+          { objects: { lines: string[] }[] } | undefined;
+        const first = clip?.objects.at(-1);
+        return first ? archThumb(presetObject(first).arch, index) : null;
+      }
+    }
+  }
+
+  function itemTitle(b: Brush): string {
+    switch (b.kind) {
+      case "arch":
+        return b.arch;
+      case "object": {
+        const o = presetObject(b);
+        return `${o.arch} (preset): ${o.view.attrs.map(([k, v]) => `${k} ${v}`).join(", ")}`;
+      }
+      case "shape":
+        if ("family" in b) return `${b.family} (shape group)`;
+        return savedTitle(b.id);
+      case "random":
+      case "prefab":
+        return savedTitle(b.id);
+    }
+  }
+
+  function savedTitle(id: number): string {
+    const o = library.objects.find((x) => x.id === id);
+    if (!o) return "(deleted)";
+    return `${o.name} (${o.kind === "prefab" ? "prefab" : `${o.kind} group`})`;
+  }
+
+  async function setItems(items: Brush[]) {
+    const own = current?.own;
+    if (!own) return;
+    busy = true;
+    paletteError = null;
+    try {
+      await saveObject({
+        id: own.id,
+        kind: "palette",
+        name: own.name,
+        shared: own.shared,
+        data: { items },
+        version: own.version,
+      });
+    } catch (e) {
+      paletteError = (e as Error).message;
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function newPalette(items: Brush[], suggested = "") {
+    const name = prompt("Name for the palette:", suggested);
+    if (!name?.trim()) return;
+    busy = true;
+    paletteError = null;
+    try {
+      const saved = await saveObject({
+        kind: "palette",
+        name: name.trim(),
+        shared: false,
+        data: { items },
+      });
+      paletteKey = `obj:${saved.id}`;
+    } catch (e) {
+      paletteError = (e as Error).message;
+    } finally {
+      busy = false;
+    }
+  }
   const matches = (name: string) =>
     name.toLowerCase().includes(query.trim().toLowerCase());
   const randoms = $derived(
@@ -173,9 +335,118 @@
   >
     Prefabs
   </button>
+  <button
+    role="tab"
+    aria-selected={tab === "palettes"}
+    onclick={() => (tab = "palettes")}
+  >
+    Palettes
+  </button>
 </div>
 
-{#if tab === "arches"}
+{#if tab === "palettes"}
+  <div class="palette-bar">
+    <select bind:value={paletteKey} aria-label="Palette">
+      <option value="">Choose a palette…</option>
+      {#if palettes.length > 0}
+        <optgroup label="Mine and shared">
+          {#each palettes as p (p.id)}
+            <option value={`obj:${p.id}`}>
+              {p.name}{p.mine ? "" : ` (${p.owner})`}
+            </option>
+          {/each}
+        </optgroup>
+      {/if}
+      {#if pickmaps.length > 0}
+        <optgroup label="Pickmaps">
+          {#each pickmaps as p (p.name)}
+            <option value={`pick:${p.name}`}>{p.name}</option>
+          {/each}
+        </optgroup>
+      {/if}
+    </select>
+    {#if current?.own}
+      <button
+        class="edit"
+        title={current.own.mine
+          ? "Rename, share or delete"
+          : "Make your own copy"}
+        onclick={() => current?.own && edit(current.own)}
+      >
+        {current.own.mine ? "✎" : "⧉"}
+      </button>
+    {:else if current}
+      <button
+        class="edit"
+        title="Copy to your palettes, to change it"
+        disabled={busy}
+        onclick={() => current && newPalette([...current.items], current.name)}
+      >
+        ⧉
+      </button>
+    {/if}
+  </div>
+  <div class="new">
+    <button disabled={busy} onclick={() => newPalette(brush ? [brush] : [])}>
+      New palette
+    </button>
+    {#if current?.own?.mine}
+      <button
+        disabled={busy ||
+          !brush ||
+          current.items.some((i) => sameBrush(i, brush))}
+        title="Add what you draw with now"
+        onclick={() => brush && current && setItems([...current.items, brush])}
+      >
+        Add the brush
+      </button>
+      <label class="small">
+        <input type="checkbox" bind:checked={removing} /> Remove items
+      </label>
+    {/if}
+  </div>
+  {#if pickmapError}<p class="error">Pickmaps: {pickmapError}</p>{/if}
+  {#if paletteError}<p class="error">{paletteError}</p>{/if}
+  {#if current}
+    {#if current.items.length === 0}
+      <p class="muted small">
+        Empty. Choose something to draw with, then “Add the brush”.
+      </p>
+    {/if}
+    <div class="grid">
+      {#each current.items as item, i (i)}
+        {@const src = itemThumb(item)}
+        <button
+          class="cell"
+          class:selected={sameBrush(brush, item)}
+          class:removing={removing && current.own?.mine}
+          title={removing && current.own?.mine
+            ? `Remove ${itemTitle(item)}`
+            : itemTitle(item)}
+          onclick={() => {
+            if (removing && current?.own?.mine)
+              void setItems(current.items.filter((_, j) => j !== i));
+            else onchoose(item);
+          }}
+        >
+          {#if src}<img {src} alt="" loading="lazy" />{:else}<span
+              class="noimg"
+            >
+              ?
+            </span>{/if}
+          {#if item.kind !== "arch"}<span class="kind">
+              {item.kind === "object" ? "•" : item.kind[0]}
+            </span>{/if}
+        </button>
+      {/each}
+    </div>
+  {:else if !paletteKey}
+    <p class="muted small">
+      Palettes collect arches, presets, groups and prefabs. The pickmaps from
+      crossfire-maps are built in.
+    </p>
+  {/if}
+{:else if tab === "arches"}
   <ArchPalette
     {index}
     selected={brush?.kind === "arch" ? brush.arch : null}
@@ -367,6 +638,67 @@
   h4 {
     margin: 10px 0 4px;
     font-size: 12px;
+    color: var(--muted);
+  }
+  .palette-bar {
+    display: flex;
+    gap: 4px;
+    align-items: center;
+  }
+  .palette-bar select {
+    flex: 1;
+    min-width: 0;
+    padding: 4px 6px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    color: inherit;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, 36px);
+    gap: 2px;
+    max-height: 40vh;
+    overflow: auto;
+    margin-top: 6px;
+  }
+  .cell {
+    position: relative;
+    width: 36px;
+    height: 36px;
+    padding: 2px;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    background: none;
+    cursor: pointer;
+    color: inherit;
+  }
+  .cell:hover {
+    border-color: var(--border);
+  }
+  .cell.selected {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 25%, transparent);
+  }
+  .cell.removing:hover {
+    border-color: #c0392b;
+    background: color-mix(in srgb, #c0392b 20%, transparent);
+  }
+  .cell img {
+    width: 30px;
+    height: 30px;
+    object-fit: contain;
+    image-rendering: pixelated;
+  }
+  .kind {
+    position: absolute;
+    right: 1px;
+    bottom: 0;
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--accent);
+  }
+  .noimg {
     color: var(--muted);
   }
   .muted {

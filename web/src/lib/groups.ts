@@ -294,6 +294,7 @@ export function retile(
   const targets = new Set<number>();
   for (let y = r.y0; y <= r.y1; y++)
     for (let x = r.x0; x <= r.x1; x++) {
+      if (r.tiles && !r.tiles.has(`${x},${y}`)) continue;
       const k = y * ctx.width + x;
       if ((at.get(k) ?? []).some((o) => any.has(o.arch))) targets.add(k);
     }

@@ -162,3 +162,27 @@ describe("shape groups", () => {
     expect(found[0]!.group.slots[5]).toBe("bwall_2_1_1");
   });
 });
+
+describe("pickmap palettes", () => {
+  it("lists objects in reading order, plain ones as arches", async () => {
+    const { paletteFromMap } = await import("../src/lib/brush");
+    const items = paletteFromMap(
+      [
+        "arch map\nwidth 3\nheight 2\nend",
+        "arch exit\nx 1\nslaying /a\nhp 2\nend",
+        "arch oakdoor\nend",
+        "arch oakdoor\nx 2\nend",
+        "arch key2\ny 1\nend",
+        "",
+      ].join("\n"),
+    );
+    expect(items).toEqual([
+      { kind: "arch", arch: "oakdoor" },
+      {
+        kind: "object",
+        lines: ["arch exit\n", "slaying /a\n", "hp 2\n", "end\n"],
+      },
+      { kind: "arch", arch: "key2" },
+    ]);
+  });
+});

@@ -49,6 +49,8 @@ export interface TileEvent {
   kind: "down" | "drag" | "up";
   button: number;
   shift: boolean;
+  /** Ctrl, or Cmd on a Mac. */
+  ctrl: boolean;
   alt: boolean;
 }
 

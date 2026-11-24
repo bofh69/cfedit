@@ -603,12 +603,41 @@
       ctx.lineWidth = 2;
       ctx.strokeStyle = "#ffd54a";
       ctx.setLineDash(dashed ? [6, 4] : []);
-      ctx.strokeRect(
-        r.x0 * s + 1,
-        r.y0 * s + 1,
-        (r.x1 - r.x0 + 1) * s - 2,
-        (r.y1 - r.y0 + 1) * s - 2,
-      );
+      if (r.tiles) {
+        // A shaped selection: tint its tiles and draw the edges between
+        // selected and unselected tiles.
+        ctx.fillStyle = "rgba(255, 213, 74, 0.18)";
+        ctx.beginPath();
+        for (const t of r.tiles) {
+          const [x, y] = t.split(",").map(Number) as [number, number];
+          ctx.fillRect(x * s, y * s, s, s);
+          const edge = (nx: number, ny: number) => !r.tiles!.has(`${nx},${ny}`);
+          if (edge(x, y - 1)) {
+            ctx.moveTo(x * s, y * s + 1);
+            ctx.lineTo((x + 1) * s, y * s + 1);
+          }
+          if (edge(x, y + 1)) {
+            ctx.moveTo(x * s, (y + 1) * s - 1);
+            ctx.lineTo((x + 1) * s, (y + 1) * s - 1);
+          }
+          if (edge(x - 1, y)) {
+            ctx.moveTo(x * s + 1, y * s);
+            ctx.lineTo(x * s + 1, (y + 1) * s);
+          }
+          if (edge(x + 1, y)) {
+            ctx.moveTo((x + 1) * s - 1, y * s);
+            ctx.lineTo((x + 1) * s - 1, (y + 1) * s);
+          }
+        }
+        ctx.stroke();
+      } else {
+        ctx.strokeRect(
+          r.x0 * s + 1,
+          r.y0 * s + 1,
+          (r.x1 - r.x0 + 1) * s - 2,
+          (r.y1 - r.y0 + 1) * s - 2,
+        );
+      }
       ctx.setLineDash([]);
       ctx.lineWidth = 1;
     };
@@ -733,7 +762,14 @@
     e: PointerEvent,
     button: number,
   ) {
-    onpointer?.({ ...t, kind, button, shift: e.shiftKey, alt: e.altKey });
+    onpointer?.({
+      ...t,
+      kind,
+      button,
+      shift: e.shiftKey,
+      alt: e.altKey,
+      ctrl: e.ctrlKey || e.metaKey,
+    });
   }
 
   function ondown(e: PointerEvent) {

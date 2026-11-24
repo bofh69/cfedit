@@ -134,9 +134,12 @@
   }
 
   const title = $derived(
-    { random: "Random group", shape: "Shape group", prefab: "Prefab" }[
-      editing.kind as "random" | "shape" | "prefab"
-    ] ?? "Editor object",
+    {
+      random: "Random group",
+      shape: "Shape group",
+      prefab: "Prefab",
+      palette: "Palette",
+    }[editing.kind],
   );
 </script>
 
@@ -289,6 +292,11 @@
           Empty: {emptySlots(shape).join(", ")}.
         </p>
       {/if}
+    {:else if editing.kind === "palette"}
+      <p class="muted">
+        {(editing.data as { items?: unknown[] }).items?.length ?? 0} items. Add and
+        remove them in the Palettes tab.
+      </p>
     {:else}
       <p class="muted">
         {(editing.data as { width?: number }).width} × {(

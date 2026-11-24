@@ -208,11 +208,127 @@ export function place(
 }
 
 /** A rectangle of tiles, corners included. */
+/**
+ * A rectangle of tiles, `x0..x1` by `y0..y1` inclusive. With `tiles`, only
+ * those tiles (`"x,y"`) inside it count: the shape of a magic-wand
+ * selection, with the rectangle as its bounds.
+ */
 export interface Rect {
   x0: number;
   y0: number;
   x1: number;
   y1: number;
+  tiles?: ReadonlySet<string>;
+}
+
+const key = (x: number, y: number) => `${x},${y}`;
+
+/** A selection of exactly these tiles, or `null` when there are none. */
+export function rectOfTiles(tiles: Iterable<string>): Rect | null {
+  const set = new Set(tiles);
+  if (set.size === 0) return null;
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const t of set) {
+    const [x, y] = t.split(",").map(Number) as [number, number];
+    x0 = Math.min(x0, x);
+    y0 = Math.min(y0, y);
+    x1 = Math.max(x1, x);
+    y1 = Math.max(y1, y);
+  }
+  return { x0, y0, x1, y1, tiles: set };
+}
+
+/** Every tile of a selection, as `"x,y"`. */
+export function tilesOf(r: Rect): Set<string> {
+  if (r.tiles) return new Set(r.tiles);
+  const out = new Set<string>();
+  for (let y = r.y0; y <= r.y1; y++)
+    for (let x = r.x0; x <= r.x1; x++) out.add(key(x, y));
+  return out;
+}
+
+/** Moves a selection by (dx, dy). */
+export function shiftRect(r: Rect, dx: number, dy: number): Rect {
+  const moved: Rect = {
+    x0: r.x0 + dx,
+    y0: r.y0 + dy,
+    x1: r.x1 + dx,
+    y1: r.y1 + dy,
+  };
+  if (r.tiles)
+    moved.tiles = new Set(
+      [...r.tiles].map((t) => {
+        const [x, y] = t.split(",").map(Number) as [number, number];
+        return key(x + dx, y + dy);
+      }),
+    );
+  return moved;
+}
+
+/**
+ * Combines a new selection with the current one: `add` joins them,
+ * `subtract` takes the new one away, `replace` keeps only the new one.
+ */
+export function combine(
+  current: Rect | null,
+  next: Rect | null,
+  op: "replace" | "add" | "subtract",
+): Rect | null {
+  if (op === "replace" || !current) return op === "subtract" ? current : next;
+  if (!next) return current;
+  const a = tilesOf(current);
+  const b = tilesOf(next);
+  if (op === "add") for (const t of b) a.add(t);
+  else for (const t of b) a.delete(t);
+  return rectOfTiles(a);
+}
+
+/** What the magic wand compares: an object on a tile matches or not. */
+export type WandMatch = (o: MapObject) => boolean;
+
+/**
+ * Selects the tiles holding an object that matches: the connected area
+ * (4-way) around (x, y), or the whole map without `contiguous`. Returns
+ * `null` when the start tile has no match.
+ */
+export function wandSelect(
+  doc: MapDocument,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  match: WandMatch,
+  contiguous: boolean,
+): Rect | null {
+  const hit = new Set<string>();
+  for (const o of doc.objects()) {
+    const { x: ox, y: oy } = o.view;
+    if (ox < 0 || oy < 0 || ox >= width || oy >= height) continue;
+    if (match(o)) hit.add(key(ox, oy));
+  }
+  if (!hit.has(key(x, y))) return null;
+  if (!contiguous) return rectOfTiles(hit);
+  const seen = new Set([key(x, y)]);
+  const queue: [number, number][] = [[x, y]];
+  while (queue.length) {
+    const [cx, cy] = queue.pop()!;
+    for (const [nx, ny] of [
+      [cx + 1, cy],
+      [cx - 1, cy],
+      [cx, cy + 1],
+      [cx, cy - 1],
+    ] as const) {
+      const k = key(nx, ny);
+      if (hit.has(k) && !seen.has(k)) {
+        seen.add(k);
+        queue.push([nx, ny]);
+      }
+    }
+  }
+  return rectOfTiles(seen);
 }
 
 /** The rectangle spanned by two tiles, in any order. */
@@ -229,7 +345,13 @@ export function rectFrom(
 }
 
 export function inRect(r: Rect, x: number, y: number): boolean {
-  return x >= r.x0 && x <= r.x1 && y >= r.y0 && y <= r.y1;
+  return (
+    x >= r.x0 &&
+    x <= r.x1 &&
+    y >= r.y0 &&
+    y <= r.y1 &&
+    (!r.tiles || r.tiles.has(key(x, y)))
+  );
 }
 
 /** Objects whose (head) tile is inside the rectangle, in file order. */

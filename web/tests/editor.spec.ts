@@ -12,6 +12,11 @@ import {
   pasteAt,
   pick,
   rectFrom,
+  combine,
+  inRect,
+  shiftRect,
+  tilesOf,
+  wandSelect,
 } from "../src/lib/editor";
 import { MapDocument } from "../src/lib/mapdoc";
 
@@ -183,5 +188,54 @@ describe("selections", () => {
     const clip = copyIn(doc, rectFrom({ x: 0, y: 0 }, { x: 0, y: 0 }));
     const p = pasteAt(doc, clip, 1, 0, 2, 1, index);
     expect(archesAt(p.doc, 1, 0)).toEqual(["grass", "chest"]);
+  });
+});
+
+describe("magic wand", () => {
+  // 4×1: wall wall grass wall.
+  const setup = () => {
+    let doc = blank(4, 1);
+    for (const [a, x] of [
+      ["wall", 0],
+      ["wall", 1],
+      ["grass", 2],
+      ["wall", 3],
+    ] as const)
+      doc = paint(doc, a, x, 0, index);
+    return doc;
+  };
+  const isWall = (o: { arch: string }) => o.arch === "wall";
+
+  it("selects the connected tiles, or all of them", () => {
+    const doc = setup();
+    const near = wandSelect(doc, 0, 0, 4, 1, isWall, true)!;
+    expect([...tilesOf(near)].sort()).toEqual(["0,0", "1,0"]);
+    expect(inRect(near, 2, 0)).toBe(false);
+    const all = wandSelect(doc, 0, 0, 4, 1, isWall, false)!;
+    expect([...tilesOf(all)].sort()).toEqual(["0,0", "1,0", "3,0"]);
+    // Tile 2 is inside the bounds but not selected.
+    expect(inRect(all, 2, 0)).toBe(false);
+    expect(wandSelect(doc, 2, 0, 4, 1, isWall, true)).toBeNull();
+  });
+
+  it("copies, moves and combines only the selected tiles", () => {
+    const doc = setup();
+    const all = wandSelect(doc, 0, 0, 4, 1, isWall, false)!;
+    expect(copyIn(doc, all).objects).toHaveLength(3);
+    expect([...tilesOf(shiftRect(all, 0, 1))].sort()).toEqual([
+      "0,1",
+      "1,1",
+      "3,1",
+    ]);
+    const plus = combine(all, rectFrom({ x: 2, y: 0 }, { x: 2, y: 0 }), "add")!;
+    expect(tilesOf(plus).size).toBe(4);
+    const minus = combine(
+      plus,
+      rectFrom({ x: 0, y: 0 }, { x: 1, y: 0 }),
+      "subtract",
+    )!;
+    expect([...tilesOf(minus)].sort()).toEqual(["2,0", "3,0"]);
+    expect(minus.x0).toBe(2);
+    expect(combine(plus, plus, "subtract")).toBeNull();
   });
 });
