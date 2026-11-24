@@ -514,6 +514,7 @@
         {selection}
         {ghost}
         inspector={false}
+        settings="edit"
         cursor={readonly || tool === "select"
           ? "default"
           : tool === "move"

@@ -40,6 +40,7 @@
     path,
     focus = null,
     onfollow,
+    settings = "view",
   }: {
     map: MapView;
     index: ArchIndex | null;
@@ -60,6 +61,11 @@
     focus?: { x: number; y: number } | null;
     /** Called to follow an exit to another map. */
     onfollow?: (exit: Extract<Exit, { kind: "map" }>) => void;
+    /**
+     * Which saved view settings to use, so the viewer and the editor
+     * each remember their own.
+     */
+    settings?: "view" | "edit";
   } = $props();
 
   const ZOOM_MIN = 8;
@@ -71,7 +77,27 @@
    * while the pointer moves away, so its links can be clicked.
    */
   let pinned = $state<{ x: number; y: number } | null>(null);
-  let showExits = $state(false);
+  // Remembered per browser, separately for the viewer and the editor.
+  // svelte-ignore state_referenced_locally
+  const exitsKey = `cfedit.${settings}.showExits`;
+  let showExits = $state(loadFlag(exitsKey));
+  $effect(() => saveFlag(exitsKey, showExits));
+
+  function loadFlag(key: string): boolean {
+    try {
+      return localStorage.getItem(key) === "1";
+    } catch {
+      return false; // Storage can be blocked.
+    }
+  }
+
+  function saveFlag(key: string, value: boolean) {
+    try {
+      localStorage.setItem(key, value ? "1" : "0");
+    } catch {
+      // Not remembered; fine.
+    }
+  }
   let hover = $state<{ x: number; y: number; stack: ObjectView[] } | null>(
     null,
   );
