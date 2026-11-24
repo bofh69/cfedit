@@ -6,6 +6,7 @@
 use crate::config::RepositoryConfig;
 use serde::Serialize;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::process::Command;
 
 #[derive(Debug, Clone)]
@@ -17,6 +18,7 @@ pub struct Repository {
     pub webhook_secret: Option<String>,
     /// Serialises updates and remembers when the last one finished.
     update_lock: std::sync::Arc<tokio::sync::Mutex<Option<std::time::Instant>>>,
+    fetches: std::sync::Arc<FetchCounters>,
     pub mount: String,
     pub path: PathBuf,
 }
@@ -38,6 +40,22 @@ pub struct UpdateResult {
     pub skipped: bool,
 }
 
+#[derive(Debug, Default)]
+struct FetchCounters {
+    ok: AtomicU64,
+    failed: AtomicU64,
+    last_success: AtomicU64,
+}
+
+/// How a repository's fetches have gone since the server started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FetchStats {
+    pub ok: u64,
+    pub failed: u64,
+    /// Seconds since the Unix epoch; 0 when none succeeded yet.
+    pub last_success: u64,
+}
+
 #[derive(Debug)]
 pub enum GitError {
     NotFound,
@@ -53,6 +71,7 @@ impl From<RepositoryConfig> for Repository {
             fetch_interval: c.fetch_interval,
             webhook_secret: c.webhook_secret,
             update_lock: Default::default(),
+            fetches: Default::default(),
             mount: c.mount,
             path: c.path,
         }
@@ -60,6 +79,14 @@ impl From<RepositoryConfig> for Repository {
 }
 
 impl Repository {
+    pub fn fetch_stats(&self) -> FetchStats {
+        FetchStats {
+            ok: self.fetches.ok.load(Ordering::Relaxed),
+            failed: self.fetches.failed.load(Ordering::Relaxed),
+            last_success: self.fetches.last_success.load(Ordering::Relaxed),
+        }
+    }
+
     /// Fetches from the remote and fast-forwards the checked-out branch to
     /// its upstream. Git refuses the fast-forward when local commits or
     /// uncommitted edits are in the way; that is reported as an error and
@@ -83,6 +110,15 @@ impl Repository {
         }
         .await;
         *last = Some(std::time::Instant::now());
+        if result.is_ok() {
+            self.fetches.ok.fetch_add(1, Ordering::Relaxed);
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            self.fetches.last_success.store(now, Ordering::Relaxed);
+        } else {
+            self.fetches.failed.fetch_add(1, Ordering::Relaxed);
+        }
         let after = result?;
         if after != before {
             tracing::info!("{}: updated {before} -> {after}", self.name);

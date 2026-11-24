@@ -17,6 +17,13 @@ pub struct Config {
     /// Git working clones whose checked-out branch cfedit reads.
     #[serde(rename = "repository", default)]
     pub repositories: Vec<RepositoryConfig>,
+    /// Serve metrics in the Prometheus format at `/metrics`.
+    #[serde(default = "default_true")]
+    pub metrics: bool,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, Deserialize)]

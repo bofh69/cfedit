@@ -4,6 +4,7 @@ pub mod api;
 pub mod archindex;
 pub mod config;
 pub mod copies;
+pub mod metrics;
 pub mod objects;
 pub mod paths;
 pub mod repo;
@@ -44,8 +45,15 @@ pub async fn app(config: &config::Config) -> anyhow::Result<Router> {
         repositories,
         arch_index: Default::default(),
         store,
+        metrics: Default::default(),
     });
-    let mut app = Router::new().nest("/api/v1", api::router(state));
+    let mut app = Router::new().nest("/api/v1", api::router(state.clone()));
+    if config.metrics {
+        app = app.route(
+            "/metrics",
+            axum::routing::get(move || async move { metrics::render(&state).await }),
+        );
+    }
     if let Some(dir) = &config.web_dir {
         let index = ServeFile::new(dir.join("index.html"));
         app = app.fallback_service(ServeDir::new(dir).not_found_service(index));

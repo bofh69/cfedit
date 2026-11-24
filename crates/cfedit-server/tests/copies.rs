@@ -319,3 +319,46 @@ async fn new_files_and_bad_requests() {
     let r = post_json(&app, "/api/v1/copies", json!({ "path": "maps/../x" })).await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn metrics() {
+    let (_dir, app, _head) = setup().await;
+    let r = post_json(&app, "/api/v1/copies", json!({ "path": "maps/test/small" })).await;
+    let id = r.json()["id"].as_i64().unwrap();
+    let edited = MAP.replace("width 2", "width 3");
+    assert_eq!(
+        save(&app, id, Some("1"), &edited).await.status,
+        StatusCode::CREATED
+    );
+    assert_eq!(
+        save(&app, id, Some("1"), &edited).await.status,
+        StatusCode::CONFLICT
+    );
+    get(&app, "/api/v1/nowhere").await;
+
+    let r = get(&app, "/metrics").await;
+    assert_eq!(r.status, StatusCode::OK);
+    let m = r.body;
+    for line in [
+        r#"cfedit_http_requests_total{method="POST",route="/api/v1/copies",status="201"} 1"#,
+        r#"cfedit_http_requests_total{method="POST",route="/api/v1/copies/{id}/versions",status="201"} 1"#,
+        r#"cfedit_http_requests_total{method="POST",route="/api/v1/copies/{id}/versions",status="409"} 1"#,
+        r#"cfedit_http_request_duration_seconds_count{route="/api/v1/copies/{id}/versions"} 2"#,
+        r#"cfedit_copy_versions_total{reason="save"} 1"#,
+        r#"cfedit_copy_versions_total{reason="start"} 1"#,
+        r#"cfedit_copies{state="open"} 1"#,
+        r#"cfedit_git_fetches_total{repository="crossfire-maps",result="ok"} 0"#,
+    ] {
+        assert!(m.lines().any(|l| l == line), "missing {line} in\n{m}");
+    }
+    // Paths that match no route are not counted, so they cannot make up
+    // new series.
+    assert!(!m.contains("nowhere"), "{m}");
+}
+
+#[tokio::test]
+async fn metrics_can_be_turned_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app_for(&dir.path().join("data"), "metrics = false\n").await;
+    assert_eq!(get(&app, "/metrics").await.status, StatusCode::NOT_FOUND);
+}

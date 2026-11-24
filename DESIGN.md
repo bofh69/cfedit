@@ -541,7 +541,7 @@ The server treats every uploaded file as untrusted text, enforces permissions se
 - Configuration in one TOML file: listen address, database URL, blob store, OIDC providers, review rules per path, quotas.
 - Backups: SQLite online backup + copy of the blob directory (blobs are immutable, so incremental copies are safe).
 - Migrations with `sqlx migrate`, run on start-up.
-- Metrics in Prometheus format (requests, saves, reviews, connected agents, sync lag) and structured logs via `tracing`.
+- Metrics in Prometheus format at `/metrics` (requests, saves, git fetches; later reviews, connected agents and sync lag) and structured logs via `tracing`. Until accounts exist anyone who can reach the server can read them; `metrics = false` turns them off.
 - Garbage collection removes blobs no longer referenced by any version, only after a grace period.
 
 ### Testing

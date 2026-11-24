@@ -5,6 +5,9 @@ listen = "127.0.0.1:8080"
 # cfedit's own data: the SQLite database and saved copies. Back it up.
 data_dir = "data"
 
+# Serve metrics in the Prometheus format at /metrics (the default).
+# metrics = false
+
 # Built web client (cd web && npm ci && npm run build). Leave out to serve
 # only the API, e.g. when using `npm run dev` with its proxy.
 web_dir = "web/dist"

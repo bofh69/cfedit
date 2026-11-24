@@ -23,6 +23,7 @@ pub struct AppState {
     /// HEAD moves.
     pub arch_index: tokio::sync::Mutex<Option<Arc<ArchIndex>>>,
     pub store: crate::store::Store,
+    pub metrics: crate::metrics::Metrics,
 }
 
 pub type SharedState = Arc<AppState>;
@@ -43,6 +44,10 @@ pub fn router(state: SharedState) -> Router {
         .route("/parse/map", post(parse_map))
         .merge(crate::copies::router())
         .merge(crate::objects::router())
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            crate::metrics::track,
+        ))
         .with_state(state)
 }
 

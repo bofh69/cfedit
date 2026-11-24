@@ -108,6 +108,7 @@ async fn add_version(
     number: i64,
     content: &[u8],
     message: &str,
+    reason: &'static str,
 ) -> ApiResult<VersionInfo> {
     let sha = state.store.put_blob(content).await?;
     let mut tx = state.store.pool.begin().await?;
@@ -136,6 +137,7 @@ async fn add_version(
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
+    state.metrics.version_saved(reason);
     Ok(sqlx::query_as(
         "SELECT number, size, message, created_at, blob_sha256 FROM copy_version
          WHERE copy_id = ? AND number = ?",
@@ -215,7 +217,7 @@ async fn create(
     .bind(&origin)
     .fetch_one(&state.store.pool)
     .await?;
-    add_version(&state, id, 1, &content, &message).await?;
+    add_version(&state, id, 1, &content, &message, "start").await?;
     Ok((StatusCode::CREATED, Json(load_copy(&state, id).await?)).into_response())
 }
 
@@ -423,7 +425,7 @@ async fn save(
         ));
     }
     let message = q.message.trim();
-    let version = add_version(&state, id, current + 1, &body, message).await?;
+    let version = add_version(&state, id, current + 1, &body, message, "save").await?;
     Ok((StatusCode::CREATED, Json(version)).into_response())
 }
 
@@ -458,6 +460,7 @@ async fn restore(
         current + 1,
         &bytes,
         &format!("Restored version {}", req.version),
+        "restore",
     )
     .await?;
     Ok((StatusCode::CREATED, Json(version)).into_response())
@@ -508,6 +511,10 @@ async fn rebase(State(state): State<SharedState>, Path(id): Path<i64>) -> ApiRes
     let base = repo.content(rel, Some(&origin)).await?;
 
     let conflict = |n: usize, details: Vec<String>| {
+        state
+            .metrics
+            .rebase_conflicts
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         (
             StatusCode::CONFLICT,
             Json(serde_json::json!({
@@ -564,6 +571,7 @@ async fn rebase(State(state): State<SharedState>, Path(id): Path<i64>) -> ApiRes
                 current + 1,
                 &merged,
                 &format!("Brought in changes from git ({short})"),
+                "rebase",
             )
             .await?,
         )
