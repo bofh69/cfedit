@@ -63,12 +63,8 @@ The diagram below shows the components and what calls what.
 
 ```mermaid
 flowchart LR
-    subgraph web["cfedit-web<br/>TypeScript, Svelte, Vite<br/>Map, arch, text editors<br/>Review, sync, admin UI"]
-        wasm["cf-formats (WASM)"]
-    end
-    subgraph server["cfedit-server<br/>Rust, axum, tokio<br/>Auth and access rules<br/>Git mirror and commits<br/>Private copies, reviews"]
-        native["cf-formats (native)"]
-    end
+    web["cfedit-web<br/>TypeScript, Svelte, Vite<br/>Map, arch, text editors<br/>Review, sync, admin UI<br/>uses cf-formats (WASM)"]
+    server["cfedit-server<br/>Rust, axum, tokio<br/>Auth and access rules<br/>Git mirror and commits<br/>Private copies, reviews<br/>uses cf-formats (native)"]
     subgraph storage["Copy storage"]
         db[("Metadata DB<br/>SQLite or PostgreSQL")]
         blobs[("Blob store<br/>SHA-256 addressed")]
