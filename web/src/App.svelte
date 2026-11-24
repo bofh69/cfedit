@@ -2,10 +2,12 @@
   import FileList from "./lib/FileList.svelte";
   import MapCanvas from "./lib/MapCanvas.svelte";
   import {
+    archIndex,
     contentUrl,
     fileHistory,
     fileText,
     mapView,
+    type ArchIndex,
     type HistoryEntry,
     type MapView,
   } from "./lib/api";
@@ -23,6 +25,13 @@
   let history = $state<HistoryEntry[]>([]);
   let error = $state<string | null>(null);
   let showSource = $state(false);
+  let index = $state<ArchIndex | null>(null);
+
+  // The arch index is loaded once; maps fall back to coloured squares
+  // until it arrives or when the server has no arch repository.
+  archIndex()
+    .then((i) => (index = i))
+    .catch((e: Error) => console.warn("arch index:", e.message));
 
   $effect(() => {
     const onhash = () =>
@@ -87,7 +96,7 @@
       {:else if shown.kind === "image"}
         <img src={contentUrl(selected)} alt={selected} />
       {:else if shown.kind === "map"}
-        <MapCanvas map={shown.map} />
+        <MapCanvas map={shown.map} {index} />
         <label class="source-toggle">
           <input type="checkbox" bind:checked={showSource} /> Show source
         </label>

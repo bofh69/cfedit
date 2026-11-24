@@ -1,0 +1,225 @@
+//! An index of arches, faces and animations from the arch repository, used
+//! to draw maps with their real images.
+//!
+//! Naming in crossfire-arch: the image for face `wall_1.111` is
+//! `wall_1.base.111.png` (other image sets, such as `clsc`, use another
+//! middle part). Animations are `animation NAME … mina` blocks in `.face`
+//! files. A multi-part arch is `Object head … end`, then `More` and
+//! `Object part … end` for each part, with `x`/`y` offsets from the head.
+
+use cf_formats::{FileKind, Item};
+use serde::Serialize;
+use std::collections::BTreeMap;
+
+/// The image set preferred when a face has several.
+const PREFERRED_SET: &str = "base";
+
+#[derive(Debug, Clone, Serialize, Default, PartialEq, Eq)]
+pub struct ArchInfo {
+    /// The face to draw, or `None` when the arch has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub face: Option<String>,
+    /// The animation, if any; its first frame is used when `face` is missing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub animation: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub is_floor: bool,
+    /// Floor smoothing level; neighbours with a higher level blend onto
+    /// this tile.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub smoothlevel: Option<i64>,
+    /// For multi-part arches: the smallest and largest part offsets,
+    /// `[min_x, min_y, max_x, max_y]`, relative to the head.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bounds: Option<[i64; 4]>,
+}
+
+/// Bump when the serialised index changes shape, so clients holding an
+/// index for the same commit fetch the new one.
+pub const INDEX_FORMAT: u32 = 2;
+
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct ArchIndex {
+    /// The arch repository commit the index was built from.
+    pub commit: String,
+    /// Pixel size of one map tile in the images.
+    pub tile_size: u32,
+    pub arches: BTreeMap<String, ArchInfo>,
+    /// Animation name to its first frame's face.
+    pub animations: BTreeMap<String, String>,
+    /// Face name to the sprite sheet used to blend it onto neighbours
+    /// (`smoothface` in `.face` files).
+    pub smooth_faces: BTreeMap<String, String>,
+    /// Face name to image path in the arch repository.
+    #[serde(skip)]
+    pub faces: BTreeMap<String, String>,
+}
+
+/// Splits `dir/wall_1.base.111.png` into the face name and image set.
+fn face_of_png(path: &str) -> Option<(String, &str)> {
+    let file = path.rsplit('/').next()?.strip_suffix(".png")?;
+    let (rest, number) = file.rsplit_once('.')?;
+    let (name, set) = rest.rsplit_once('.')?;
+    Some((format!("{name}.{number}"), set))
+}
+
+/// Builds the face table from the list of files in the arch repository.
+pub fn faces_from_files(files: &[String]) -> BTreeMap<String, String> {
+    let mut faces: BTreeMap<String, (String, bool)> = BTreeMap::new();
+    for path in files {
+        let Some((face, set)) = face_of_png(path) else {
+            continue;
+        };
+        let preferred = set == PREFERRED_SET;
+        match faces.get(&face) {
+            Some((_, true)) => {}
+            Some((_, false)) if !preferred => {}
+            _ => {
+                faces.insert(face, (path.clone(), preferred));
+            }
+        }
+    }
+    faces.into_iter().map(|(k, (p, _))| (k, p)).collect()
+}
+
+/// Reads a `.face` file: `animation NAME … mina` blocks (recording each
+/// animation's first frame) and `face NAME … end` blocks (recording
+/// `smoothface`).
+pub fn add_face_file(
+    text: &str,
+    animations: &mut BTreeMap<String, String>,
+    smooth_faces: &mut BTreeMap<String, String>,
+) {
+    enum Block {
+        None,
+        Animation(String, bool),
+        Face(String),
+    }
+    let mut block = Block::None;
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        match &mut block {
+            Block::None => {
+                if let Some(name) = line.strip_prefix("animation ") {
+                    block = Block::Animation(name.trim().to_string(), false);
+                } else if let Some(name) = line.strip_prefix("face ") {
+                    block = Block::Face(name.trim().to_string());
+                }
+            }
+            Block::Animation(name, seen) => {
+                if line == "mina" {
+                    block = Block::None;
+                } else if !*seen && !line.starts_with("facings ") {
+                    animations
+                        .entry(name.clone())
+                        .or_insert_with(|| line.to_string());
+                    *seen = true;
+                }
+            }
+            Block::Face(name) => {
+                if line == "end" {
+                    block = Block::None;
+                } else if let Some(smooth) = line.strip_prefix("smoothface ") {
+                    smooth_faces.insert(name.clone(), smooth.trim().to_string());
+                }
+            }
+        }
+    }
+}
+
+/// Adds the arches defined in one `.arc` file. Parse errors skip the file.
+pub fn add_arches(text: &str, arches: &mut BTreeMap<String, ArchInfo>) {
+    let Ok(doc) = cf_formats::parse_as(text, FileKind::Arch) else {
+        return;
+    };
+    let mut head: Option<String> = None;
+    let mut after_more = false;
+    for item in &doc.items {
+        match item {
+            Item::More(_) => after_more = true,
+            Item::Object(o) => {
+                if after_more && let Some(h) = &head {
+                    let (x, y) = (o.int_attr("x", 0), o.int_attr("y", 0));
+                    if let Some(info) = arches.get_mut(h) {
+                        let b = info.bounds.get_or_insert([0, 0, 0, 0]);
+                        *b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
+                    }
+                } else {
+                    arches.insert(
+                        o.name.clone(),
+                        ArchInfo {
+                            face: o.attr("face").map(|f| f.trim().to_string()),
+                            animation: o.attr("animation").map(|a| a.trim().to_string()),
+                            is_floor: o.attr("is_floor").is_some_and(|v| v.trim() == "1"),
+                            smoothlevel: Some(o.int_attr("smoothlevel", 0)).filter(|l| *l != 0),
+                            bounds: None,
+                        },
+                    );
+                    head = Some(o.name.clone());
+                }
+                after_more = false;
+            }
+            Item::Raw(_) => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn png_names() {
+        assert_eq!(
+            face_of_png("floor/grass.base.111.png"),
+            Some(("grass.111".into(), "base"))
+        );
+        assert_eq!(
+            face_of_png("shop/store.clsc.x11.png"),
+            Some(("store.x11".into(), "clsc"))
+        );
+        assert_eq!(face_of_png("misc/logs1.png"), None);
+        assert_eq!(face_of_png("floor/grass.arc"), None);
+    }
+
+    #[test]
+    fn base_set_wins() {
+        let files: Vec<String> = ["a/s.clsc.x11.png", "a/s.base.x11.png", "b/t.clsc.111.png"]
+            .map(String::from)
+            .into();
+        let faces = faces_from_files(&files);
+        assert_eq!(faces["s.x11"], "a/s.base.x11.png");
+        assert_eq!(faces["t.111"], "b/t.clsc.111.png");
+    }
+
+    #[test]
+    fn face_file() {
+        let (mut a, mut s) = (BTreeMap::new(), BTreeMap::new());
+        add_face_file(
+            "animation titan\nfacings 2\ntitan.x71\ntitan.x72\nmina\nface titan.x71\nend\nface grass.111\nmagicmap green\nsmoothface grass_S.111\nend\n",
+            &mut a,
+            &mut s,
+        );
+        assert_eq!(a["titan"], "titan.x71");
+        assert_eq!(s["grass.111"], "grass_S.111");
+        assert!(!s.contains_key("titan.x71"));
+    }
+
+    #[test]
+    fn multipart_bounds() {
+        let mut arches = BTreeMap::new();
+        add_arches(
+            "Object big\nface big.x11\nend\nMore\nObject big_2\nx -1\nend\nMore\nObject big_3\ny 1\nend\nObject floor\nis_floor 1\nsmoothlevel 30\nend\n",
+            &mut arches,
+        );
+        assert_eq!(arches["big"].face.as_deref(), Some("big.x11"));
+        assert_eq!(arches["big"].bounds, Some([-1, 0, 0, 1]));
+        assert!(!arches.contains_key("big_2"));
+        assert!(arches["floor"].is_floor);
+        assert_eq!(arches["floor"].bounds, None);
+        assert_eq!(arches["floor"].smoothlevel, Some(30));
+        assert_eq!(arches["big"].smoothlevel, None);
+    }
+}

@@ -105,3 +105,64 @@ async fn rejects_bad_input() {
     let (status, _) = get(&app, "/api/v1/map/maps/README").await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+fn setup_arches() -> (tempfile::TempDir, axum::Router) {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path();
+    git(repo, &["init", "-q"]);
+    std::fs::create_dir(repo.join("floor")).unwrap();
+    std::fs::write(
+        repo.join("floor/grass.arc"),
+        "Object grass\nface grass.111\nis_floor 1\nend\n",
+    )
+    .unwrap();
+    std::fs::write(repo.join("floor/grass.base.111.png"), b"\x89PNG fake").unwrap();
+    std::fs::write(
+        repo.join("floor/titan.arc"),
+        "Object titan\nanimation titan\nend\nMore\nObject titan_2\nx -1\ny -1\nend\n",
+    )
+    .unwrap();
+    std::fs::write(
+        repo.join("floor/titan.face"),
+        "animation titan\nfacings 2\ntitan.x71\ntitan.x72\nmina\nface grass.111\nsmoothface grass_S.111\nend\n",
+    )
+    .unwrap();
+    git(repo, &["add", "."]);
+    git(repo, &["commit", "-q", "-m", "Add arches"]);
+    let config = Config::from_toml(&format!(
+        "[[repository]]\nname = \"crossfire-arch\"\npath = {:?}\nmount = \"arch\"\narches = true\n",
+        repo.display().to_string()
+    ))
+    .unwrap();
+    (dir, cfedit_server::app(&config))
+}
+
+#[tokio::test]
+async fn arch_index_and_faces() {
+    let (_dir, app) = setup_arches();
+    let (status, body) = get(&app, "/api/v1/arches").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["tile_size"], 32);
+    assert_eq!(v["arches"]["grass"]["face"], "grass.111");
+    assert_eq!(v["arches"]["grass"]["is_floor"], true);
+    assert_eq!(
+        v["arches"]["titan"]["bounds"],
+        serde_json::json!([-1, -1, 0, 0])
+    );
+    assert_eq!(v["animations"]["titan"], "titan.x71");
+    assert_eq!(v["smooth_faces"]["grass.111"], "grass_S.111");
+
+    let (status, body) = get(&app, "/api/v1/faces/grass.111").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.ends_with("PNG fake"), "{body:?}");
+    let (status, _) = get(&app, "/api/v1/faces/nope.111").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn no_arch_repository() {
+    let (_dir, app) = setup();
+    let (status, _) = get(&app, "/api/v1/arches").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}

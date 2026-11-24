@@ -25,6 +25,10 @@ pub struct RepositoryConfig {
     pub path: PathBuf,
     /// Where the repository appears in cfedit's file tree, e.g. `maps`.
     pub mount: String,
+    /// Whether this repository holds the arch definitions and images used
+    /// to draw maps (crossfire-arch). At most one repository may set it.
+    #[serde(default)]
+    pub arches: bool,
 }
 
 fn default_listen() -> String {
@@ -41,6 +45,10 @@ impl Config {
                 r.name
             );
         }
+        anyhow::ensure!(
+            config.repositories.iter().filter(|r| r.arches).count() <= 1,
+            "only one repository can have `arches = true`"
+        );
         Ok(config)
     }
 }

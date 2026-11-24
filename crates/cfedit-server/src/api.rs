@@ -3,12 +3,13 @@
 //! This first version is read-only and has no users yet: every file in the
 //! configured repositories is readable.
 
+use crate::archindex::{self, ArchIndex};
 use crate::paths::{valid_commit, valid_path};
 use crate::repo::{GitError, Repository};
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
-    http::{StatusCode, header},
+    http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
     routing::get,
 };
@@ -17,6 +18,9 @@ use std::sync::Arc;
 
 pub struct AppState {
     pub repositories: Vec<Repository>,
+    /// The arch index for the arch repository's current HEAD, rebuilt when
+    /// HEAD moves.
+    pub arch_index: tokio::sync::Mutex<Option<Arc<ArchIndex>>>,
 }
 
 pub type SharedState = Arc<AppState>;
@@ -29,6 +33,8 @@ pub fn router(state: SharedState) -> Router {
         .route("/content/{*path}", get(content))
         .route("/history/{*path}", get(history))
         .route("/map/{*path}", get(map))
+        .route("/arches", get(arches))
+        .route("/faces/{face}", get(face))
         .with_state(state)
 }
 
@@ -221,4 +227,123 @@ async fn map(
         .and_then(cf_formats::map_view)
         .ok_or_else(|| ApiError(StatusCode::UNPROCESSABLE_ENTITY, "not a map".into()))?;
     Ok(Json(view).into_response())
+}
+
+/// Returns the arch index for the arch repository's HEAD, building it if
+/// HEAD has moved since the last build.
+async fn arch_index(state: &AppState) -> ApiResult<Arc<ArchIndex>> {
+    let repo = state
+        .repositories
+        .iter()
+        .find(|r| r.arches)
+        .ok_or_else(|| {
+            ApiError(
+                StatusCode::NOT_FOUND,
+                "no arch repository configured".into(),
+            )
+        })?;
+    let head = repo.head().await?;
+    // Holding the lock while building makes concurrent requests wait for
+    // one build instead of starting several.
+    let mut cached = state.arch_index.lock().await;
+    if let Some(index) = cached.as_ref()
+        && index.commit == head
+    {
+        return Ok(index.clone());
+    }
+    let started = std::time::Instant::now();
+    let files = repo.list_tree(&head).await?;
+    let wanted: Vec<String> = files
+        .iter()
+        .filter(|p| p.ends_with(".arc") || p.ends_with(".face"))
+        .cloned()
+        .collect();
+    let contents = repo.read_many(&head, &wanted).await?;
+    let mut index = ArchIndex {
+        commit: head,
+        tile_size: 32,
+        faces: archindex::faces_from_files(&files),
+        ..Default::default()
+    };
+    for (path, bytes) in wanted.iter().zip(contents) {
+        let Some(text) = bytes.and_then(|b| String::from_utf8(b).ok()) else {
+            continue;
+        };
+        if path.ends_with(".arc") {
+            archindex::add_arches(&text, &mut index.arches);
+        } else {
+            archindex::add_face_file(&text, &mut index.animations, &mut index.smooth_faces);
+        }
+    }
+    tracing::info!(
+        "arch index for {}: {} arches, {} faces, {} animations in {:?}",
+        index.commit,
+        index.arches.len(),
+        index.faces.len(),
+        index.animations.len(),
+        started.elapsed()
+    );
+    let index = Arc::new(index);
+    *cached = Some(index.clone());
+    Ok(index)
+}
+
+async fn arches(State(state): State<SharedState>, headers: HeaderMap) -> ApiResult<Response> {
+    let index = arch_index(&state).await?;
+    let etag = format!("\"{}-{}\"", index.commit, archindex::INDEX_FORMAT);
+    if headers
+        .get(header::IF_NONE_MATCH)
+        .is_some_and(|v| v.as_bytes() == etag.as_bytes())
+    {
+        return Ok((StatusCode::NOT_MODIFIED, [(header::ETAG, etag)]).into_response());
+    }
+    Ok((
+        [
+            (header::ETAG, etag),
+            (header::CACHE_CONTROL, "no-cache".to_string()),
+        ],
+        Json(index.as_ref().clone()),
+    )
+        .into_response())
+}
+
+#[derive(Deserialize)]
+struct FaceQuery {
+    /// The arch commit the client's index came from; makes the URL immutable.
+    v: Option<String>,
+}
+
+async fn face(
+    State(state): State<SharedState>,
+    Path(face): Path<String>,
+    Query(q): Query<FaceQuery>,
+) -> ApiResult<Response> {
+    if face.is_empty() || face.len() > 200 || face.contains(['/', '\\']) {
+        return Err(bad_request("invalid face name"));
+    }
+    let index = arch_index(&state).await?;
+    let path = index
+        .faces
+        .get(&face)
+        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "no such face".into()))?;
+    let repo = state
+        .repositories
+        .iter()
+        .find(|r| r.arches)
+        .expect("checked in arch_index");
+    let bytes = repo.content(path, Some(&index.commit)).await?;
+    let cache = if q.v.as_deref() == Some(index.commit.as_str()) {
+        "public, max-age=31536000, immutable"
+    } else {
+        "public, max-age=300"
+    };
+    Ok((
+        [
+            (header::CONTENT_TYPE, "image/png"),
+            (header::CACHE_CONTROL, cache),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        bytes,
+    )
+        .into_response())
 }

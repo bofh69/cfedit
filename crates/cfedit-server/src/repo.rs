@@ -11,6 +11,7 @@ use tokio::process::Command;
 #[derive(Debug, Clone)]
 pub struct Repository {
     pub name: String,
+    pub arches: bool,
     pub mount: String,
     pub path: PathBuf,
 }
@@ -33,6 +34,7 @@ impl From<RepositoryConfig> for Repository {
     fn from(c: RepositoryConfig) -> Self {
         Repository {
             name: c.name,
+            arches: c.arches,
             mount: c.mount,
             path: c.path,
         }
@@ -67,8 +69,77 @@ impl Repository {
     /// All files at the checked-out branch head, as paths relative to the
     /// repository.
     pub async fn list_files(&self) -> Result<Vec<String>, GitError> {
+        self.list_tree("HEAD").await
+    }
+
+    /// The commit id the checked-out branch points at.
+    pub async fn head(&self) -> Result<String, GitError> {
+        let out = self.git(&["rev-parse", "--verify", "HEAD"]).await?;
+        Ok(String::from_utf8_lossy(&out).trim().to_string())
+    }
+
+    /// Reads many files at `commit` with one `git cat-file --batch`.
+    /// Missing files give `None`.
+    pub async fn read_many(
+        &self,
+        commit: &str,
+        paths: &[String],
+    ) -> Result<Vec<Option<Vec<u8>>>, GitError> {
+        use std::process::Stdio;
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+
+        let failed = |e: std::io::Error| GitError::Failed(format!("git cat-file: {e}"));
+        let mut child = Command::new("git")
+            .arg("-C")
+            .arg(&self.path)
+            .args(["cat-file", "--batch"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .map_err(failed)?;
+        let mut stdin = child.stdin.take().expect("piped stdin");
+        let input: String = paths
+            .iter()
+            .map(|p| format!("{commit}:{}\n", p.replace('\n', "")))
+            .collect();
+        // Write from a separate task so a full stdout pipe cannot deadlock us.
+        let writer = tokio::spawn(async move {
+            let r = stdin.write_all(input.as_bytes()).await;
+            drop(stdin);
+            r
+        });
+        let mut out = BufReader::new(child.stdout.take().expect("piped stdout"));
+        let mut result = Vec::with_capacity(paths.len());
+        let mut header = String::new();
+        for _ in paths {
+            header.clear();
+            out.read_line(&mut header).await.map_err(failed)?;
+            let mut fields = header.split_whitespace();
+            let (_, kind, size) = (fields.next(), fields.next(), fields.next());
+            match (kind, size.and_then(|s| s.parse::<usize>().ok())) {
+                (Some(_), Some(size)) => {
+                    let mut buf = vec![0; size + 1];
+                    out.read_exact(&mut buf).await.map_err(failed)?;
+                    buf.pop();
+                    result.push(Some(buf));
+                }
+                _ => result.push(None),
+            }
+        }
+        writer
+            .await
+            .map_err(|e| GitError::Failed(e.to_string()))?
+            .map_err(failed)?;
+        child.wait().await.map_err(failed)?;
+        Ok(result)
+    }
+
+    /// All files at `commit`, as paths relative to the repository.
+    pub async fn list_tree(&self, commit: &str) -> Result<Vec<String>, GitError> {
         let out = self
-            .git(&["ls-tree", "-r", "-z", "--name-only", "HEAD"])
+            .git(&["ls-tree", "-r", "-z", "--name-only", commit])
             .await?;
         Ok(out
             .split(|b| *b == 0)

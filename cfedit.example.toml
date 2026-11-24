@@ -6,7 +6,8 @@ listen = "127.0.0.1:8080"
 # only the API, e.g. when using `npm run dev` with its proxy.
 web_dir = "web/dist"
 
-# Git working clones. cfedit reads their checked-out branch.
+# Git working clones. cfedit reads their checked-out branch. Set
+# `arches = true` on crossfire-arch so maps are drawn with its images.
 [[repository]]
 name = "crossfire-maps"
 path = "/srv/cfedit/crossfire-maps"
@@ -16,3 +17,4 @@ mount = "maps"
 name = "crossfire-arch"
 path = "/srv/cfedit/crossfire-arch"
 mount = "arch"
+arches = true

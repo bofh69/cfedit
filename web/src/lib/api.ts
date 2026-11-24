@@ -81,3 +81,33 @@ export async function mapView(path: string): Promise<MapView> {
     await request(`${BASE}/map/${encodePath(path)}`)
   ).json() as Promise<MapView>;
 }
+
+export interface ArchInfo {
+  face?: string;
+  animation?: string;
+  is_floor?: boolean;
+  smoothlevel?: number;
+  /** `[min_x, min_y, max_x, max_y]` part offsets for multi-part arches. */
+  bounds?: [number, number, number, number];
+}
+
+export interface ArchIndex {
+  commit: string;
+  tile_size: number;
+  arches: Record<string, ArchInfo>;
+  animations: Record<string, string>;
+  /** Face name to its smoothing sprite sheet. */
+  smooth_faces: Record<string, string>;
+}
+
+/** The arch index, or `null` when the server has no arch repository. */
+export async function archIndex(): Promise<ArchIndex | null> {
+  const res = await fetch(`${BASE}/arches`);
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`arch index: ${res.status} ${res.statusText}`);
+  return (await res.json()) as ArchIndex;
+}
+
+export function faceUrl(face: string, commit: string): string {
+  return `${BASE}/faces/${encodeURIComponent(face)}?v=${encodeURIComponent(commit)}`;
+}

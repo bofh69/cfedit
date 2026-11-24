@@ -1,6 +1,7 @@
 //! cfedit server library: configuration, git access and the HTTP API.
 
 pub mod api;
+pub mod archindex;
 pub mod config;
 pub mod paths;
 pub mod repo;
@@ -20,6 +21,7 @@ pub fn app(config: &config::Config) -> Router {
             .cloned()
             .map(repo::Repository::from)
             .collect(),
+        arch_index: Default::default(),
     });
     let mut app = Router::new().nest("/api/v1", api::router(state));
     if let Some(dir) = &config.web_dir {
