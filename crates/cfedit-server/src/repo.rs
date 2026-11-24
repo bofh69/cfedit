@@ -12,6 +12,11 @@ use tokio::process::Command;
 pub struct Repository {
     pub name: String,
     pub arches: bool,
+    pub remote: String,
+    pub fetch_interval: Option<u64>,
+    pub webhook_secret: Option<String>,
+    /// Serialises updates and remembers when the last one finished.
+    update_lock: std::sync::Arc<tokio::sync::Mutex<Option<std::time::Instant>>>,
     pub mount: String,
     pub path: PathBuf,
 }
@@ -22,6 +27,15 @@ pub struct HistoryEntry {
     pub author: String,
     pub date: String,
     pub subject: String,
+}
+
+/// The branch head before and after an update.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct UpdateResult {
+    pub before: String,
+    pub after: String,
+    /// True when the update was skipped because one ran moments ago.
+    pub skipped: bool,
 }
 
 #[derive(Debug)]
@@ -35,6 +49,10 @@ impl From<RepositoryConfig> for Repository {
         Repository {
             name: c.name,
             arches: c.arches,
+            remote: c.remote,
+            fetch_interval: c.fetch_interval,
+            webhook_secret: c.webhook_secret,
+            update_lock: Default::default(),
             mount: c.mount,
             path: c.path,
         }
@@ -42,6 +60,40 @@ impl From<RepositoryConfig> for Repository {
 }
 
 impl Repository {
+    /// Fetches from the remote and fast-forwards the checked-out branch to
+    /// its upstream. Git refuses the fast-forward when local commits or
+    /// uncommitted edits are in the way; that is reported as an error and
+    /// nothing changes. Requests within `min_gap` of the last update are
+    /// skipped.
+    pub async fn update(&self, min_gap: std::time::Duration) -> Result<UpdateResult, GitError> {
+        let mut last = self.update_lock.lock().await;
+        let before = self.head().await?;
+        if last.is_some_and(|t| t.elapsed() < min_gap) {
+            return Ok(UpdateResult {
+                after: before.clone(),
+                before,
+                skipped: true,
+            });
+        }
+        let result = async {
+            self.git(&["fetch", "--quiet", "--", &self.remote]).await?;
+            self.git(&["merge", "--ff-only", "--quiet", "@{upstream}"])
+                .await?;
+            self.head().await
+        }
+        .await;
+        *last = Some(std::time::Instant::now());
+        let after = result?;
+        if after != before {
+            tracing::info!("{}: updated {before} -> {after}", self.name);
+        }
+        Ok(UpdateResult {
+            before,
+            after,
+            skipped: false,
+        })
+    }
+
     async fn git(&self, args: &[&str]) -> Result<Vec<u8>, GitError> {
         let out = Command::new("git")
             .arg("-C")
@@ -70,6 +122,26 @@ impl Repository {
     /// repository.
     pub async fn list_files(&self) -> Result<Vec<String>, GitError> {
         self.list_tree("HEAD").await
+    }
+
+    /// The full id of a commit given by a (possibly abbreviated) hex id.
+    pub async fn resolve_commit(&self, commit: &str) -> Result<String, GitError> {
+        let spec = format!("{commit}^{{commit}}");
+        let out = self.git(&["rev-parse", "--verify", "--quiet", &spec]).await;
+        match out {
+            Ok(out) => Ok(String::from_utf8_lossy(&out).trim().to_string()),
+            Err(GitError::Failed(_)) => Err(GitError::NotFound),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// The blob id of `path` at `commit`, or `None` if it does not exist there.
+    pub async fn blob_id(&self, commit: &str, path: &str) -> Result<Option<String>, GitError> {
+        let spec = format!("{commit}:{path}");
+        match self.git(&["rev-parse", "--verify", "--quiet", &spec]).await {
+            Ok(out) => Ok(Some(String::from_utf8_lossy(&out).trim().to_string())),
+            Err(GitError::Failed(_) | GitError::NotFound) => Ok(None),
+        }
     }
 
     /// The commit id the checked-out branch points at.

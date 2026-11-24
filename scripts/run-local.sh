@@ -78,10 +78,12 @@ if [[ "${RELEASE:-0}" == 1 ]]; then
 fi
 cargo build -p cfedit-server "${profile_flag[@]}"
 
-# The config lives under target/ so it is never committed.
+# The config and the data (database, saved copies) live under target/ so
+# they are never committed. `cargo clean` deletes the data too.
 config="target/run-local.toml"
 {
     echo "listen = \"127.0.0.1:$port\""
+    echo "data_dir = \"$root/target/run-local-data\""
     if [[ $dev == 0 ]]; then
         echo "web_dir = \"$root/web/dist\""
     fi

@@ -42,8 +42,8 @@ export function encodePath(path: string): string {
   return path.split("/").map(encodeURIComponent).join("/");
 }
 
-async function request(url: string): Promise<Response> {
-  const res = await fetch(url);
+async function request(url: string, init?: RequestInit): Promise<Response> {
+  const res = await fetch(url, init);
   if (!res.ok) {
     let message = `${res.status} ${res.statusText}`;
     try {
@@ -110,4 +110,121 @@ export async function archIndex(): Promise<ArchIndex | null> {
 
 export function faceUrl(face: string, commit: string): string {
   return `${BASE}/faces/${encodeURIComponent(face)}?v=${encodeURIComponent(commit)}`;
+}
+
+// ── Private copies ──────────────────────────────────────────────────────
+
+export interface VersionInfo {
+  number: number;
+  size: number;
+  message: string;
+  created_at: string;
+  blob_sha256: string;
+}
+
+export interface CopyInfo {
+  id: number;
+  path: string;
+  /** The git commit the copy started from; `null` for a new file. */
+  origin_commit: string | null;
+  state: "open" | "in_review" | "committed";
+  created_at: string;
+  updated_at: string;
+  current?: VersionInfo;
+}
+
+export interface CopyDetail extends CopyInfo {
+  /** Newest first. */
+  versions: VersionInfo[];
+  /** The newest git commit that changed the file. */
+  latest_commit: string | null;
+  /** Whether the file in git differs from the copy's starting point. */
+  changed_in_git: boolean;
+}
+
+/**
+ * Starts a private copy of `path` at `commit` (default: the branch head).
+ * If the user already has a copy of the file, returns that one's id.
+ */
+export async function startCopy(
+  path: string,
+  commit?: string,
+): Promise<{ id: number; existing: boolean }> {
+  const res = await fetch(`${BASE}/copies`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ path, commit }),
+  });
+  const body = (await res.json()) as {
+    id?: number;
+    copy_id?: number;
+    error?: string;
+  };
+  if (res.status === 409 && body.copy_id !== undefined)
+    return { id: body.copy_id, existing: true };
+  if (!res.ok || body.id === undefined)
+    throw new Error(body.error ?? `${res.status}`);
+  return { id: body.id, existing: false };
+}
+
+export async function listCopies(): Promise<CopyInfo[]> {
+  return (await request(`${BASE}/copies`)).json() as Promise<CopyInfo[]>;
+}
+
+export async function copyDetail(id: number): Promise<CopyDetail> {
+  return (await request(`${BASE}/copies/${id}`)).json() as Promise<CopyDetail>;
+}
+
+export async function copyText(id: number, version?: number): Promise<string> {
+  const url =
+    version === undefined
+      ? `${BASE}/copies/${id}/content`
+      : `${BASE}/copies/${id}/versions/${version}/content`;
+  return (await request(url)).text();
+}
+
+/** Saves `text` as a new version on top of version `current`. */
+export async function saveCopy(
+  id: number,
+  current: number,
+  text: string,
+  message: string,
+): Promise<VersionInfo> {
+  const res = await request(
+    `${BASE}/copies/${id}/versions?${new URLSearchParams({ message })}`,
+    {
+      method: "POST",
+      headers: {
+        "content-type": "text/plain; charset=utf-8",
+        "if-match": `"${current}"`,
+      },
+      body: text,
+    },
+  );
+  return res.json() as Promise<VersionInfo>;
+}
+
+export async function restoreVersion(
+  id: number,
+  version: number,
+): Promise<VersionInfo> {
+  const res = await request(`${BASE}/copies/${id}/restore`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ version }),
+  });
+  return res.json() as Promise<VersionInfo>;
+}
+
+export async function discardCopy(id: number): Promise<void> {
+  await request(`${BASE}/copies/${id}`, { method: "DELETE" });
+}
+
+/** Parses map text (e.g. unsaved edits) on the server. */
+export async function parseMap(text: string): Promise<MapView> {
+  const res = await request(`${BASE}/parse/map`, {
+    method: "POST",
+    body: text,
+  });
+  return res.json() as Promise<MapView>;
 }

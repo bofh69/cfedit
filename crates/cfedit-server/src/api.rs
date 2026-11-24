@@ -1,17 +1,18 @@
 //! The HTTP API under `/api/v1`.
 //!
-//! This first version is read-only and has no users yet: every file in the
-//! configured repositories is readable.
+//! There are no user accounts yet: every file in the configured
+//! repositories is readable, and copies belong to one built-in local user.
 
 use crate::archindex::{self, ArchIndex};
 use crate::paths::{valid_commit, valid_path};
 use crate::repo::{GitError, Repository};
 use axum::{
     Json, Router,
+    body::Bytes,
     extract::{Path, Query, State},
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
-    routing::get,
+    routing::{get, post},
 };
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
@@ -21,6 +22,7 @@ pub struct AppState {
     /// The arch index for the arch repository's current HEAD, rebuilt when
     /// HEAD moves.
     pub arch_index: tokio::sync::Mutex<Option<Arc<ArchIndex>>>,
+    pub store: crate::store::Store,
 }
 
 pub type SharedState = Arc<AppState>;
@@ -35,11 +37,21 @@ pub fn router(state: SharedState) -> Router {
         .route("/map/{*path}", get(map))
         .route("/arches", get(arches))
         .route("/faces/{face}", get(face))
+        .route("/repositories/{name}/fetch", post(fetch))
+        .route("/hooks/git/{name}", post(webhook))
+        .route("/parse/map", post(parse_map))
+        .merge(crate::copies::router())
         .with_state(state)
 }
 
 /// An error response with a JSON body `{"error": "..."}`.
 pub struct ApiError(StatusCode, String);
+
+impl ApiError {
+    pub fn new(status: StatusCode, message: impl Into<String>) -> Self {
+        ApiError(status, message.into())
+    }
+}
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
@@ -59,14 +71,14 @@ impl From<GitError> for ApiError {
     }
 }
 
-type ApiResult<T> = Result<T, ApiError>;
+pub type ApiResult<T> = Result<T, ApiError>;
 
-fn bad_request(msg: &str) -> ApiError {
+pub fn bad_request(msg: &str) -> ApiError {
     ApiError(StatusCode::BAD_REQUEST, msg.into())
 }
 
 /// Splits `mount/rest` into the repository and the path inside it.
-fn resolve<'a>(state: &'a AppState, path: &'a str) -> ApiResult<(&'a Repository, &'a str)> {
+pub fn resolve<'a>(state: &'a AppState, path: &'a str) -> ApiResult<(&'a Repository, &'a str)> {
     if !valid_path(path) {
         return Err(bad_request("invalid path"));
     }
@@ -217,7 +229,11 @@ async fn map(
     Query(q): Query<CommitQuery>,
 ) -> ApiResult<Response> {
     let (repo, rel) = resolve(&state, &path)?;
-    let bytes = repo.content(rel, q.commit()?).await?;
+    map_response(repo.content(rel, q.commit()?).await?)
+}
+
+/// Parses map bytes into the JSON map view, or a 422 with the parse error.
+pub fn map_response(bytes: Vec<u8>) -> ApiResult<Response> {
     let text = String::from_utf8(bytes)
         .map_err(|_| ApiError(StatusCode::UNPROCESSABLE_ENTITY, "not a text file".into()))?;
     let doc = cf_formats::parse(&text)
@@ -346,4 +362,61 @@ async fn face(
         bytes,
     )
         .into_response())
+}
+
+/// Minimum time between two updates of the same repository.
+const MIN_FETCH_GAP: std::time::Duration = std::time::Duration::from_secs(10);
+
+fn repository_by_name<'a>(state: &'a AppState, name: &str) -> ApiResult<&'a Repository> {
+    state
+        .repositories
+        .iter()
+        .find(|r| r.name == name)
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such repository"))
+}
+
+async fn run_update(repo: &Repository) -> ApiResult<Response> {
+    match repo.update(MIN_FETCH_GAP).await {
+        Ok(result) => Ok(Json(result).into_response()),
+        Err(GitError::Failed(msg)) => {
+            tracing::warn!("{}: update failed: {msg}", repo.name);
+            Err(ApiError::new(
+                StatusCode::BAD_GATEWAY,
+                "fetch or fast-forward failed; see the server log",
+            ))
+        }
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Fetches now and fast-forwards the checked-out branch.
+async fn fetch(State(state): State<SharedState>, Path(name): Path<String>) -> ApiResult<Response> {
+    run_update(repository_by_name(&state, &name)?).await
+}
+
+/// A push notification from the git host, verified with the repository's
+/// `webhook_secret`.
+async fn webhook(
+    State(state): State<SharedState>,
+    Path(name): Path<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> ApiResult<Response> {
+    let repo = repository_by_name(&state, &name)?;
+    let secret = repo
+        .webhook_secret
+        .as_deref()
+        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "webhooks are not enabled"))?;
+    if !crate::webhook::verify(secret, &headers, &body) {
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "bad webhook signature",
+        ));
+    }
+    run_update(repo).await
+}
+
+/// Parses map text sent by the client (e.g. unsaved edits) into the map view.
+async fn parse_map(body: Bytes) -> ApiResult<Response> {
+    map_response(body.to_vec())
 }

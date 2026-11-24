@@ -1,0 +1,338 @@
+<script lang="ts">
+  import MapCanvas from "./MapCanvas.svelte";
+  import {
+    copyDetail,
+    copyText,
+    discardCopy,
+    parseMap,
+    restoreVersion,
+    saveCopy,
+    type ArchIndex,
+    type CopyDetail,
+    type MapView,
+  } from "./api";
+  import { go } from "./route";
+
+  let {
+    id,
+    index,
+    onchange,
+  }: { id: number; index: ArchIndex | null; onchange: () => void } = $props();
+
+  let detail = $state<CopyDetail | null>(null);
+  let text = $state("");
+  let saved = $state("");
+  let message = $state("");
+  let busy = $state(false);
+  let error = $state<string | null>(null);
+  let preview = $state<MapView | null>(null);
+  let previewError = $state<string | null>(null);
+  /** An older version being looked at, read-only. */
+  let viewing = $state<{ number: number; text: string } | null>(null);
+
+  const dirty = $derived(detail !== null && text !== saved);
+  const isMap = $derived(
+    text.startsWith("arch map") || saved.startsWith("arch map"),
+  );
+  const changedUpstream = $derived(detail?.changed_in_git === true);
+
+  async function load() {
+    error = null;
+    viewing = null;
+    const [d, t] = await Promise.all([copyDetail(id), copyText(id)]);
+    detail = d;
+    text = saved = t;
+  }
+
+  $effect(() => {
+    void id;
+    detail = null;
+    load().catch((e: Error) => (error = e.message));
+  });
+
+  // Re-parse the map shortly after typing stops, so the preview follows
+  // unsaved edits.
+  $effect(() => {
+    const t = viewing?.text ?? text;
+    if (!isMap) return;
+    const timer = setTimeout(async () => {
+      try {
+        preview = await parseMap(t);
+        previewError = null;
+      } catch (e) {
+        previewError = (e as Error).message;
+      }
+    }, 300);
+    return () => clearTimeout(timer);
+  });
+
+  // Warn before leaving the page with unsaved edits.
+  $effect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  });
+
+  async function run(action: () => Promise<void>) {
+    busy = true;
+    error = null;
+    try {
+      await action();
+    } catch (e) {
+      error = (e as Error).message;
+    } finally {
+      busy = false;
+    }
+  }
+
+  function save() {
+    if (!detail?.current || !dirty || busy) return;
+    const current = detail.current.number;
+    return run(async () => {
+      await saveCopy(id, current, text, message);
+      message = "";
+      await load();
+      onchange();
+    });
+  }
+
+  function restore(number: number) {
+    if (
+      dirty &&
+      !confirm("Discard your unsaved edits and restore this version?")
+    )
+      return;
+    return run(async () => {
+      await restoreVersion(id, number);
+      await load();
+      onchange();
+    });
+  }
+
+  function view(number: number) {
+    return run(async () => {
+      viewing = { number, text: await copyText(id, number) };
+    });
+  }
+
+  function discard() {
+    if (!detail) return;
+    if (
+      !confirm(
+        `Discard your copy of ${detail.path} and all its versions? This cannot be undone.`,
+      )
+    )
+      return;
+    const path = detail.path;
+    return run(async () => {
+      await discardCopy(id);
+      text = saved;
+      onchange();
+      go({ kind: "file", path });
+    });
+  }
+
+  function onkeydown(e: KeyboardEvent) {
+    if ((e.ctrlKey || e.metaKey) && e.key === "s") {
+      e.preventDefault();
+      void save();
+    }
+  }
+</script>
+
+<svelte:window {onkeydown} />
+
+{#if !detail}
+  {#if error}<p class="error">{error}</p>{:else}<p class="muted">
+      Loading…
+    </p>{/if}
+{:else}
+  <div class="title">
+    <h2>{detail.path}</h2>
+    <span class="badge">private copy</span>
+    <a href={`#file=${encodeURIComponent(detail.path)}`}>view in git</a>
+  </div>
+  <p class="muted">
+    {#if detail.origin_commit}
+      Started from <code>{detail.origin_commit.slice(0, 9)}</code>.
+    {:else}
+      New file.
+    {/if}
+    Current version {detail.current?.number}.
+  </p>
+  {#if changedUpstream}
+    <p class="warn">
+      This file has changed in git since you started this copy (now at
+      <code>{detail.latest_commit?.slice(0, 9)}</code>). Bringing those changes
+      in is not supported yet.
+    </p>
+  {/if}
+
+  <div class="savebar">
+    <input
+      type="text"
+      placeholder="What did you change? (optional)"
+      bind:value={message}
+      disabled={busy || viewing !== null}
+      aria-label="Version message"
+    />
+    <button
+      class="primary"
+      onclick={save}
+      disabled={!dirty || busy || viewing !== null}
+    >
+      Save version
+    </button>
+    <span class="muted">
+      {dirty ? "Unsaved changes (Ctrl+S saves)" : "All changes saved"}
+    </span>
+  </div>
+  {#if error}<p class="error">{error}</p>{/if}
+
+  {#if viewing}
+    <p class="viewing">
+      Looking at version {viewing.number} (read-only).
+      <button onclick={() => restore(viewing!.number)} disabled={busy}>
+        Restore this version
+      </button>
+      <button onclick={() => (viewing = null)}>Back to current</button>
+    </p>
+  {/if}
+
+  {#if isMap}
+    {#if previewError}
+      <p class="error">Map does not parse: {previewError}</p>
+    {/if}
+    {#if preview}
+      <MapCanvas map={preview} {index} />
+    {/if}
+  {/if}
+
+  <textarea
+    spellcheck="false"
+    value={viewing ? viewing.text : text}
+    oninput={(e) => (text = e.currentTarget.value)}
+    readonly={viewing !== null}
+    aria-label="File text"></textarea>
+
+  <h3>Versions</h3>
+  <table>
+    <tbody>
+      {#each detail.versions as v (v.number)}
+        <tr class:current={v.number === detail.current?.number}>
+          <td>{v.number}</td>
+          <td>{v.created_at.slice(0, 16).replace("T", " ")}</td>
+          <td>{v.message || "—"}</td>
+          <td>{v.size} bytes</td>
+          <td>
+            {#if v.number === detail.current?.number}
+              <span class="muted">current</span>
+            {:else}
+              <button
+                class="link"
+                onclick={() => view(v.number)}
+                disabled={busy}
+              >
+                View
+              </button>
+              <button
+                class="link"
+                onclick={() => restore(v.number)}
+                disabled={busy}
+              >
+                Restore
+              </button>
+            {/if}
+          </td>
+        </tr>
+      {/each}
+    </tbody>
+  </table>
+
+  <p>
+    <button class="danger" onclick={discard} disabled={busy}>
+      Discard this copy
+    </button>
+  </p>
+{/if}
+
+<style>
+  .title {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  h2 {
+    font-size: 16px;
+    font-family: ui-monospace, monospace;
+    margin-bottom: 4px;
+  }
+  h3 {
+    font-size: 14px;
+    margin-top: 24px;
+  }
+  .badge {
+    font-size: 12px;
+    padding: 1px 8px;
+    border-radius: 10px;
+    background: var(--accent);
+    color: white;
+  }
+  .savebar {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+    margin: 8px 0;
+  }
+  .savebar input {
+    flex: 1;
+    min-width: 200px;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+  }
+  textarea {
+    display: block;
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 40vh;
+    margin-top: 12px;
+    padding: 12px;
+    font-family: ui-monospace, monospace;
+    font-size: 13px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    resize: vertical;
+  }
+  textarea[readonly] {
+    opacity: 0.8;
+  }
+  table {
+    border-collapse: collapse;
+  }
+  td {
+    padding: 2px 12px 2px 0;
+  }
+  tr.current {
+    font-weight: 600;
+  }
+  .viewing {
+    background: var(--panel);
+    padding: 8px 12px;
+    border-radius: 6px;
+  }
+  .muted {
+    color: var(--muted);
+  }
+  .error {
+    color: #c0392b;
+  }
+  .warn {
+    color: #b9770e;
+  }
+</style>

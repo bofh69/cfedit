@@ -2,6 +2,9 @@
 
 listen = "127.0.0.1:8080"
 
+# cfedit's own data: the SQLite database and saved copies. Back it up.
+data_dir = "data"
+
 # Built web client (cd web && npm ci && npm run build). Leave out to serve
 # only the API, e.g. when using `npm run dev` with its proxy.
 web_dir = "web/dist"
@@ -12,6 +15,10 @@ web_dir = "web/dist"
 name = "crossfire-maps"
 path = "/srv/cfedit/crossfire-maps"
 mount = "maps"
+# Optional: fetch and fast-forward every 5 minutes, and/or accept push
+# webhooks at /api/v1/hooks/git/crossfire-maps signed with this secret.
+# fetch_interval = 300
+# webhook_secret = "change me"
 
 [[repository]]
 name = "crossfire-arch"

@@ -11,6 +11,9 @@ pub struct Config {
     pub listen: String,
     /// Directory with the built web client (`web/dist`). Optional.
     pub web_dir: Option<PathBuf>,
+    /// Directory for cfedit's own data: the database and the blob store.
+    #[serde(default = "default_data_dir")]
+    pub data_dir: PathBuf,
     /// Git working clones whose checked-out branch cfedit reads.
     #[serde(rename = "repository", default)]
     pub repositories: Vec<RepositoryConfig>,
@@ -29,6 +32,24 @@ pub struct RepositoryConfig {
     /// to draw maps (crossfire-arch). At most one repository may set it.
     #[serde(default)]
     pub arches: bool,
+    /// Remote to fetch from (default `origin`). The checked-out branch is
+    /// fast-forwarded to its upstream after each fetch.
+    #[serde(default = "default_remote")]
+    pub remote: String,
+    /// Fetch every this many seconds. Leave out to fetch only on webhooks
+    /// and manual requests.
+    pub fetch_interval: Option<u64>,
+    /// Shared secret for `POST /api/v1/hooks/git/{name}`. Webhooks are
+    /// refused when this is not set.
+    pub webhook_secret: Option<String>,
+}
+
+fn default_remote() -> String {
+    "origin".to_string()
+}
+
+fn default_data_dir() -> PathBuf {
+    PathBuf::from("data")
 }
 
 fn default_listen() -> String {
@@ -39,6 +60,11 @@ impl Config {
     pub fn from_toml(text: &str) -> anyhow::Result<Self> {
         let config: Config = toml::from_str(text)?;
         for r in &config.repositories {
+            anyhow::ensure!(
+                r.fetch_interval.is_none_or(|s| s >= 10),
+                "repository {}: fetch_interval must be at least 10 seconds",
+                r.name
+            );
             anyhow::ensure!(
                 crate::paths::valid_path(&r.mount) && !r.mount.contains('/'),
                 "repository {}: mount must be a single path segment",

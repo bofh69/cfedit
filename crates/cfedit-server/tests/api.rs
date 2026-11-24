@@ -27,9 +27,10 @@ fn git(dir: &std::path::Path, args: &[&str]) {
     assert!(ok, "git {args:?}");
 }
 
-fn setup() -> (tempfile::TempDir, axum::Router) {
+async fn setup() -> (tempfile::TempDir, axum::Router) {
     let dir = tempfile::tempdir().unwrap();
-    let repo = dir.path();
+    let repo = &dir.path().join("repo");
+    std::fs::create_dir(repo).unwrap();
     git(repo, &["init", "-q"]);
     std::fs::create_dir(repo.join("test")).unwrap();
     std::fs::write(repo.join("test/small"), MAP).unwrap();
@@ -37,11 +38,12 @@ fn setup() -> (tempfile::TempDir, axum::Router) {
     git(repo, &["add", "."]);
     git(repo, &["commit", "-q", "-m", "Add test map"]);
     let config = Config::from_toml(&format!(
-        "[[repository]]\nname = \"crossfire-maps\"\npath = {:?}\nmount = \"maps\"\n",
+        "data_dir = {:?}\n[[repository]]\nname = \"crossfire-maps\"\npath = {:?}\nmount = \"maps\"\n",
+        dir.path().join("data").display().to_string(),
         repo.display().to_string()
     ))
     .unwrap();
-    let app = cfedit_server::app(&config);
+    let app = cfedit_server::app(&config).await.unwrap();
     (dir, app)
 }
 
@@ -58,7 +60,7 @@ async fn get(app: &axum::Router, uri: &str) -> (StatusCode, String) {
 
 #[tokio::test]
 async fn lists_files() {
-    let (_dir, app) = setup();
+    let (_dir, app) = setup().await;
     let (status, body) = get(&app, "/api/v1/files").await;
     assert_eq!(status, StatusCode::OK);
     assert!(body.contains("\"maps/test/small\""), "{body}");
@@ -69,7 +71,7 @@ async fn lists_files() {
 
 #[tokio::test]
 async fn serves_content_and_map_view() {
-    let (_dir, app) = setup();
+    let (_dir, app) = setup().await;
     let (status, body) = get(&app, "/api/v1/content/maps/test/small").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body, MAP);
@@ -83,7 +85,7 @@ async fn serves_content_and_map_view() {
 
 #[tokio::test]
 async fn history_lists_commits() {
-    let (_dir, app) = setup();
+    let (_dir, app) = setup().await;
     let (status, body) = get(&app, "/api/v1/history/maps/test/small").await;
     assert_eq!(status, StatusCode::OK);
     let v: serde_json::Value = serde_json::from_str(&body).unwrap();
@@ -93,7 +95,7 @@ async fn history_lists_commits() {
 
 #[tokio::test]
 async fn rejects_bad_input() {
-    let (_dir, app) = setup();
+    let (_dir, app) = setup().await;
     let (status, _) = get(&app, "/api/v1/content/maps/../etc/passwd").await;
     assert!(status == StatusCode::BAD_REQUEST || status == StatusCode::NOT_FOUND);
     let (status, _) = get(&app, "/api/v1/content/maps/test/small?commit=HEAD~1").await;
@@ -106,9 +108,10 @@ async fn rejects_bad_input() {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
-fn setup_arches() -> (tempfile::TempDir, axum::Router) {
+async fn setup_arches() -> (tempfile::TempDir, axum::Router) {
     let dir = tempfile::tempdir().unwrap();
-    let repo = dir.path();
+    let repo = &dir.path().join("repo");
+    std::fs::create_dir(repo).unwrap();
     git(repo, &["init", "-q"]);
     std::fs::create_dir(repo.join("floor")).unwrap();
     std::fs::write(
@@ -130,16 +133,17 @@ fn setup_arches() -> (tempfile::TempDir, axum::Router) {
     git(repo, &["add", "."]);
     git(repo, &["commit", "-q", "-m", "Add arches"]);
     let config = Config::from_toml(&format!(
-        "[[repository]]\nname = \"crossfire-arch\"\npath = {:?}\nmount = \"arch\"\narches = true\n",
+        "data_dir = {:?}\n[[repository]]\nname = \"crossfire-arch\"\npath = {:?}\nmount = \"arch\"\narches = true\n",
+        dir.path().join("data").display().to_string(),
         repo.display().to_string()
     ))
     .unwrap();
-    (dir, cfedit_server::app(&config))
+    (dir, cfedit_server::app(&config).await.unwrap())
 }
 
 #[tokio::test]
 async fn arch_index_and_faces() {
-    let (_dir, app) = setup_arches();
+    let (_dir, app) = setup_arches().await;
     let (status, body) = get(&app, "/api/v1/arches").await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let v: serde_json::Value = serde_json::from_str(&body).unwrap();
@@ -162,7 +166,7 @@ async fn arch_index_and_faces() {
 
 #[tokio::test]
 async fn no_arch_repository() {
-    let (_dir, app) = setup();
+    let (_dir, app) = setup().await;
     let (status, _) = get(&app, "/api/v1/arches").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }

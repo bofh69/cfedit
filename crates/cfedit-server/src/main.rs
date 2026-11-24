@@ -21,6 +21,9 @@ async fn main() -> anyhow::Result<()> {
         .await
         .with_context(|| format!("listening on {}", config.listen))?;
     tracing::info!("cfedit-server listening on {}", config.listen);
-    axum::serve(listener, cfedit_server::app(&config)).await?;
+    let app = cfedit_server::app(&config)
+        .await
+        .context("starting cfedit")?;
+    axum::serve(listener, app).await?;
     Ok(())
 }

@@ -1,0 +1,214 @@
+//! Private copies: start, save, conflict detection, restore, discard.
+
+mod common;
+use axum::body::Body;
+use axum::http::StatusCode;
+use common::*;
+use serde_json::json;
+
+const MAP: &str = "arch map\nname Test\nwidth 2\nheight 1\nend\narch grass\nend\n";
+
+#[tokio::test]
+async fn notices_changes_in_git() {
+    let (dir, app, _) = setup().await;
+    let repo = dir.path().join("repo");
+    // Another file changes: the copy's file is unchanged.
+    let r = post_json(&app, "/api/v1/copies", json!({ "path": "maps/test/small" })).await;
+    let id = r.json()["id"].as_i64().unwrap();
+    commit_file(&repo, "test/other", "x\n", "Other file");
+    let d = get(&app, &format!("/api/v1/copies/{id}")).await.json();
+    assert_eq!(d["changed_in_git"], false);
+    // The file itself changes.
+    commit_file(
+        &repo,
+        "test/small",
+        &MAP.replace("Test", "Renamed"),
+        "Rename",
+    );
+    let d = get(&app, &format!("/api/v1/copies/{id}")).await.json();
+    assert_eq!(d["changed_in_git"], true);
+}
+
+async fn setup() -> (tempfile::TempDir, axum::Router, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = dir.path().join("repo");
+    std::fs::create_dir(&repo).unwrap();
+    git(&repo, &["init", "-q"]);
+    let head = commit_file(&repo, "test/small", MAP, "Add map");
+    let app = app_for(
+        &dir.path().join("data"),
+        &format!(
+            "[[repository]]\nname = \"crossfire-maps\"\npath = {:?}\nmount = \"maps\"\n",
+            repo.display().to_string()
+        ),
+    )
+    .await;
+    (dir, app, head)
+}
+
+async fn save(app: &axum::Router, id: i64, if_match: Option<&str>, body: &str) -> Reply {
+    let mut headers = vec![("content-type", "text/plain")];
+    if let Some(v) = if_match {
+        headers.push(("if-match", v));
+    }
+    send(
+        app,
+        "POST",
+        &format!("/api/v1/copies/{id}/versions?message=Widen"),
+        &headers,
+        Body::from(body.to_string()),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn copy_lifecycle() {
+    let (_dir, app, head) = setup().await;
+
+    let r = post_json(&app, "/api/v1/copies", json!({ "path": "maps/test/small" })).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let copy = r.json();
+    let id = copy["id"].as_i64().unwrap();
+    assert_eq!(copy["origin_commit"], head);
+    assert_eq!(copy["current"]["number"], 1);
+
+    // A second copy of the same file points at the first.
+    let r = post_json(&app, "/api/v1/copies", json!({ "path": "maps/test/small" })).await;
+    assert_eq!(r.status, StatusCode::CONFLICT);
+    assert_eq!(r.json()["copy_id"], id);
+
+    assert_eq!(
+        get(&app, &format!("/api/v1/copies/{id}/content"))
+            .await
+            .body,
+        MAP
+    );
+
+    let edited = MAP.replace("width 2", "width 3");
+    assert_eq!(
+        save(&app, id, None, &edited).await.status,
+        StatusCode::PRECONDITION_REQUIRED
+    );
+    assert_eq!(
+        save(&app, id, Some("0"), &edited).await.status,
+        StatusCode::CONFLICT
+    );
+    let r = save(&app, id, Some("1"), &edited).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    assert_eq!(r.json()["number"], 2);
+    assert_eq!(r.json()["message"], "Widen");
+    // Saving the same bytes again is refused.
+    assert_eq!(
+        save(&app, id, Some("2"), &edited).await.status,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+
+    let map = get(&app, &format!("/api/v1/copies/{id}/map")).await.json();
+    assert_eq!(map["width"], 3);
+    let old = get(&app, &format!("/api/v1/copies/{id}/map?version=1"))
+        .await
+        .json();
+    assert_eq!(old["width"], 2);
+
+    let r = post_json(
+        &app,
+        &format!("/api/v1/copies/{id}/restore"),
+        json!({ "version": 1 }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CREATED);
+    assert_eq!(r.json()["number"], 3);
+    assert_eq!(
+        get(&app, &format!("/api/v1/copies/{id}/content"))
+            .await
+            .body,
+        MAP
+    );
+
+    let detail = get(&app, &format!("/api/v1/copies/{id}")).await.json();
+    let numbers: Vec<_> = detail["versions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["number"].clone())
+        .collect();
+    assert_eq!(numbers, [json!(3), json!(2), json!(1)]);
+    assert_eq!(detail["latest_commit"], head);
+    assert_eq!(detail["changed_in_git"], false);
+
+    let list = get(&app, "/api/v1/copies").await.json();
+    assert_eq!(list.as_array().unwrap().len(), 1);
+
+    let r = send(
+        &app,
+        "DELETE",
+        &format!("/api/v1/copies/{id}"),
+        &[],
+        Body::empty(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        get(&app, &format!("/api/v1/copies/{id}")).await.status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn parse_unsaved_map_text() {
+    let (_dir, app, _) = setup().await;
+    let r = send(&app, "POST", "/api/v1/parse/map", &[], Body::from(MAP)).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.json()["name"], "Test");
+    let r = send(
+        &app,
+        "POST",
+        "/api/v1/parse/map",
+        &[],
+        Body::from("arch map\nmsg\n"),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(r.json()["error"].as_str().unwrap().contains("line 2"));
+}
+
+#[tokio::test]
+async fn new_files_and_bad_requests() {
+    let (_dir, app, _) = setup().await;
+
+    let r = post_json(
+        &app,
+        "/api/v1/copies",
+        json!({ "path": "maps/test/small", "new": true }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "existing file");
+
+    let r = post_json(
+        &app,
+        "/api/v1/copies",
+        json!({ "path": "maps/test/new_map", "new": true, "content": MAP }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    assert!(r.json()["origin_commit"].is_null());
+
+    let r = post_json(
+        &app,
+        "/api/v1/copies",
+        json!({ "path": "maps/test/small", "commit": "HEAD" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    let r = post_json(
+        &app,
+        "/api/v1/copies",
+        json!({ "path": "maps/test/small", "commit": "deadbeef" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    let r = post_json(&app, "/api/v1/copies", json!({ "path": "maps/nope" })).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    let r = post_json(&app, "/api/v1/copies", json!({ "path": "maps/../x" })).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+}

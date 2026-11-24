@@ -1,0 +1,463 @@
+//! Private copies: a user's working version of one file, started from a git
+//! commit (or empty for a new file), with numbered saved versions.
+//!
+//! Until accounts exist every copy belongs to the built-in local user.
+
+use crate::api::{ApiError, ApiResult, SharedState, bad_request, resolve};
+use crate::paths::valid_commit;
+use axum::{
+    Json, Router,
+    body::Bytes,
+    extract::{Path, Query, State},
+    http::{HeaderMap, StatusCode, header},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use serde::{Deserialize, Serialize};
+
+/// The owner of every copy until there are user accounts.
+pub const LOCAL_USER: i64 = 1;
+
+/// Largest file a copy may hold.
+pub const MAX_SIZE: usize = 2 * 1024 * 1024;
+
+pub fn router() -> Router<SharedState> {
+    Router::new()
+        .route("/copies", post(create).get(list))
+        .route("/copies/{id}", get(show).delete(discard))
+        .route("/copies/{id}/content", get(current_content))
+        .route("/copies/{id}/map", get(map))
+        .route("/copies/{id}/versions", post(save))
+        .route(
+            "/copies/{id}/versions/{number}/content",
+            get(version_content),
+        )
+        .route("/copies/{id}/restore", post(restore))
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct VersionInfo {
+    pub number: i64,
+    pub size: i64,
+    pub message: String,
+    pub created_at: String,
+    pub blob_sha256: String,
+}
+
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
+pub struct CopyInfo {
+    pub id: i64,
+    pub path: String,
+    pub origin_commit: Option<String>,
+    pub state: String,
+    pub created_at: String,
+    pub updated_at: String,
+    /// The current (highest-numbered) version.
+    #[sqlx(skip)]
+    pub current: Option<VersionInfo>,
+}
+
+impl From<sqlx::Error> for ApiError {
+    fn from(e: sqlx::Error) -> Self {
+        tracing::error!("database: {e}");
+        ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "database error")
+    }
+}
+
+impl From<anyhow::Error> for ApiError {
+    fn from(e: anyhow::Error) -> Self {
+        tracing::error!("{e:#}");
+        ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "storage error")
+    }
+}
+
+fn not_found() -> ApiError {
+    ApiError::new(StatusCode::NOT_FOUND, "no such copy")
+}
+
+async fn load_copy(state: &SharedState, id: i64) -> ApiResult<CopyInfo> {
+    let mut copy: CopyInfo = sqlx::query_as(
+        "SELECT id, path, origin_commit, state, created_at, updated_at
+         FROM copy WHERE id = ? AND owner_id = ?",
+    )
+    .bind(id)
+    .bind(LOCAL_USER)
+    .fetch_optional(&state.store.pool)
+    .await?
+    .ok_or_else(not_found)?;
+    copy.current = current_version(state, id).await?;
+    Ok(copy)
+}
+
+async fn current_version(state: &SharedState, id: i64) -> ApiResult<Option<VersionInfo>> {
+    Ok(sqlx::query_as(
+        "SELECT number, size, message, created_at, blob_sha256 FROM copy_version
+         WHERE copy_id = ? ORDER BY number DESC LIMIT 1",
+    )
+    .bind(id)
+    .fetch_optional(&state.store.pool)
+    .await?)
+}
+
+/// Adds version `number` with `content`. The UNIQUE (copy_id, number)
+/// constraint turns a lost race into an error instead of a fork.
+async fn add_version(
+    state: &SharedState,
+    id: i64,
+    number: i64,
+    content: &[u8],
+    message: &str,
+) -> ApiResult<VersionInfo> {
+    let sha = state.store.put_blob(content).await?;
+    let mut tx = state.store.pool.begin().await?;
+    let inserted = sqlx::query(
+        "INSERT INTO copy_version (copy_id, number, blob_sha256, size, message)
+         VALUES (?, ?, ?, ?, ?)",
+    )
+    .bind(id)
+    .bind(number)
+    .bind(&sha)
+    .bind(content.len() as i64)
+    .bind(message)
+    .execute(&mut *tx)
+    .await;
+    if let Err(sqlx::Error::Database(e)) = &inserted
+        && e.is_unique_violation()
+    {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "the copy was saved elsewhere; reload it",
+        ));
+    }
+    inserted?;
+    sqlx::query("UPDATE copy SET updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(sqlx::query_as(
+        "SELECT number, size, message, created_at, blob_sha256 FROM copy_version
+         WHERE copy_id = ? AND number = ?",
+    )
+    .bind(id)
+    .bind(number)
+    .fetch_one(&state.store.pool)
+    .await?)
+}
+
+#[derive(Deserialize)]
+struct CreateCopy {
+    path: String,
+    /// Commit to start from; default: the branch head.
+    commit: Option<String>,
+    /// Start a new file instead of copying one from git.
+    #[serde(default)]
+    new: bool,
+    /// Initial content of a new file.
+    content: Option<String>,
+}
+
+async fn create(
+    State(state): State<SharedState>,
+    Json(req): Json<CreateCopy>,
+) -> ApiResult<Response> {
+    let (repo, rel) = resolve(&state, &req.path)?;
+    let existing: Option<i64> = sqlx::query_scalar(
+        "SELECT id FROM copy WHERE owner_id = ? AND path = ? AND state != 'committed'",
+    )
+    .bind(LOCAL_USER)
+    .bind(&req.path)
+    .fetch_optional(&state.store.pool)
+    .await?;
+    if let Some(id) = existing {
+        return Ok((
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({ "error": "you already have a copy of this file", "copy_id": id })),
+        )
+            .into_response());
+    }
+
+    let (origin, content, message) = if req.new {
+        if repo.content(rel, None).await.is_ok() {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "the file already exists in git",
+            ));
+        }
+        let content = req.content.unwrap_or_default().into_bytes();
+        (None, content, "New file".to_string())
+    } else {
+        if req.content.is_some() {
+            return Err(bad_request("content is only for new files"));
+        }
+        let commit = match req.commit.as_deref() {
+            Some(c) if !valid_commit(c) => return Err(bad_request("invalid commit")),
+            Some(c) => repo.resolve_commit(c).await?,
+            None => repo.head().await?,
+        };
+        let content = repo.content(rel, Some(&commit)).await?;
+        let message = format!("Started from {}", &commit[..commit.len().min(9)]);
+        (Some(commit), content, message)
+    };
+    if content.len() > MAX_SIZE {
+        return Err(ApiError::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "file too large",
+        ));
+    }
+
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO copy (owner_id, path, origin_commit) VALUES (?, ?, ?) RETURNING id",
+    )
+    .bind(LOCAL_USER)
+    .bind(&req.path)
+    .bind(&origin)
+    .fetch_one(&state.store.pool)
+    .await?;
+    add_version(&state, id, 1, &content, &message).await?;
+    Ok((StatusCode::CREATED, Json(load_copy(&state, id).await?)).into_response())
+}
+
+async fn list(State(state): State<SharedState>) -> ApiResult<Json<Vec<CopyInfo>>> {
+    let mut copies: Vec<CopyInfo> = sqlx::query_as(
+        "SELECT id, path, origin_commit, state, created_at, updated_at
+         FROM copy WHERE owner_id = ? AND state != 'committed'
+         ORDER BY updated_at DESC, id DESC",
+    )
+    .bind(LOCAL_USER)
+    .fetch_all(&state.store.pool)
+    .await?;
+    for c in &mut copies {
+        c.current = current_version(&state, c.id).await?;
+    }
+    Ok(Json(copies))
+}
+
+#[derive(Serialize)]
+struct CopyDetail {
+    #[serde(flatten)]
+    copy: CopyInfo,
+    /// Newest first.
+    versions: Vec<VersionInfo>,
+    /// The newest commit that changed the file in git, if any.
+    latest_commit: Option<String>,
+    /// Whether the file in git differs from the copy's starting point (it
+    /// changed, was deleted, or a new file now exists).
+    changed_in_git: bool,
+}
+
+async fn show(
+    State(state): State<SharedState>,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<CopyDetail>> {
+    let copy = load_copy(&state, id).await?;
+    let versions = sqlx::query_as(
+        "SELECT number, size, message, created_at, blob_sha256 FROM copy_version
+         WHERE copy_id = ? ORDER BY number DESC",
+    )
+    .bind(id)
+    .fetch_all(&state.store.pool)
+    .await?;
+    let (repo, rel) = resolve(&state, &copy.path)?;
+    let latest_commit = repo
+        .history(rel, 1)
+        .await
+        .ok()
+        .and_then(|h| h.into_iter().next())
+        .map(|e| e.commit);
+    let now = repo.blob_id("HEAD", rel).await?;
+    let then = match &copy.origin_commit {
+        Some(c) => repo.blob_id(c, rel).await?,
+        None => None,
+    };
+    Ok(Json(CopyDetail {
+        copy,
+        versions,
+        latest_commit,
+        changed_in_git: now != then,
+    }))
+}
+
+async fn discard(State(state): State<SharedState>, Path(id): Path<i64>) -> ApiResult<StatusCode> {
+    let done = sqlx::query("DELETE FROM copy WHERE id = ? AND owner_id = ? AND state = 'open'")
+        .bind(id)
+        .bind(LOCAL_USER)
+        .execute(&state.store.pool)
+        .await?;
+    if done.rows_affected() == 0 {
+        load_copy(&state, id).await?;
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "only open copies can be discarded",
+        ));
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+fn bytes_response(bytes: Vec<u8>, path: &str) -> Response {
+    let mime = if path.ends_with(".png") {
+        "image/png"
+    } else if std::str::from_utf8(&bytes).is_ok() {
+        "text/plain; charset=utf-8"
+    } else {
+        "application/octet-stream"
+    };
+    (
+        [
+            (header::CONTENT_TYPE, mime),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        bytes,
+    )
+        .into_response()
+}
+
+async fn version_bytes(
+    state: &SharedState,
+    id: i64,
+    number: Option<i64>,
+) -> ApiResult<(CopyInfo, Vec<u8>)> {
+    let copy = load_copy(state, id).await?;
+    let sha: Option<String> = match number {
+        Some(n) => {
+            sqlx::query_scalar(
+                "SELECT blob_sha256 FROM copy_version WHERE copy_id = ? AND number = ?",
+            )
+            .bind(id)
+            .bind(n)
+            .fetch_optional(&state.store.pool)
+            .await?
+        }
+        None => copy.current.as_ref().map(|v| v.blob_sha256.clone()),
+    };
+    let sha = sha.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such version"))?;
+    let bytes = state.store.get_blob(&sha).await?;
+    Ok((copy, bytes))
+}
+
+async fn current_content(
+    State(state): State<SharedState>,
+    Path(id): Path<i64>,
+) -> ApiResult<Response> {
+    let (copy, bytes) = version_bytes(&state, id, None).await?;
+    Ok(bytes_response(bytes, &copy.path))
+}
+
+async fn version_content(
+    State(state): State<SharedState>,
+    Path((id, number)): Path<(i64, i64)>,
+) -> ApiResult<Response> {
+    let (copy, bytes) = version_bytes(&state, id, Some(number)).await?;
+    Ok(bytes_response(bytes, &copy.path))
+}
+
+#[derive(Deserialize)]
+struct VersionQuery {
+    version: Option<i64>,
+}
+
+async fn map(
+    State(state): State<SharedState>,
+    Path(id): Path<i64>,
+    Query(q): Query<VersionQuery>,
+) -> ApiResult<Response> {
+    let (_, bytes) = version_bytes(&state, id, q.version).await?;
+    crate::api::map_response(bytes)
+}
+
+#[derive(Deserialize)]
+struct SaveQuery {
+    #[serde(default)]
+    message: String,
+}
+
+/// Saves a new version. `If-Match` must name the current version number,
+/// so two tabs cannot silently overwrite each other.
+async fn save(
+    State(state): State<SharedState>,
+    Path(id): Path<i64>,
+    Query(q): Query<SaveQuery>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> ApiResult<Response> {
+    let copy = load_copy(&state, id).await?;
+    if copy.state != "open" {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "the copy is not open for editing",
+        ));
+    }
+    let current = copy.current.as_ref().map_or(0, |v| v.number);
+    let expected = headers
+        .get(header::IF_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .map(|v| v.trim().trim_matches('"'))
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::PRECONDITION_REQUIRED,
+                "If-Match: <current version> is required",
+            )
+        })?;
+    if expected != current.to_string() {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "the copy was saved elsewhere; reload it",
+        ));
+    }
+    if body.len() > MAX_SIZE {
+        return Err(ApiError::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "file too large",
+        ));
+    }
+    if copy
+        .current
+        .as_ref()
+        .is_some_and(|v| v.blob_sha256 == crate::store::sha256_hex(&body))
+    {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "nothing changed since the current version",
+        ));
+    }
+    let message = q.message.trim();
+    let version = add_version(&state, id, current + 1, &body, message).await?;
+    Ok((StatusCode::CREATED, Json(version)).into_response())
+}
+
+#[derive(Deserialize)]
+struct RestoreRequest {
+    version: i64,
+}
+
+/// Makes an old version current by saving its content as a new version.
+async fn restore(
+    State(state): State<SharedState>,
+    Path(id): Path<i64>,
+    Json(req): Json<RestoreRequest>,
+) -> ApiResult<Response> {
+    let (copy, bytes) = version_bytes(&state, id, Some(req.version)).await?;
+    if copy.state != "open" {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "the copy is not open for editing",
+        ));
+    }
+    let current = copy.current.as_ref().map_or(0, |v| v.number);
+    if req.version == current {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "that version is already current",
+        ));
+    }
+    let version = add_version(
+        &state,
+        id,
+        current + 1,
+        &bytes,
+        &format!("Restored version {}", req.version),
+    )
+    .await?;
+    Ok((StatusCode::CREATED, Json(version)).into_response())
+}

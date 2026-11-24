@@ -6,13 +6,16 @@ See [DESIGN.md](DESIGN.md) for the design.
 
 ## Status
 
-Early work on milestone 1 (formats and git mirror):
+Milestone 1 (formats and git mirror) is done, and milestone 2 (private copies) has started:
 
 - `crates/cf-formats`: lossless parser and serialiser for map and arch files. Every map in crossfire-maps and every `.arc` file in crossfire-arch parses and re-serialises byte for byte (checked in CI).
-- `crates/cfedit-server`: a read-only HTTP API over git working clones: file list and search, file content at a commit, per-file history, a parsed map view, and an index of arches, faces, animations and smoothing built from crossfire-arch.
-- `web`: a Svelte 5 + TypeScript + Vite client with a file browser, a map view drawn with the real arch images (multi-tile objects and floor smoothing included), a tile inspector, text and image views, and file history.
+- `crates/cfedit-server`:
+  - a read-only API over git working clones: file list and search, file content at a commit, per-file history, a parsed map view, and an index of arches, faces, animations and smoothing built from crossfire-arch;
+  - fetching from upstream with fast-forward of the checked-out branch: on an interval, on a signed push webhook (GitHub, GitLab or SourceForge), or on request;
+  - private copies stored in SQLite plus a content-addressed blob store: start a copy from the branch head or any older commit (or a new file), save numbered versions (with a check that stops two tabs overwriting each other), restore an old version, discard.
+- `web`: a Svelte 5 + TypeScript + Vite client with a file browser, a map view drawn with the real arch images (multi-tile objects and floor smoothing included), a tile inspector, file history, and a copy editor: a text editor with a live map preview, version list, view and restore, and a warning when the file has changed in git since the copy started.
 
-There are no users, permissions, private copies, reviews or sync yet. Every file in the configured repositories is readable by anyone who can reach the server, so run it only on a trusted network for now.
+Not there yet: the visual map editor (painting, selection, undo), bringing git changes into a copy, users and permissions, reviews and commits, and sync. Copies all belong to one built-in local user, and every file is readable by anyone who can reach the server, so run it only on a trusted network for now.
 
 ## Running it
 
@@ -45,6 +48,14 @@ To run it by hand instead, copy `cfedit.example.toml` to `cfedit.toml`, set the 
 | `GET /api/v1/map/{path}?commit=` | Parsed map: header, size and objects with inventories |
 | `GET /api/v1/arches` | Arch index for the arch repository's HEAD: faces, animations, floors, multi-part bounds, smoothing |
 | `GET /api/v1/faces/{face}?v=` | A face's PNG (`v` = the index commit, which makes the response cacheable for good) |
+| `POST /api/v1/repositories/{name}/fetch` | Fetch and fast-forward now (at most every 10 seconds) |
+| `POST /api/v1/hooks/git/{name}` | Push webhook; needs `webhook_secret` in the config |
+| `POST /api/v1/copies` | Start a copy: `{"path", "commit"?}` or `{"path", "new": true, "content"?}` |
+| `GET /api/v1/copies`, `GET /api/v1/copies/{id}`, `DELETE /api/v1/copies/{id}` | List, show (with versions and whether git changed), discard |
+| `GET /api/v1/copies/{id}/content`, `GET /api/v1/copies/{id}/versions/{n}/content` | Current or older version's bytes |
+| `POST /api/v1/copies/{id}/versions?message=` | Save a version; `If-Match: "<current version>"` is required |
+| `POST /api/v1/copies/{id}/restore` | `{"version": n}`: save an old version's content as the new current version |
+| `GET /api/v1/copies/{id}/map?version=`, `POST /api/v1/parse/map` | Map view of a copy version, or of map text sent in the body |
 
 These paths differ from the sketch in DESIGN.md (`/files/{path}/content` and so on), because a path parameter that can hold slashes has to come last in the route.
 
