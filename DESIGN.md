@@ -385,7 +385,7 @@ Once both projects use the drawing code, it can move into a small shared package
 ### Accessibility and performance
 
 - Keyboard shortcuts for all tools, tile cursor movement with arrow keys, screen-reader labels for panels.
-- Large maps (e.g. 100 × 100 world tiles with tens of thousands of objects) render with viewport culling; parsing runs in a Web Worker.
+- Large maps (e.g. 100 × 100 world tiles with tens of thousands of objects) render with viewport culling: the canvas covers only the view and draws only the tiles in it. Parsing the largest map in crossfire-maps (150 × 140 tiles, 32,000 objects) takes about 0.1 s, so it stays on the main thread; a Web Worker can take it over if that grows.
 
 ## Map editor
 

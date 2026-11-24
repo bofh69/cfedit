@@ -15,7 +15,7 @@
 </script>
 
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import {
     faceUrl,
     type ArchIndex,
@@ -105,6 +105,14 @@
     lastZoom[settings] = zoom;
   });
   let scroller: HTMLDivElement | undefined = $state();
+  /** The element as big as the whole drawing, which the view scrolls over. */
+  let area: HTMLDivElement | undefined = $state();
+  // The visible part of the drawing. Only that is drawn, so big maps and
+  // high zoom levels cost no more than what fits in the view.
+  let scrollX = $state(0);
+  let scrollY = $state(0);
+  let viewW = $state(0);
+  let viewH = $state(0);
   /**
    * The tile clicked in a read-only view; the tile list keeps showing it
    * while the pointer moves away, so its links can be clicked.
@@ -252,7 +260,8 @@
 
   /** The map tile under a point of the canvas, relative to the focused map. */
   function pointAt(e: MouseEvent): { x: number; y: number } {
-    const rect = (e.currentTarget as HTMLCanvasElement).getBoundingClientRect();
+    if (!area) return { x: -1, y: -1 };
+    const rect = area.getBoundingClientRect();
     return {
       x: Math.floor((e.clientX - rect.left) / zoom) - margin.left,
       y: Math.floor((e.clientY - rect.top) / zoom) - margin.top,
@@ -334,8 +343,8 @@
     const t = scrollTarget;
     if (!t || !settled || !canvas) return;
     void margin;
-    // After the drawing effect has sized the canvas.
-    requestAnimationFrame(() => {
+    // Once the drawing area has its new size.
+    void tick().then(() => {
       if (!scroller) return;
       scrollTileTo(
         t,
@@ -372,8 +381,8 @@
       const mx = (el.scrollLeft + px) / zoom;
       const my = (el.scrollTop + py) / zoom;
       zoom = next;
-      // The canvas is resized when the drawing effect runs.
-      requestAnimationFrame(() => {
+      // Once the drawing area has its new size.
+      void tick().then(() => {
         el.scrollLeft = mx * next - px;
         el.scrollTop = my * next - py;
       });
@@ -513,6 +522,18 @@
     for (const o of multi) draw(ctx, o, s);
   }
 
+  /**
+   * How many tiles beyond the view to draw, so multi-part objects whose
+   * head is out of view still show the part of their image that is in it.
+   */
+  const reach = $derived.by(() => {
+    let r = 1;
+    for (const a of Object.values(index?.arches ?? {}))
+      if (a.bounds)
+        r = Math.max(r, -a.bounds[0], -a.bounds[1], a.bounds[2], a.bounds[3]);
+    return r + 1;
+  });
+
   /** The focused map's left and top margins the view was last drawn with. */
   let drawnMargin = { left: 0, top: 0 };
 
@@ -525,8 +546,14 @@
     const M = margin;
     const fullW = M.left + map.width + M.right;
     const fullH = M.top + map.height + M.bottom;
-    canvas.width = fullW * s;
-    canvas.height = fullH * s;
+    const W = fullW * s;
+    const H = fullH * s;
+    // The canvas covers the view and stays put while the area scrolls
+    // under it; (ox, oy) is where it is in the area.
+    const cw = Math.max(1, Math.min(W, viewW || W));
+    const ch = Math.max(1, Math.min(H, viewH || H));
+    if (canvas.width !== cw) canvas.width = cw;
+    if (canvas.height !== ch) canvas.height = ch;
     // When neighbours appear or go, the focused map moves in the canvas;
     // scroll by as much so it stays put on screen.
     if (
@@ -537,9 +564,22 @@
       scroller.scrollTop += (M.top - drawnMargin.top) * s;
     }
     drawnMargin = { left: M.left, top: M.top };
+    const ox = Math.max(0, Math.min(W - cw, scroller?.scrollLeft ?? scrollX));
+    const oy = Math.max(0, Math.min(H - ch, scroller?.scrollTop ?? scrollY));
+    void scrollX;
+    void scrollY;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.imageSmoothingEnabled = false;
     ctx.fillStyle = "#000";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillRect(0, 0, cw, ch);
+    ctx.translate(-ox, -oy);
+    // The tiles in view, in the focused map's coordinates, end exclusive.
+    const inView = {
+      x0: Math.floor(ox / s) - M.left - reach,
+      y0: Math.floor(oy / s) - M.top - reach,
+      x1: Math.ceil((ox + cw) / s) - M.left + reach,
+      y1: Math.ceil((oy + ch) / s) - M.top + reach,
+    };
 
     // Neighbouring maps, each clipped to its own area, then dimmed.
     const visible = (p: Placed) => {
@@ -563,17 +603,17 @@
       ctx.rect(0, 0, l.width * s, l.height * s);
       ctx.clip();
       drawMap(ctx, l.map, l.stacks, l.grid, s, {
-        x0: -M.left - l.ox,
-        y0: -M.top - l.oy,
-        x1: map.width + M.right - l.ox,
-        y1: map.height + M.bottom - l.oy,
+        x0: Math.max(-M.left, inView.x0) - l.ox,
+        y0: Math.max(-M.top, inView.y0) - l.oy,
+        x1: Math.min(map.width + M.right, inView.x1) - l.ox,
+        y1: Math.min(map.height + M.bottom, inView.y1) - l.oy,
       });
       ctx.restore();
     }
     if (placed.length > 0) {
       ctx.fillStyle = "rgba(0, 0, 0, 0.5)";
-      ctx.fillRect(0, 0, canvas.width, M.top * s);
-      ctx.fillRect(0, (M.top + map.height) * s, canvas.width, M.bottom * s);
+      ctx.fillRect(0, 0, W, M.top * s);
+      ctx.fillRect(0, (M.top + map.height) * s, W, M.bottom * s);
       ctx.fillRect(0, M.top * s, M.left * s, map.height * s);
       ctx.fillRect(
         (M.left + map.width) * s,
@@ -592,12 +632,7 @@
     // The focused map, in its own coordinates.
     ctx.save();
     ctx.translate(M.left * s, M.top * s);
-    drawMap(ctx, map, stacks, smoothGrid, s, {
-      x0: 0,
-      y0: 0,
-      x1: map.width,
-      y1: map.height,
-    });
+    drawMap(ctx, map, stacks, smoothGrid, s, inView);
 
     const outline = (r: Rect, dashed: boolean) => {
       ctx.lineWidth = 2;
@@ -702,18 +737,17 @@
 
     if (s >= 16) {
       ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
-      for (let x = 0; x <= fullW; x++) {
-        ctx.beginPath();
-        ctx.moveTo(x * s + 0.5, 0);
-        ctx.lineTo(x * s + 0.5, canvas.height);
-        ctx.stroke();
+      // Only the lines in view, as one path.
+      ctx.beginPath();
+      for (let x = Math.floor(ox / s); x <= Math.ceil((ox + cw) / s); x++) {
+        ctx.moveTo(x * s + 0.5, oy);
+        ctx.lineTo(x * s + 0.5, oy + ch);
       }
-      for (let y = 0; y <= fullH; y++) {
-        ctx.beginPath();
-        ctx.moveTo(0, y * s + 0.5);
-        ctx.lineTo(canvas.width, y * s + 0.5);
-        ctx.stroke();
+      for (let y = Math.floor(oy / s); y <= Math.ceil((oy + ch) / s); y++) {
+        ctx.moveTo(ox, y * s + 0.5);
+        ctx.lineTo(ox + cw, y * s + 0.5);
       }
+      ctx.stroke();
     }
 
     if (placed.length > 0) {
@@ -878,41 +912,57 @@
   <p class="warn">{lost.length} object(s) lie outside the map.</p>
 {/if}
 <div class="layout">
-  <div class="scroll" bind:this={scroller}>
-    <canvas
-      bind:this={canvas}
-      style:cursor={hoverNb?.p.map && onfollow ? "pointer" : cursor}
-      title={hoverNb
-        ? `${hoverNb.p.path} (${hoverNb.x}, ${hoverNb.y})` +
-          (!hoverNb.p.map
-            ? ": no such map"
-            : onfollow
-              ? ": double-click to go there"
-              : "")
-        : undefined}
-      onpointerdown={ondown}
-      onpointermove={onmove}
-      onpointerup={onup}
-      onpointercancel={onup}
-      onpointerleave={() => {
-        if (!pressed) {
-          hover = null;
-          onhover?.(null);
-        }
-        hoverNb = null;
-      }}
-      ondblclick={(e) => {
-        // Double-clicking a neighbouring map goes there; double-clicking
-        // an exit follows it.
-        const nb = neighbourAt(pointAt(e));
-        if (nb) return enter(nb, e);
-        if (onpointer) return;
-        const t = tileAt(e);
-        const exits = t ? exitsAt(t) : [];
-        if (exits.length > 0) follow(exits.at(-1)!.exit);
-      }}
-      oncontextmenu={(e) => onpointer && e.preventDefault()}
-    ></canvas>
+  <div
+    class="scroll"
+    bind:this={scroller}
+    bind:clientWidth={viewW}
+    bind:clientHeight={viewH}
+    onscroll={(e) => {
+      scrollX = e.currentTarget.scrollLeft;
+      scrollY = e.currentTarget.scrollTop;
+    }}
+  >
+    <div
+      class="area"
+      bind:this={area}
+      style:width="{(margin.left + map.width + margin.right) * zoom}px"
+      style:height="{(margin.top + map.height + margin.bottom) * zoom}px"
+    >
+      <canvas
+        bind:this={canvas}
+        style:cursor={hoverNb?.p.map && onfollow ? "pointer" : cursor}
+        title={hoverNb
+          ? `${hoverNb.p.path} (${hoverNb.x}, ${hoverNb.y})` +
+            (!hoverNb.p.map
+              ? ": no such map"
+              : onfollow
+                ? ": double-click to go there"
+                : "")
+          : undefined}
+        onpointerdown={ondown}
+        onpointermove={onmove}
+        onpointerup={onup}
+        onpointercancel={onup}
+        onpointerleave={() => {
+          if (!pressed) {
+            hover = null;
+            onhover?.(null);
+          }
+          hoverNb = null;
+        }}
+        ondblclick={(e) => {
+          // Double-clicking a neighbouring map goes there; double-clicking
+          // an exit follows it.
+          const nb = neighbourAt(pointAt(e));
+          if (nb) return enter(nb, e);
+          if (onpointer) return;
+          const t = tileAt(e);
+          const exits = t ? exitsAt(t) : [];
+          if (exits.length > 0) follow(exits.at(-1)!.exit);
+        }}
+        oncontextmenu={(e) => onpointer && e.preventDefault()}
+      ></canvas>
+    </div>
   </div>
   {#if inspector}
     <aside>
@@ -1016,6 +1066,9 @@
   }
   canvas {
     display: block;
+    position: sticky;
+    left: 0;
+    top: 0;
     touch-action: none;
   }
   aside {
