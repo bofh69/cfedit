@@ -145,6 +145,58 @@ function blockRange(
   return undefined;
 }
 
+/** The line ranges `[start, end)` of an object's direct inventory items. */
+function childRanges(lines: readonly string[]): [number, number][] {
+  const out: [number, number][] = [];
+  let i = 1;
+  const last = lines.length - 1;
+  while (i < last) {
+    const line = content(lines[i]!);
+    if (objectHead(line)) {
+      const end = skipObject(lines, i);
+      out.push([i, end]);
+      i = end;
+      continue;
+    }
+    const endKey = BLOCKS[line.trim()];
+    if (endKey) {
+      i++;
+      while (i < last && content(lines[i]!).trim() !== endKey) i++;
+    }
+    i++;
+  }
+  return out;
+}
+
+/** The lines of the item at `path` inside an object, or `undefined`. */
+function itemLines(
+  lines: readonly string[],
+  path: readonly number[],
+): readonly string[] | undefined {
+  let cur = lines;
+  for (const i of path) {
+    const r = childRanges(cur)[i];
+    if (!r) return undefined;
+    cur = cur.slice(r[0], r[1]);
+  }
+  return cur;
+}
+
+/** Replaces (or with `null` removes) the item at a non-empty `path`. */
+function replaceItem(
+  lines: readonly string[],
+  path: readonly number[],
+  next: readonly string[] | null,
+): string[] {
+  const [first, ...rest] = path;
+  const r = childRanges(lines)[first!];
+  if (!r) throw new Error("no such inventory item");
+  const inner = rest.length
+    ? replaceItem(lines.slice(r[0], r[1]), rest, next)
+    : next;
+  return [...lines.slice(0, r[0]), ...(inner ?? []), ...lines.slice(r[1])];
+}
+
 function inventoryOf(lines: readonly string[]): ObjectView[] {
   const out: ObjectView[] = [];
   let i = 1;
@@ -242,6 +294,61 @@ export class MapObject {
       [`arch ${arch}${terminator(first ?? "") || newline}`, ...rest],
       this.id,
     );
+  }
+
+  /** The item at `path` in this object's inventory (`[]` is the object). */
+  at(path: readonly number[]): MapObject | undefined {
+    if (path.length === 0) return this;
+    const lines = itemLines(this.lines, path);
+    return lines ? new MapObject(lines) : undefined;
+  }
+
+  /** The direct inventory items, in file order. */
+  items(): MapObject[] {
+    return childRanges(this.lines).map(
+      ([a, b]) => new MapObject(this.lines.slice(a, b)),
+    );
+  }
+
+  /**
+   * A copy with the item at `path` replaced by `item`, or removed with
+   * `null`. An empty path replaces the object itself (keeping its id).
+   */
+  withItem(path: readonly number[], item: MapObject | null): MapObject {
+    if (path.length === 0) {
+      if (!item) throw new Error("cannot remove an object from itself");
+      return new MapObject(item.lines, this.id);
+    }
+    return new MapObject(
+      replaceItem(this.lines, path, item ? item.lines : null),
+      this.id,
+    );
+  }
+
+  /**
+   * A copy with `item` added to the inventory of the item at `container`
+   * (`[]` for this object): before its `index`th item, or last.
+   */
+  withAdded(
+    container: readonly number[],
+    item: MapObject,
+    newline: string,
+    index?: number,
+  ): MapObject {
+    const target = itemLines(this.lines, container);
+    if (!target) throw new Error("no such inventory item");
+    const ranges = childRanges(target);
+    const at =
+      index !== undefined && index < ranges.length
+        ? ranges[index]![0]
+        : target.length - 1;
+    // The item's lines take this file's line terminator.
+    const term = terminator(target[target.length - 1] ?? "") || newline;
+    const added = item.lines.map((l) => content(l) + term);
+    const next = [...target.slice(0, at), ...added, ...target.slice(at)];
+    return container.length === 0
+      ? new MapObject(next, this.id)
+      : new MapObject(replaceItem(this.lines, container, next), this.id);
   }
 
   /** The text of a `msg`, `lore` or `maplore` block, or `undefined`. */

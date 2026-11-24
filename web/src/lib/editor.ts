@@ -445,3 +445,111 @@ export function pasteAt(
   };
   return { doc: place(doc, added, index), rect, skipped };
 }
+
+// ── Inventories ─────────────────────────────────────────────────────
+
+/** A map object (`path` empty) or an item in its inventory. */
+export interface Slot {
+  id: number;
+  path: number[];
+}
+
+const startsWith = (a: readonly number[], b: readonly number[]) =>
+  b.length <= a.length && b.every((v, i) => a[i] === v);
+
+/**
+ * Where `target` is after the item at `removed` (in the same object) is
+ * taken out: later siblings of the removed item move up one.
+ */
+function afterRemoval(target: number[], removed: number[]): number[] {
+  const k = removed.length - 1;
+  if (
+    k < 0 ||
+    target.length <= k ||
+    !startsWith(target, removed.slice(0, k)) ||
+    removed[k]! >= target[k]!
+  )
+    return target;
+  const out = [...target];
+  out[k] = out[k]! - 1;
+  return out;
+}
+
+/** An item as it goes into an inventory: without a map position. */
+function asItem(o: MapObject, newline: string): MapObject {
+  return o.withAttr("x", null, newline).withAttr("y", null, newline);
+}
+
+/** Adds `item` to the inventory of the object or item at `into`. */
+export function addInto(
+  doc: MapDocument,
+  into: Slot,
+  item: MapObject,
+): MapDocument {
+  const target = doc.object(into.id);
+  if (!target) return doc;
+  return doc.replace(
+    target.withAdded(into.path, asItem(item, doc.newline), doc.newline),
+  );
+}
+
+/**
+ * Moves a map object or an inventory item into the inventory of another
+ * (or of an item), last. Returns `null` for a move into itself or into
+ * something it holds.
+ */
+export function moveInto(
+  doc: MapDocument,
+  from: Slot,
+  into: Slot,
+): MapDocument | null {
+  if (from.id === into.id && startsWith(into.path, from.path)) return null;
+  const top = doc.object(from.id);
+  const item = top?.at(from.path);
+  if (!top || !item) return null;
+  const without = from.path.length
+    ? doc.replace(top.withItem(from.path, null))
+    : doc.remove(new Set([from.id]));
+  const target = without.object(into.id);
+  if (!target) return null;
+  const path =
+    from.id === into.id ? afterRemoval(into.path, from.path) : into.path;
+  if (!target.at(path)) return null;
+  return without.replace(
+    target.withAdded(path, asItem(item, doc.newline), doc.newline),
+  );
+}
+
+/** Takes an inventory item out onto the map at (x, y), on top. */
+export function moveOut(
+  doc: MapDocument,
+  from: Slot,
+  x: number,
+  y: number,
+  index: ArchIndex | null = null,
+): MapDocument {
+  const top = doc.object(from.id);
+  const item = top?.at(from.path);
+  if (!top || !item || from.path.length === 0) return doc;
+  const without = doc.replace(top.withItem(from.path, null));
+  const placed = new MapObject(item.lines).movedTo(x, y, doc.newline);
+  return place(without, [placed], index);
+}
+
+/** Moves an inventory item one place earlier (-1) or later (+1). */
+export function reorderItem(
+  doc: MapDocument,
+  slot: Slot,
+  delta: -1 | 1,
+): MapDocument {
+  const top = doc.object(slot.id);
+  if (!top || slot.path.length === 0) return doc;
+  const parent = slot.path.slice(0, -1);
+  const i = slot.path.at(-1)!;
+  const siblings = top.at(parent)?.items() ?? [];
+  const to = i + delta;
+  if (to < 0 || to >= siblings.length) return doc;
+  const item = top.at(slot.path)!;
+  const without = top.withItem(slot.path, null);
+  return doc.replace(without.withAdded(parent, item, doc.newline, to));
+}

@@ -26,6 +26,11 @@
     combine,
     shiftRect,
     wandSelect,
+    addInto,
+    moveInto,
+    moveOut,
+    reorderItem,
+    type Slot,
     type Rect,
     type WandMatch,
   } from "./editor";
@@ -51,7 +56,7 @@
     randomGroup,
     saveObject,
   } from "./library.svelte";
-  import { MapDocument, type MapObject } from "./mapdoc";
+  import { MapDocument, MapObject } from "./mapdoc";
   import type { TileEvent } from "./tiles";
 
   let {
@@ -326,8 +331,28 @@
   const stack = $derived(
     doc && tile ? objectsAt(doc, tile.x, tile.y).reverse() : [],
   );
+  /** The inventory item being edited inside the selected object, by path. */
+  let selectedPath = $state<number[]>([]);
+  /** The object `selectedPath` belongs to; another selection resets it. */
+  let pathFor = $state<number | null>(null);
   const selectedObject = $derived(
     selectedId !== null ? (doc?.object(selectedId) ?? null) : null,
+  );
+  const itemPath = $derived(
+    pathFor === selectedId && selectedObject?.at(selectedPath)
+      ? selectedPath
+      : [],
+  );
+  /** What the object panel edits: the selected object or an item in it. */
+  const target = $derived(selectedObject?.at(itemPath) ?? selectedObject);
+  /** The items from the selected object down to the target. */
+  const trail = $derived(
+    selectedObject
+      ? itemPath.map((_, i) => ({
+          path: itemPath.slice(0, i + 1),
+          arch: selectedObject.at(itemPath.slice(0, i + 1))?.arch ?? "?",
+        }))
+      : [],
   );
 
   // Parse when the text changes from outside (loading, the text tab, a
@@ -442,10 +467,11 @@
               : "replace";
         baseSelection = selection;
         selection = combine(baseSelection, rectFrom(anchor, anchor), selectOp);
-        selectedId =
+        select(
           selectOp === "replace"
             ? (objectsAt(doc, x, y).at(-1)?.id ?? null)
-            : null;
+            : null,
+        );
         if (picking && !readonly) {
           const a = pick(doc, x, y);
           if (a) choose(a);
@@ -792,6 +818,10 @@
       return;
     }
     blockError = null;
+    if (o === target) {
+      updateTarget((t) => t.withBlock(key, text, doc!.newline));
+      return;
+    }
     edit((d) => {
       const current = d.object(o.id);
       return current ? d.replace(current.withBlock(key, text, d.newline)) : d;
@@ -799,7 +829,128 @@
   }
 
   function setAttr(o: MapObject, key: string, value: string | null) {
-    edit((d) => d.replace(o.withAttr(key, value, d.newline)));
+    if (o === target) updateTarget((t) => t.withAttr(key, value, doc!.newline));
+    else edit((d) => d.replace(o.withAttr(key, value, d.newline)));
+  }
+
+  function select(id: number | null, p: number[] = []) {
+    selectedId = id;
+    selectedPath = p;
+    pathFor = id;
+  }
+
+  /** Changes the object or inventory item the panel edits. */
+  function updateTarget(change: (o: MapObject) => MapObject) {
+    const id = selectedId;
+    const p = itemPath;
+    if (id === null) return;
+    edit((d) => {
+      const top = d.object(id);
+      const item = top?.at(p);
+      return top && item ? d.replace(top.withItem(p, change(item))) : d;
+    });
+  }
+
+  // ── Inventories ───────────────────────────────────────────────────
+  const SLOT_TYPE = "application/x-cfedit-slot";
+
+  function dragStart(e: DragEvent, slot: Slot) {
+    if (!e.dataTransfer) return;
+    e.dataTransfer.setData(SLOT_TYPE, JSON.stringify(slot));
+    e.dataTransfer.effectAllowed = "move";
+  }
+
+  function dragOver(e: DragEvent) {
+    if (!readonly && e.dataTransfer?.types.includes(SLOT_TYPE)) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "move";
+    }
+  }
+
+  function dragged(e: DragEvent): Slot | null {
+    e.preventDefault();
+    try {
+      return JSON.parse(e.dataTransfer?.getData(SLOT_TYPE) ?? "") as Slot;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Drops something into the inventory of `into`. */
+  function dropInto(e: DragEvent, into: Slot) {
+    const from = dragged(e);
+    if (!doc || !from) return;
+    const next = moveInto(doc, from, into);
+    if (!next) {
+      notice = "Something cannot go inside itself or what it holds.";
+      return;
+    }
+    edit(() => next);
+    // The paths in one object shift when an item leaves it.
+    select(into.id, from.id === into.id ? [] : into.path);
+  }
+
+  /** Drops an inventory item onto the selected tile, on top. */
+  function dropOnTile(e: DragEvent) {
+    const from = dragged(e);
+    if (!doc || !from || !tile) return;
+    if (from.path.length === 0) return;
+    const t = tile;
+    edit((d) => moveOut(d, from, t.x, t.y, index));
+    select(from.id);
+  }
+
+  /** The brush as one object to put into an inventory, if it is one. */
+  function brushItem(): MapObject | null {
+    const b = brush;
+    const nl = doc?.newline ?? "\n";
+    if (b?.kind === "arch") return MapObject.create(b.arch, 0, 0, nl);
+    if (b?.kind === "object") return presetObject(b);
+    if (b?.kind === "random") {
+      const a = randomOf(b) && pickRandom(randomOf(b)!, rng(Date.now()));
+      return a ? MapObject.create(a, 0, 0, nl) : null;
+    }
+    return null;
+  }
+
+  function addBrushItem() {
+    const item = brushItem();
+    if (!item || selectedId === null) {
+      notice =
+        "Choose an arch, a preset or a random group to add to the inventory.";
+      return;
+    }
+    const into = { id: selectedId, path: itemPath };
+    edit((d) => addInto(d, into, item));
+    select(into.id, into.path);
+  }
+
+  function moveItem(delta: -1 | 1) {
+    if (selectedId === null || itemPath.length === 0) return;
+    const slot = { id: selectedId, path: itemPath };
+    edit((d) => reorderItem(d, slot, delta));
+    select(slot.id, [...itemPath.slice(0, -1), itemPath.at(-1)! + delta]);
+  }
+
+  function takeOut() {
+    if (selectedId === null || itemPath.length === 0 || !selectedObject) return;
+    const slot = { id: selectedId, path: itemPath };
+    const { x, y } = selectedObject.view;
+    edit((d) => moveOut(d, slot, x, y, index));
+    select(slot.id);
+  }
+
+  /** Deletes the target: an inventory item, or the whole object. */
+  function deleteTarget() {
+    if (!selectedObject) return;
+    if (itemPath.length === 0) return deleteObject(selectedObject);
+    const id = selectedObject.id;
+    const p = itemPath;
+    edit((d) => {
+      const top = d.object(id);
+      return top ? d.replace(top.withItem(p, null)) : d;
+    });
+    select(id, p.slice(0, -1));
   }
 
   function copySelection(cut: boolean) {
@@ -838,7 +989,7 @@
     if (!selection) return;
     // One tile with a chosen object: delete just that object.
     if (tile && selectedObject) {
-      deleteObject(selectedObject);
+      deleteTarget();
       return;
     }
     const r = selection;
@@ -965,6 +1116,78 @@
         Saved to the map when you leave the box; empty removes it.
       </p>
     </details>
+  {/if}
+{/snippet}
+
+{#snippet invTree(o: MapObject, base: number[])}
+  <ul class="inv">
+    {#each o.items() as it, i (i)}
+      {@const p = [...base, i]}
+      {@const src = thumb(it.arch)}
+      {@const name = it.view.attrs.find(([k]) => k === "name")?.[1]}
+      <li>
+        <button
+          class="invrow"
+          class:selected={p.join() === itemPath.join()}
+          draggable={!readonly}
+          ondragstart={(e) => dragStart(e, { id: selectedId!, path: p })}
+          ondragover={dragOver}
+          ondrop={(e) => dropInto(e, { id: selectedId!, path: p })}
+          onclick={() => select(selectedId, p)}
+        >
+          {#if src}<img {src} alt="" />{/if}
+          {it.arch}{#if name}<span class="muted"> “{name}”</span>{/if}
+        </button>
+        {#if it.items().length}{@render invTree(it, p)}{/if}
+      </li>
+    {/each}
+  </ul>
+{/snippet}
+
+{#snippet inventory()}
+  {#if selectedObject}
+    {@const items = selectedObject.items()}
+    <div class="invbox">
+      <h4
+        ondragover={dragOver}
+        ondrop={(e) => dropInto(e, { id: selectedObject.id, path: [] })}
+        title={readonly
+          ? undefined
+          : `Drop here to put it in ${selectedObject.arch}`}
+      >
+        Inventory of {selectedObject.arch}
+        <span class="muted small">({items.length})</span>
+      </h4>
+      {#if items.length}
+        {@render invTree(selectedObject, [])}
+      {:else}
+        <p class="muted small">Empty.</p>
+      {/if}
+      {#if !readonly}
+        <div class="selbar">
+          <button
+            onclick={addBrushItem}
+            title={`Put the brush (an arch, preset or random group) into ${target?.arch}`}
+          >
+            Add the brush
+          </button>
+          {#if itemPath.length}
+            <button onclick={() => moveItem(-1)} title="Move earlier">↑</button>
+            <button onclick={() => moveItem(1)} title="Move later">↓</button>
+            <button
+              onclick={takeOut}
+              title="Put this item on the map, on the same tile"
+            >
+              Take out
+            </button>
+          {/if}
+        </div>
+        <p class="muted small">
+          Drag items onto another item or an object in the tile list to put them
+          inside it, or onto the tile heading to put them on the map.
+        </p>
+      {/if}
+    </div>
   {/if}
 {/snippet}
 
@@ -1122,7 +1345,13 @@
       {/if}
 
       <section>
-        <h3>
+        <h3
+          ondragover={dragOver}
+          ondrop={dropOnTile}
+          title={tile && !readonly
+            ? "Drop an inventory item here to put it on the map"
+            : undefined}
+        >
           {#if tile}Tile {tile.x}, {tile.y}
           {:else if selection}{selection.x1 - selection.x0 + 1} × {selection.y1 -
               selection.y0 +
@@ -1186,7 +1415,14 @@
               <li>
                 <button
                   class:selected={o.id === selectedId}
-                  onclick={() => (selectedId = o.id)}
+                  onclick={() => select(o.id)}
+                  draggable={!readonly}
+                  ondragstart={(e) => dragStart(e, { id: o.id, path: [] })}
+                  ondragover={dragOver}
+                  ondrop={(e) => dropInto(e, { id: o.id, path: [] })}
+                  title={readonly
+                    ? undefined
+                    : "Drag onto another object here to put it inside"}
                 >
                   {#if src}<img {src} alt="" />{/if}
                   {o.arch}
@@ -1198,10 +1434,27 @@
         {/if}
       </section>
 
-      {#if selectedObject}
+      {#if selectedObject && target}
         <section>
           <div class="objhead">
-            <h3>{selectedObject.arch}</h3>
+            <h3 class="trail">
+              {#if trail.length}
+                <button class="link" onclick={() => select(selectedId)}>
+                  {selectedObject.arch}
+                </button>
+                {#each trail as t, i (i)}
+                  ›
+                  {#if i < trail.length - 1}
+                    <button
+                      class="link"
+                      onclick={() => select(selectedId, t.path)}
+                    >
+                      {t.arch}
+                    </button>
+                  {:else}{t.arch}{/if}
+                {/each}
+              {:else}{target.arch}{/if}
+            </h3>
             <div class="seg" role="tablist" aria-label="Attribute view">
               <button
                 role="tab"
@@ -1221,15 +1474,15 @@
           </div>
           {#if attrView === "form"}
             <ObjectForm
-              object={selectedObject}
+              object={target}
               {index}
               {readonly}
-              onset={(k, v) => setAttr(selectedObject, k, v)}
+              onset={(k, v) => setAttr(target, k, v)}
             />
           {:else}
             <table class="attrs">
               <tbody>
-                {#each selectedObject.view.attrs as [k, v], i (i)}
+                {#each target.view.attrs as [k, v], i (i)}
                   <tr>
                     <th>{k}</th>
                     <td>
@@ -1238,14 +1491,14 @@
                         {readonly}
                         aria-label={k}
                         onchange={(e) =>
-                          setAttr(selectedObject, k, e.currentTarget.value)}
+                          setAttr(target, k, e.currentTarget.value)}
                       />
                     </td>
                     <td>
                       {#if !readonly}
                         <button
                           class="link"
-                          onclick={() => setAttr(selectedObject, k, null)}
+                          onclick={() => setAttr(target, k, null)}
                           title="Remove"
                         >
                           ✕
@@ -1271,10 +1524,7 @@
                       />
                     </td>
                     <td>
-                      <button
-                        class="link"
-                        onclick={() => addAttr(selectedObject)}
-                      >
+                      <button class="link" onclick={() => addAttr(target)}>
                         Add
                       </button>
                     </td>
@@ -1284,27 +1534,21 @@
             </table>
           {/if}
           {@render blockEditor(
-            selectedObject,
+            target,
             "msg",
             "Message",
             "What the object says or shows: a sign's text, a book's contents, or an NPC's replies (@match lines).",
           )}
           {@render blockEditor(
-            selectedObject,
+            target,
             "lore",
             "Lore",
             "Background text that players learn about the item.",
           )}
-          {#if selectedObject.view.inventory?.length}
-            <p class="muted small">
-              Inventory: {selectedObject.view.inventory
-                .map((i) => i.arch)
-                .join(", ")}
-            </p>
-          {/if}
+          {@render inventory()}
           {#if !readonly}
-            <button class="danger" onclick={() => deleteObject(selectedObject)}>
-              Delete object
+            <button class="danger" onclick={deleteTarget}>
+              {itemPath.length ? "Delete item" : "Delete object"}
             </button>
           {/if}
         </section>
@@ -1545,5 +1789,49 @@
     background: var(--bg);
     color: inherit;
     resize: vertical;
+  }
+  .invbox h4 {
+    margin: 10px 0 4px;
+    font-size: 13px;
+  }
+  ul.inv {
+    list-style: none;
+    margin: 0;
+    padding-left: 12px;
+  }
+  .invbox > ul.inv {
+    padding-left: 0;
+  }
+  .invrow {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    border: 0;
+    background: none;
+    color: inherit;
+    padding: 1px 4px;
+    border-radius: 4px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .invrow:hover {
+    background: var(--border);
+  }
+  .invrow.selected {
+    background: var(--accent);
+    color: white;
+  }
+  .invrow img {
+    width: 20px;
+    height: 20px;
+    object-fit: contain;
+    image-rendering: pixelated;
+  }
+  .trail {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    align-items: baseline;
   }
 </style>

@@ -129,3 +129,53 @@ describe("message blocks", () => {
     );
   });
 });
+
+describe("inventories", () => {
+  const text =
+    "arch map\nwidth 2\nheight 1\nend\narch chest\nx 1\nmsg\narch not_an_item\nendmsg\narch sword\nname Biter\nend\narch bag\narch coin\nend\nend\nend\n";
+  const chest = () => MapDocument.parse(text).objects()[0]!;
+
+  it("addresses items by path, skipping message text", () => {
+    const c = chest();
+    expect(c.items().map((i) => i.arch)).toEqual(["sword", "bag"]);
+    expect(c.at([1, 0])?.arch).toBe("coin");
+    expect(c.at([])).toBe(c);
+    expect(c.at([2])).toBeUndefined();
+  });
+
+  it("changes and removes nested items, keeping the rest", () => {
+    const c = chest();
+    const named = c.withItem([1, 0], c.at([1, 0])!.withAttr("nrof", "5", "\n"));
+    expect(named.id).toBe(c.id);
+    expect(named.lines.join("")).toBe(
+      text
+        .slice(text.indexOf("arch chest"))
+        .replace("arch coin\nend", "arch coin\nnrof 5\nend"),
+    );
+    const gone = c.withItem([0], null);
+    expect(gone.items().map((i) => i.arch)).toEqual(["bag"]);
+    expect(gone.view.msg).toBe("arch not_an_item");
+  });
+
+  it("adds items at the end or before an index, with the file's newline", () => {
+    const c = chest();
+    const potion = MapObject.create("potion", 0, 0, "\n");
+    expect(
+      c
+        .withAdded([], potion, "\n")
+        .items()
+        .map((i) => i.arch),
+    ).toEqual(["sword", "bag", "potion"]);
+    expect(
+      c
+        .withAdded([1], potion, "\n", 0)
+        .at([1])!
+        .items()
+        .map((i) => i.arch),
+    ).toEqual(["potion", "coin"]);
+    const crlf = MapDocument.parse(text.replace(/\n/g, "\r\n")).objects()[0]!;
+    expect(crlf.withAdded([], potion, "\n").lines.join("")).toContain(
+      "arch potion\r\nend\r\nend\r\n",
+    );
+  });
+});

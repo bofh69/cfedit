@@ -17,8 +17,12 @@ import {
   shiftRect,
   tilesOf,
   wandSelect,
+  addInto,
+  moveInto,
+  moveOut,
+  reorderItem,
 } from "../src/lib/editor";
-import { MapDocument } from "../src/lib/mapdoc";
+import { MapDocument, MapObject } from "../src/lib/mapdoc";
 
 const index: ArchIndex = {
   commit: "c",
@@ -237,5 +241,79 @@ describe("magic wand", () => {
     expect([...tilesOf(minus)].sort()).toEqual(["2,0", "3,0"]);
     expect(minus.x0).toBe(2);
     expect(combine(plus, plus, "subtract")).toBeNull();
+  });
+});
+
+describe("inventory moves", () => {
+  const setup = () =>
+    MapDocument.parse(
+      "arch map\nwidth 3\nheight 1\nend\narch chest\nx 1\narch sword\nend\narch bag\narch coin\nend\nend\nend\narch potion\nx 2\nend\n",
+    );
+  const items = (doc: MapDocument, i: number, path: number[] = []) =>
+    doc
+      .objects()
+      [i]!.at(path)!
+      .items()
+      .map((o) => o.arch);
+
+  it("moves a map object into a chest, dropping its position", () => {
+    const doc = setup();
+    const [chest, potion] = doc.objects();
+    const next = moveInto(
+      doc,
+      { id: potion!.id, path: [] },
+      { id: chest!.id, path: [1] },
+    )!;
+    expect(next.objects()).toHaveLength(1);
+    expect(items(next, 0, [1])).toEqual(["coin", "potion"]);
+    expect(next.objects()[0]!.at([1, 1])!.lines.join("")).toBe(
+      "arch potion\nend\n",
+    );
+  });
+
+  it("moves items within one object, fixing paths", () => {
+    const doc = setup();
+    const chest = doc.objects()[0]!;
+    // The sword goes into the bag, which moves up to place 0.
+    const next = moveInto(
+      doc,
+      { id: chest.id, path: [0] },
+      { id: chest.id, path: [1] },
+    )!;
+    expect(items(next, 0)).toEqual(["bag"]);
+    expect(items(next, 0, [0])).toEqual(["coin", "sword"]);
+    // Not into itself or something it holds.
+    expect(
+      moveInto(
+        doc,
+        { id: chest.id, path: [1] },
+        { id: chest.id, path: [1, 0] },
+      ),
+    ).toBeNull();
+    expect(
+      moveInto(doc, { id: chest.id, path: [] }, { id: chest.id, path: [0] }),
+    ).toBeNull();
+  });
+
+  it("takes items out onto the map, adds and reorders them", () => {
+    const doc = setup();
+    const chest = doc.objects()[0]!;
+    const out = moveOut(doc, { id: chest.id, path: [1, 0] }, 0, 0);
+    expect(out.objects().map((o) => [o.arch, o.view.x])).toEqual([
+      ["chest", 1],
+      ["potion", 2],
+      ["coin", 0],
+    ]);
+    expect(items(out, 0, [1])).toEqual([]);
+    const added = addInto(
+      doc,
+      { id: chest.id, path: [] },
+      MapObject.create("key", 2, 0, "\n"),
+    );
+    expect(items(added, 0)).toEqual(["sword", "bag", "key"]);
+    expect(added.objects()[0]!.at([2])!.lines.join("")).toBe("arch key\nend\n");
+    const swapped = reorderItem(doc, { id: chest.id, path: [0] }, 1);
+    expect(items(swapped, 0)).toEqual(["bag", "sword"]);
+    expect(reorderItem(doc, { id: chest.id, path: [0] }, -1)).toBe(doc);
   });
 });
