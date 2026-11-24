@@ -1,6 +1,18 @@
 import { describe, expect, it } from "vitest";
 import type { ArchIndex } from "../src/lib/api";
-import { erase, floodFill, objectsAt, paint, pick } from "../src/lib/editor";
+import {
+  copyIn,
+  deleteIn,
+  erase,
+  floodFill,
+  moveIn,
+  objectsAt,
+  objectsIn,
+  paint,
+  pasteAt,
+  pick,
+  rectFrom,
+} from "../src/lib/editor";
 import { MapDocument } from "../src/lib/mapdoc";
 
 const index: ArchIndex = {
@@ -78,5 +90,73 @@ describe("floodFill", () => {
     const r = floodFill(blank(2, 2), "grass", 0, 0, 2, 2, index);
     expect(r.tiles).toBe(4);
     expect(floodFill(blank(2, 2), "chest", 0, 0, 2, 2, index).tiles).toBe(0);
+  });
+});
+
+describe("selections", () => {
+  const setup = () => {
+    let doc = blank(4, 4);
+    doc = paint(doc, "grass", 0, 0, index);
+    doc = paint(doc, "chest", 1, 1, index);
+    doc = paint(doc, "wall", 3, 3, index);
+    return doc;
+  };
+  const r = rectFrom({ x: 1, y: 1 }, { x: 0, y: 0 });
+
+  it("normalises rectangles and finds objects in them", () => {
+    expect(r).toEqual({ x0: 0, y0: 0, x1: 1, y1: 1 });
+    expect(objectsIn(setup(), r).map((o) => o.arch)).toEqual([
+      "grass",
+      "chest",
+    ]);
+  });
+
+  it("deletes and moves, staying inside the map", () => {
+    const doc = setup();
+    expect(archesAt(deleteIn(doc, r), 1, 1)).toEqual([]);
+    const moved = moveIn(doc, r, 2, 1, 4, 4);
+    expect(archesAt(moved, 2, 1)).toEqual(["grass"]);
+    expect(archesAt(moved, 3, 2)).toEqual(["chest"]);
+    expect(archesAt(moved, 3, 3)).toEqual(["wall"]);
+    expect(moveIn(doc, r, 3, 0, 4, 4)).toBe(doc);
+  });
+
+  it("moves floors onto floors by replacing them", () => {
+    let doc = paint(blank(2, 1), "grass", 0, 0, index);
+    doc = paint(doc, "stone", 1, 0, index);
+    doc = paint(doc, "chest", 1, 0, index);
+    const moved = moveIn(
+      doc,
+      rectFrom({ x: 0, y: 0 }, { x: 0, y: 0 }),
+      1,
+      0,
+      2,
+      1,
+      index,
+    );
+    expect(archesAt(moved, 0, 0)).toEqual([]);
+    expect(archesAt(moved, 1, 0)).toEqual(["grass", "chest"]);
+  });
+
+  it("copies and pastes with relative positions", () => {
+    const doc = setup();
+    const clip = copyIn(doc, r);
+    const p = pasteAt(doc, clip, 2, 2, 4, 4);
+    expect(p.rect).toEqual({ x0: 2, y0: 2, x1: 3, y1: 3 });
+    expect(archesAt(p.doc, 2, 2)).toEqual(["grass"]);
+    expect(archesAt(p.doc, 3, 3)).toEqual(["wall", "chest"]);
+    // The originals stay.
+    expect(archesAt(p.doc, 1, 1)).toEqual(["chest"]);
+    const edge = pasteAt(doc, clip, 3, 3, 4, 4);
+    expect(edge.skipped).toBe(1);
+  });
+
+  it("replaces the floor where a floor is pasted", () => {
+    let doc = paint(blank(2, 1), "grass", 0, 0, index);
+    doc = paint(doc, "stone", 1, 0, index);
+    doc = paint(doc, "chest", 1, 0, index);
+    const clip = copyIn(doc, rectFrom({ x: 0, y: 0 }, { x: 0, y: 0 }));
+    const p = pasteAt(doc, clip, 1, 0, 2, 1, index);
+    expect(archesAt(p.doc, 1, 0)).toEqual(["grass", "chest"]);
   });
 });

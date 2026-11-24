@@ -1,8 +1,28 @@
+<script lang="ts" module>
+  import type { Clip } from "./editor";
+  /** Copied objects, shared by every map editor in the page. */
+  let clipboard = $state.raw<Clip | null>(null);
+</script>
+
 <script lang="ts">
   import ArchPalette from "./ArchPalette.svelte";
   import MapCanvas from "./MapCanvas.svelte";
   import { faceUrl, type ArchIndex } from "./api";
-  import { erase, floodFill, objectsAt, paint, pick } from "./editor";
+  import {
+    copyIn,
+    deleteIn,
+    erase,
+    floodFill,
+    inRect,
+    moveIn,
+    objectsAt,
+    objectsIn,
+    paint,
+    pasteAt,
+    pick,
+    rectFrom,
+    type Rect,
+  } from "./editor";
   import { objectFace } from "./faces";
   import { MapDocument, type MapObject } from "./mapdoc";
   import type { TileEvent } from "./tiles";
@@ -23,13 +43,19 @@
     onchange?: (text: string) => void;
   } = $props();
 
-  type Tool = "paint" | "erase" | "fill" | "pick" | "select";
+  type Tool = "paint" | "erase" | "fill" | "pick" | "select" | "move";
   const TOOLS: { id: Tool; label: string; key: string; hint: string }[] = [
     {
       id: "select",
       label: "Select",
       key: "s",
-      hint: "Click a tile to inspect and edit what is on it",
+      hint: "Click a tile to inspect it, or drag to select an area. Ctrl+C/X/V copy, cut and paste; Delete removes; arrow keys move",
+    },
+    {
+      id: "move",
+      label: "Move",
+      key: "m",
+      hint: "Drag the selection (or the tile under the pointer) to move what is on it",
     },
     {
       id: "paint",
@@ -64,7 +90,19 @@
   let recent = $state<string[]>(loadRecent());
   let undo = $state.raw<MapDocument[]>([]);
   let redo = $state.raw<MapDocument[]>([]);
-  let tile = $state<{ x: number; y: number } | null>(null);
+  let selection = $state<Rect | null>(null);
+  /** Where a selection being dragged with the Move tool would land. */
+  let ghost = $state<Rect | null>(null);
+  let anchor: { x: number; y: number } | null = null;
+  /** A single selected tile, for the tile list. */
+  const tile = $derived(
+    selection && selection.x0 === selection.x1 && selection.y0 === selection.y1
+      ? { x: selection.x0, y: selection.y0 }
+      : null,
+  );
+  const selectedCount = $derived(
+    doc && selection ? objectsIn(doc, selection).length : 0,
+  );
   let selectedId = $state<number | null>(null);
   let hoverTile = $state<{ x: number; y: number } | null>(null);
   let notice = $state<string | null>(null);
@@ -164,12 +202,56 @@
     }
     const picking = e.alt || tool === "pick";
     if (picking || tool === "select" || readonly) {
-      if (e.kind !== "down") return;
-      tile = { x, y };
-      selectedId = objectsAt(doc, x, y).at(-1)?.id ?? null;
-      if (picking && !readonly) {
-        const a = pick(doc, x, y);
-        if (a) choose(a);
+      if (e.kind === "down") {
+        anchor = { x, y };
+        selection = rectFrom(anchor, anchor);
+        selectedId = objectsAt(doc, x, y).at(-1)?.id ?? null;
+        if (picking && !readonly) {
+          const a = pick(doc, x, y);
+          if (a) choose(a);
+        }
+      } else if (e.kind === "drag" && anchor && !picking) {
+        selection = rectFrom(anchor, { x, y });
+        selectedId = null;
+      } else if (e.kind === "up") {
+        anchor = null;
+      }
+      return;
+    }
+    if (tool === "move") {
+      if (e.kind === "down") {
+        if (!selection || !inRect(selection, x, y))
+          selection = rectFrom({ x, y }, { x, y });
+        anchor = { x, y };
+        ghost = selection;
+      } else if (anchor && selection) {
+        const dx = x - anchor.x;
+        const dy = y - anchor.y;
+        const moved = shift(selection, dx, dy);
+        if (e.kind === "drag") ghost = moved;
+        else {
+          const next = moveIn(
+            doc,
+            selection,
+            dx,
+            dy,
+            view.width,
+            view.height,
+            index,
+          );
+          if (next !== doc) {
+            doc = next;
+            selection = moved;
+          } else if (dx || dy) {
+            notice = "That would move objects off the map.";
+          }
+          ghost = null;
+          anchor = null;
+        }
+      }
+      if (e.kind === "up" && strokeStart) {
+        commit(strokeStart);
+        strokeStart = null;
       }
       return;
     }
@@ -202,6 +284,63 @@
 
   function setAttr(o: MapObject, key: string, value: string | null) {
     edit((d) => d.replace(o.withAttr(key, value, d.newline)));
+  }
+
+  function shift(r: Rect, dx: number, dy: number): Rect {
+    return { x0: r.x0 + dx, y0: r.y0 + dy, x1: r.x1 + dx, y1: r.y1 + dy };
+  }
+
+  function copySelection(cut: boolean) {
+    if (!doc || !selection) return;
+    clipboard = copyIn(doc, selection);
+    notice = `Copied ${clipboard.objects.length} object(s).`;
+    if (cut) {
+      const r = selection;
+      edit((d) => deleteIn(d, r));
+      selectedId = null;
+    }
+  }
+
+  function pasteClip() {
+    if (!doc || !view || !clipboard) return;
+    const at =
+      hoverTile ??
+      (selection ? { x: selection.x0, y: selection.y0 } : { x: 0, y: 0 });
+    const clip = clipboard;
+    let result: ReturnType<typeof pasteAt> | null = null;
+    edit((d) => {
+      result = pasteAt(d, clip, at.x, at.y, view.width, view.height, index);
+      return result.doc;
+    });
+    if (result) {
+      const r: ReturnType<typeof pasteAt> = result;
+      selection = r.rect;
+      selectedId = null;
+      notice = r.skipped
+        ? `Pasted; ${r.skipped} object(s) fell outside the map and were left out.`
+        : null;
+    }
+  }
+
+  function deleteSelection() {
+    if (!selection) return;
+    // One tile with a chosen object: delete just that object.
+    if (tile && selectedObject) {
+      deleteObject(selectedObject);
+      return;
+    }
+    const r = selection;
+    edit((d) => deleteIn(d, r));
+    selectedId = null;
+  }
+
+  function nudge(dx: number, dy: number) {
+    if (!doc || !view || !selection) return;
+    const r = selection;
+    const next = moveIn(doc, r, dx, dy, view.width, view.height, index);
+    if (next === doc) return;
+    edit(() => next);
+    selection = shift(r, dx, dy);
   }
 
   function deleteObject(o: MapObject) {
@@ -250,14 +389,31 @@
     } else if (mod && e.key.toLowerCase() === "y") {
       e.preventDefault();
       redoStep();
+    } else if (
+      mod &&
+      !readonly &&
+      ["c", "x", "v"].includes(e.key.toLowerCase())
+    ) {
+      e.preventDefault();
+      if (e.key.toLowerCase() === "v") pasteClip();
+      else copySelection(e.key.toLowerCase() === "x");
     } else if (!mod && !e.altKey && !readonly) {
+      const arrows: Record<string, [number, number]> = {
+        ArrowLeft: [-1, 0],
+        ArrowRight: [1, 0],
+        ArrowUp: [0, -1],
+        ArrowDown: [0, 1],
+      };
       const t = TOOLS.find((t) => t.key === e.key.toLowerCase());
       if (t) tool = t.id;
-      else if (
-        (e.key === "Delete" || e.key === "Backspace") &&
-        selectedObject
-      ) {
-        deleteObject(selectedObject);
+      else if (arrows[e.key] && selection) {
+        e.preventDefault();
+        nudge(...arrows[e.key]!);
+      } else if ((e.key === "Delete" || e.key === "Backspace") && selection) {
+        deleteSelection();
+      } else if (e.key === "Escape") {
+        selection = null;
+        selectedId = null;
       }
     }
   }
@@ -311,11 +467,12 @@
         {/if}
       </span>
     </div>
-    <p class="hint">
+    <!-- One line of fixed height, so the map does not jump as the pointer moves. -->
+    <p class="hint" title={TOOLS.find((t) => t.id === tool)?.hint}>
+      <span class="coords">
+        {hoverTile ? `${hoverTile.x}, ${hoverTile.y}` : ""}
+      </span>
       {TOOLS.find((t) => t.id === tool)?.hint}.
-      {#if hoverTile}<span class="muted">
-          Tile {hoverTile.x}, {hoverTile.y}
-        </span>{/if}
     </p>
   {/if}
   {#if notice}<p class="warn">{notice}</p>{/if}
@@ -326,9 +483,14 @@
         map={view}
         {index}
         {onpointer}
-        selected={tile}
+        {selection}
+        {ghost}
         inspector={false}
-        cursor={readonly || tool === "select" ? "default" : "crosshair"}
+        cursor={readonly || tool === "select"
+          ? "default"
+          : tool === "move"
+            ? "move"
+            : "crosshair"}
         onhover={(t) => (hoverTile = t)}
       />
     </div>
@@ -341,9 +503,37 @@
       {/if}
 
       <section>
-        <h3>{tile ? `Tile ${tile.x}, ${tile.y}` : "Tile"}</h3>
-        {#if !tile}
-          <p class="muted">Select a tile to see what is on it.</p>
+        <h3>
+          {#if tile}Tile {tile.x}, {tile.y}
+          {:else if selection}{selection.x1 - selection.x0 + 1} × {selection.y1 -
+              selection.y0 +
+              1} tiles
+          {:else}Tile{/if}
+        </h3>
+        {#if selection && !readonly}
+          <div class="selbar">
+            <button onclick={() => copySelection(false)} title="Ctrl+C">
+              Copy
+            </button>
+            <button onclick={() => copySelection(true)} title="Ctrl+X">
+              Cut
+            </button>
+            <button
+              onclick={pasteClip}
+              disabled={!clipboard}
+              title="Ctrl+V: at the tile under the pointer, or the selection"
+            >
+              Paste
+            </button>
+            <button onclick={deleteSelection} title="Delete">Delete</button>
+          </div>
+        {/if}
+        {#if !selection}
+          <p class="muted">
+            Select a tile to see what is on it, or drag to select an area.
+          </p>
+        {:else if !tile}
+          <p class="muted">{selectedCount} object(s) selected.</p>
         {:else if stack.length === 0}
           <p class="muted">Empty</p>
         {:else}
@@ -502,6 +692,15 @@
     margin: 6px 0;
     font-size: 12px;
     color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .coords {
+    display: inline-block;
+    min-width: 4.5em;
+    font-family: ui-monospace, monospace;
+    color: var(--text);
   }
   .layout {
     display: flex;
@@ -527,6 +726,18 @@
   h3 {
     margin: 0 0 6px;
     font-size: 13px;
+  }
+  .selbar {
+    display: flex;
+    gap: 4px;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+  }
+  .selbar button {
+    border: 1px solid var(--border);
+    background: var(--panel);
+    border-radius: 6px;
+    padding: 2px 8px;
   }
   .stack {
     list-style: none;

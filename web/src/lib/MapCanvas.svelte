@@ -13,6 +13,7 @@
     objectFace,
     smoothLevel,
   } from "./faces";
+  import type { Rect } from "./editor";
   import {
     DEFAULT_SMOOTH_FACE,
     smoothOverlays,
@@ -30,7 +31,8 @@
     map,
     index,
     onpointer,
-    selected = null,
+    selection = null,
+    ghost = null,
     inspector = true,
     cursor = "default",
     onhover,
@@ -39,8 +41,10 @@
     index: ArchIndex | null;
     /** Called on press, on moving to another tile while pressed, and on release. */
     onpointer?: (e: TileEvent) => void;
-    /** A tile to outline. */
-    selected?: { x: number; y: number } | null;
+    /** Selected tiles to outline. */
+    selection?: Rect | null;
+    /** Where a selection being moved would go, outlined dashed. */
+    ghost?: Rect | null;
     /** Show the built-in tile list on hover. */
     inspector?: boolean;
     cursor?: string;
@@ -182,12 +186,21 @@
     }
     for (const o of multi) draw(ctx, o, s);
 
-    if (selected) {
+    const outline = (r: Rect, dashed: boolean) => {
       ctx.lineWidth = 2;
       ctx.strokeStyle = "#ffd54a";
-      ctx.strokeRect(selected.x * s + 1, selected.y * s + 1, s - 2, s - 2);
+      ctx.setLineDash(dashed ? [6, 4] : []);
+      ctx.strokeRect(
+        r.x0 * s + 1,
+        r.y0 * s + 1,
+        (r.x1 - r.x0 + 1) * s - 2,
+        (r.y1 - r.y0 + 1) * s - 2,
+      );
+      ctx.setLineDash([]);
       ctx.lineWidth = 1;
-    }
+    };
+    if (selection) outline(selection, false);
+    if (ghost) outline(ghost, true);
 
     if (s >= 16) {
       ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
