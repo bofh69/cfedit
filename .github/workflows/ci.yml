@@ -45,6 +45,18 @@ jobs:
         env:
           CF_MAPS_DIR: ${{ runner.temp }}/crossfire-maps
           CF_ARCH_DIR: ${{ runner.temp }}/crossfire-arch
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Same for the web client's map model
+        working-directory: web
+        run: |
+          npm ci
+          npx vitest run tests/node
+        env:
+          CF_MAPS_DIR: ${{ runner.temp }}/crossfire-maps
 
   web:
     name: Web client (format, check, test, build)

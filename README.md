@@ -6,16 +6,21 @@ See [DESIGN.md](DESIGN.md) for the design.
 
 ## Status
 
-Milestone 1 (formats and git mirror) is done, and milestone 2 (private copies) has started:
+Milestone 1 (formats and git mirror) is done, and most of milestone 2 (private copies and the map editor):
 
 - `crates/cf-formats`: lossless parser and serialiser for map and arch files. Every map in crossfire-maps and every `.arc` file in crossfire-arch parses and re-serialises byte for byte (checked in CI).
 - `crates/cfedit-server`:
   - a read-only API over git working clones: file list and search, file content at a commit, per-file history, a parsed map view, and an index of arches, faces, animations and smoothing built from crossfire-arch;
   - fetching from upstream with fast-forward of the checked-out branch: on an interval, on a signed push webhook (GitHub, GitLab or SourceForge), or on request;
   - private copies stored in SQLite plus a content-addressed blob store: start a copy from the branch head or any older commit (or a new file), save numbered versions (with a check that stops two tabs overwriting each other), restore an old version, discard.
-- `web`: a Svelte 5 + TypeScript + Vite client with a file browser, a map view drawn with the real arch images (multi-tile objects and floor smoothing included), a tile inspector, file history, and a copy editor: a text editor with a live map preview, version list, view and restore, and a warning when the file has changed in git since the copy started.
+- `web`: a Svelte 5 + TypeScript + Vite client with a file browser, a map view drawn with the real arch images (multi-tile objects and floor smoothing included), a tile inspector, file history, and a copy editor with:
+  - a visual map editor: select and inspect tiles, edit object attributes, delete objects, paint (drag paints every tile; a floor replaces the tile's floor), erase (or right-click), flood fill floors, pick an arch from the map (or Alt+click), an arch palette with search and recently used arches, map properties (name, size, region, difficulty), and undo/redo;
+  - a text editor for any file;
+  - versions with view and restore, and a warning when the file has changed in git since the copy started.
 
-Not there yet: the visual map editor (painting, selection, undo), bringing git changes into a copy, users and permissions, reviews and commits, and sync. Copies all belong to one built-in local user, and every file is readable by anyone who can reach the server, so run it only on a trusted network for now.
+  The editor changes only the lines it touches: unchanged objects keep their exact text, and new objects are added at the end of the file. The browser has its own map model (`web/src/lib/mapdoc.ts`) instead of the WASM build of `cf-formats` that DESIGN.md plans; CI checks that it also round-trips every map in crossfire-maps.
+
+Not there yet: in the map editor, moving objects, selections larger than a tile, copy and paste, shape groups and the other editor objects; bringing git changes into a copy, users and permissions, reviews and commits, and sync. Copies all belong to one built-in local user, and every file is readable by anyone who can reach the server, so run it only on a trusted network for now.
 
 ## Running it
 

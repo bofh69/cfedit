@@ -1,15 +1,13 @@
 <script lang="ts">
-  import MapCanvas from "./MapCanvas.svelte";
+  import MapEditor from "./MapEditor.svelte";
   import {
     copyDetail,
     copyText,
     discardCopy,
-    parseMap,
     restoreVersion,
     saveCopy,
     type ArchIndex,
     type CopyDetail,
-    type MapView,
   } from "./api";
   import { go } from "./route";
 
@@ -25,8 +23,7 @@
   let message = $state("");
   let busy = $state(false);
   let error = $state<string | null>(null);
-  let preview = $state<MapView | null>(null);
-  let previewError = $state<string | null>(null);
+  let mode = $state<"map" | "text">("map");
   /** An older version being looked at, read-only. */
   let viewing = $state<{ number: number; text: string } | null>(null);
 
@@ -48,22 +45,6 @@
     void id;
     detail = null;
     load().catch((e: Error) => (error = e.message));
-  });
-
-  // Re-parse the map shortly after typing stops, so the preview follows
-  // unsaved edits.
-  $effect(() => {
-    const t = viewing?.text ?? text;
-    if (!isMap) return;
-    const timer = setTimeout(async () => {
-      try {
-        preview = await parseMap(t);
-        previewError = null;
-      } catch (e) {
-        previewError = (e as Error).message;
-      }
-    }, 300);
-    return () => clearTimeout(timer);
   });
 
   // Warn before leaving the page with unsaved edits.
@@ -201,20 +182,46 @@
   {/if}
 
   {#if isMap}
-    {#if previewError}
-      <p class="error">Map does not parse: {previewError}</p>
-    {/if}
-    {#if preview}
-      <MapCanvas map={preview} {index} />
-    {/if}
+    <div class="modes" role="tablist">
+      <button
+        role="tab"
+        aria-selected={mode === "map"}
+        onclick={() => (mode = "map")}
+      >
+        Map
+      </button>
+      <button
+        role="tab"
+        aria-selected={mode === "text"}
+        onclick={() => (mode = "text")}
+      >
+        Text
+      </button>
+    </div>
   {/if}
 
-  <textarea
-    spellcheck="false"
-    value={viewing ? viewing.text : text}
-    oninput={(e) => (text = e.currentTarget.value)}
-    readonly={viewing !== null}
-    aria-label="File text"></textarea>
+  {#if isMap}
+    <!-- Kept mounted while hidden so its undo history survives tab switches. -->
+    <div hidden={mode !== "map"}>
+      {#key viewing?.number}
+        <MapEditor
+          text={viewing ? viewing.text : text}
+          {index}
+          readonly={viewing !== null}
+          active={mode === "map"}
+          onchange={(t) => (text = t)}
+        />
+      {/key}
+    </div>
+  {/if}
+  {#if !isMap || mode === "text"}
+    <textarea
+      spellcheck="false"
+      value={viewing ? viewing.text : text}
+      oninput={(e) => (text = e.currentTarget.value)}
+      readonly={viewing !== null}
+      aria-label="File text"></textarea>
+  {/if}
 
   <h3>Versions</h3>
   <table>
@@ -319,6 +326,22 @@
     padding: 2px 12px 2px 0;
   }
   tr.current {
+    font-weight: 600;
+  }
+  .modes {
+    display: flex;
+    gap: 4px;
+    margin: 8px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .modes button {
+    border: 0;
+    background: none;
+    padding: 6px 14px;
+    border-bottom: 2px solid transparent;
+  }
+  .modes button[aria-selected="true"] {
+    border-bottom-color: var(--accent);
     font-weight: 600;
   }
   .viewing {

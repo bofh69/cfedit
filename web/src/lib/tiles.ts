@@ -41,3 +41,47 @@ export function outOfBounds(map: MapView): ObjectView[] {
     (o) => o.x < 0 || o.y < 0 || o.x >= map.width || o.y >= map.height,
   );
 }
+
+/** A pointer event on a map tile, for editing tools. */
+export interface TileEvent {
+  x: number;
+  y: number;
+  kind: "down" | "drag" | "up";
+  button: number;
+  shift: boolean;
+  alt: boolean;
+}
+
+/**
+ * The tiles on a straight line from `a` (excluded) to `b` (included), with
+ * no diagonal gaps (Bresenham's algorithm).
+ */
+export function lineTiles(
+  a: { x: number; y: number },
+  b: { x: number; y: number },
+): { x: number; y: number }[] {
+  const out: { x: number; y: number }[] = [];
+  let { x, y } = a;
+  const dx = Math.abs(b.x - x);
+  const dy = -Math.abs(b.y - y);
+  const sx = x < b.x ? 1 : -1;
+  const sy = y < b.y ? 1 : -1;
+  let err = dx + dy;
+  while (x !== b.x || y !== b.y) {
+    const e2 = 2 * err;
+    // Step one axis at a time, so painted lines are 4-connected.
+    if (
+      e2 >= dy &&
+      x !== b.x &&
+      (e2 > dx || y === b.y || Math.abs(e2 - dy) <= Math.abs(e2 - dx))
+    ) {
+      err += dy;
+      x += sx;
+    } else {
+      err += dx;
+      y += sy;
+    }
+    out.push({ x, y });
+  }
+  return out;
+}

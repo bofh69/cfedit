@@ -18,6 +18,8 @@ export interface HistoryEntry {
 }
 
 export interface ObjectView {
+  /** Set by the browser's map model, to address the object in edits. */
+  id?: number;
   arch: string;
   x: number;
   y: number;

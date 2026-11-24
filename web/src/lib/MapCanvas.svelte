@@ -18,9 +18,35 @@
     smoothOverlays,
     type SmoothGrid,
   } from "./smooth";
-  import { archColour, outOfBounds, tileStacks } from "./tiles";
+  import {
+    archColour,
+    lineTiles,
+    outOfBounds,
+    tileStacks,
+    type TileEvent,
+  } from "./tiles";
 
-  let { map, index }: { map: MapView; index: ArchIndex | null } = $props();
+  let {
+    map,
+    index,
+    onpointer,
+    selected = null,
+    inspector = true,
+    cursor = "default",
+    onhover,
+  }: {
+    map: MapView;
+    index: ArchIndex | null;
+    /** Called on press, on moving to another tile while pressed, and on release. */
+    onpointer?: (e: TileEvent) => void;
+    /** A tile to outline. */
+    selected?: { x: number; y: number } | null;
+    /** Show the built-in tile list on hover. */
+    inspector?: boolean;
+    cursor?: string;
+    /** Called with the tile under the pointer, or `null`. */
+    onhover?: (tile: { x: number; y: number } | null) => void;
+  } = $props();
 
   let zoom = $state(32);
   let hover = $state<{ x: number; y: number; stack: ObjectView[] } | null>(
@@ -156,6 +182,13 @@
     }
     for (const o of multi) draw(ctx, o, s);
 
+    if (selected) {
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#ffd54a";
+      ctx.strokeRect(selected.x * s + 1, selected.y * s + 1, s - 2, s - 2);
+      ctx.lineWidth = 1;
+    }
+
     if (s >= 16) {
       ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
       for (let x = 0; x <= map.width; x++) {
@@ -173,14 +206,64 @@
     }
   });
 
-  function onmove(e: MouseEvent) {
+  let pressed: { x: number; y: number; button: number } | null = null;
+
+  function tileAt(e: MouseEvent): { x: number; y: number } | null {
+    const rect = (e.currentTarget as HTMLCanvasElement).getBoundingClientRect();
+    const x = Math.floor((e.clientX - rect.left) / zoom);
+    const y = Math.floor((e.clientY - rect.top) / zoom);
+    return x < 0 || y < 0 || x >= map.width || y >= map.height
+      ? null
+      : { x, y };
+  }
+
+  function emit(
+    t: { x: number; y: number },
+    kind: TileEvent["kind"],
+    e: PointerEvent,
+    button: number,
+  ) {
+    onpointer?.({ ...t, kind, button, shift: e.shiftKey, alt: e.altKey });
+  }
+
+  function ondown(e: PointerEvent) {
+    if (!onpointer) return;
+    const t = tileAt(e);
+    if (!t) return;
+    e.preventDefault();
+    (e.currentTarget as HTMLCanvasElement).setPointerCapture(e.pointerId);
+    pressed = { ...t, button: e.button };
+    emit(t, "down", e, e.button);
+  }
+
+  function onup(e: PointerEvent) {
+    if (!pressed) return;
+    const t = tileAt(e) ?? pressed;
+    const button = pressed.button;
+    pressed = null;
+    emit(t, "up", e, button);
+  }
+
+  function onmove(e: PointerEvent) {
+    if (pressed) {
+      const t = tileAt(e);
+      if (t && (t.x !== pressed.x || t.y !== pressed.y)) {
+        // Pointer events can skip tiles on a fast drag; visit every tile
+        // on the line from the last one.
+        const button = pressed.button;
+        for (const step of lineTiles(pressed, t)) emit(step, "drag", e, button);
+        pressed = { ...t, button };
+      }
+    }
     const rect = (e.currentTarget as HTMLCanvasElement).getBoundingClientRect();
     const x = Math.floor((e.clientX - rect.left) / zoom);
     const y = Math.floor((e.clientY - rect.top) / zoom);
     if (x < 0 || y < 0 || x >= map.width || y >= map.height) {
+      if (hover) onhover?.(null);
       hover = null;
       return;
     }
+    if (hover?.x !== x || hover?.y !== y) onhover?.({ x, y });
     hover = { x, y, stack: stacks[y * map.width + x] ?? [] };
   }
 
@@ -218,41 +301,54 @@
   <div class="scroll">
     <canvas
       bind:this={canvas}
-      onmousemove={onmove}
-      onmouseleave={() => (hover = null)}
+      style:cursor
+      onpointerdown={ondown}
+      onpointermove={onmove}
+      onpointerup={onup}
+      onpointercancel={onup}
+      onpointerleave={() => {
+        if (!pressed) {
+          hover = null;
+          onhover?.(null);
+        }
+      }}
+      oncontextmenu={(e) => onpointer && e.preventDefault()}
     ></canvas>
   </div>
-  <aside>
-    {#if hover}
-      <h3>Tile {hover.x}, {hover.y}</h3>
-      {#if hover.stack.length === 0}
-        <p class="muted">Empty</p>
+  {#if inspector}
+    <aside>
+      {#if hover}
+        <h3>Tile {hover.x}, {hover.y}</h3>
+        {#if hover.stack.length === 0}
+          <p class="muted">Empty</p>
+        {/if}
+        <ol reversed>
+          {#each [...hover.stack].reverse() as o, i (i)}
+            {@const src = thumb(o)}
+            <li>
+              {#if src}
+                <img class="thumb" {src} alt="" />
+              {:else}
+                <span class="swatch" style:background={archColour(o.arch)}
+                ></span>
+              {/if}
+              {o.arch}
+              {#each o.attrs as [k, v], j (j)}
+                <div class="attr">{k} {v}</div>
+              {/each}
+              {#if o.inventory?.length}
+                <div class="attr">
+                  inventory: {o.inventory.map((i) => i.arch).join(", ")}
+                </div>
+              {/if}
+            </li>
+          {/each}
+        </ol>
+      {:else}
+        <p class="muted">Point at a tile to see what is on it (top first).</p>
       {/if}
-      <ol reversed>
-        {#each [...hover.stack].reverse() as o, i (i)}
-          {@const src = thumb(o)}
-          <li>
-            {#if src}
-              <img class="thumb" {src} alt="" />
-            {:else}
-              <span class="swatch" style:background={archColour(o.arch)}></span>
-            {/if}
-            {o.arch}
-            {#each o.attrs as [k, v], j (j)}
-              <div class="attr">{k} {v}</div>
-            {/each}
-            {#if o.inventory?.length}
-              <div class="attr">
-                inventory: {o.inventory.map((i) => i.arch).join(", ")}
-              </div>
-            {/if}
-          </li>
-        {/each}
-      </ol>
-    {:else}
-      <p class="muted">Point at a tile to see what is on it (top first).</p>
-    {/if}
-  </aside>
+    </aside>
+  {/if}
 </div>
 
 <style>
@@ -276,6 +372,7 @@
   }
   canvas {
     display: block;
+    touch-action: none;
   }
   aside {
     width: 260px;
