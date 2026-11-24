@@ -12,15 +12,15 @@ Milestone 1 (formats and git mirror) is done, and most of milestone 2 (private c
 - `crates/cfedit-server`:
   - a read-only API over git working clones: file list and search, file content at a commit, per-file history, a parsed map view, and an index of arches, faces, animations and smoothing built from crossfire-arch;
   - fetching from upstream with fast-forward of the checked-out branch: on an interval, on a signed push webhook (GitHub, GitLab or SourceForge), or on request;
-  - private copies stored in SQLite plus a content-addressed blob store: start a copy from the branch head or any older commit (or a new file), save numbered versions (with a check that stops two tabs overwriting each other), restore an old version, discard.
+  - private copies stored in SQLite plus a content-addressed blob store: start a copy from the branch head or any older commit (or a new file), save numbered versions (with a check that stops two tabs overwriting each other), restore an old version, discard, and bring in changes made in git since the copy started. Maps merge object by object (`cf_formats::merge_maps`), so edits to different objects, or objects added on both sides, never clash; other files use git's line merge. On a conflict nothing changes and the conflicting objects are listed.
 - `web`: a Svelte 5 + TypeScript + Vite client with a file tree (folders start collapsed; search shows matching files with their folders open), a map view drawn with the real arch images (multi-tile objects and floor smoothing included), a tile inspector, file history, and a copy editor with:
-  - a visual map editor: select and inspect tiles, edit object attributes, delete objects, paint (drag paints every tile; a floor replaces the tile's floor), erase (or right-click), flood fill floors, pick an arch from the map (or Alt+click), an arch palette with search and recently used arches, map properties (name, size, region, difficulty), and undo/redo;
+  - a visual map editor: select a tile or drag out an area; inspect tiles and edit object attributes; move the selection (Move tool or arrow keys), copy, cut, paste and delete it; paint (drag paints every tile; a floor replaces the tile's floor), erase (or right-click), flood fill floors, pick an arch from the map (or Alt+click), an arch palette with search and recently used arches, map properties (name, size, region, difficulty), and undo/redo;
   - a text editor for any file;
-  - versions with view and restore, and a warning when the file has changed in git since the copy started.
+  - versions with view and restore, and a “Bring in changes from git” button when the file has changed in git since the copy started.
 
   The editor changes only the lines it touches: unchanged objects keep their exact text, and new objects are added at the end of the file. The browser has its own map model (`web/src/lib/mapdoc.ts`) instead of the WASM build of `cf-formats` that DESIGN.md plans; CI checks that it also round-trips every map in crossfire-maps.
 
-Not there yet: in the map editor, moving objects, selections larger than a tile, copy and paste, shape groups and the other editor objects; bringing git changes into a copy, users and permissions, reviews and commits, and sync. Copies all belong to one built-in local user, and every file is readable by anyone who can reach the server, so run it only on a trusted network for now.
+Not there yet: in the map editor, shape groups and the other editor objects, editing messages and inventories visually, mirroring and rotating; users and permissions, reviews and commits, and sync. Copies all belong to one built-in local user, and every file is readable by anyone who can reach the server, so run it only on a trusted network for now.
 
 ## Running it
 
@@ -59,6 +59,7 @@ To run it by hand instead, copy `cfedit.example.toml` to `cfedit.toml`, set the 
 | `GET /api/v1/copies`, `GET /api/v1/copies/{id}`, `DELETE /api/v1/copies/{id}` | List, show (with versions and whether git changed), discard |
 | `GET /api/v1/copies/{id}/content`, `GET /api/v1/copies/{id}/versions/{n}/content` | Current or older version's bytes |
 | `POST /api/v1/copies/{id}/versions?message=` | Save a version; `If-Match: "<current version>"` is required |
+| `POST /api/v1/copies/{id}/rebase` | Merge the changes made in git since the copy started; 409 with `details` on conflicts |
 | `POST /api/v1/copies/{id}/restore` | `{"version": n}`: save an old version's content as the new current version |
 | `GET /api/v1/copies/{id}/map?version=`, `POST /api/v1/parse/map` | Map view of a copy version, or of map text sent in the body |
 

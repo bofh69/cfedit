@@ -7,9 +7,11 @@
 //! [`Document`] therefore gives back the exact input, which is what lets
 //! cfedit commit small, reviewable diffs.
 
+mod merge;
 mod parse;
 mod view;
 
+pub use merge::{MergeOutcome, merge_maps};
 pub use parse::{ParseError, parse, parse_as};
 pub use view::{MapView, ObjectView, map_view};
 
@@ -129,6 +131,13 @@ impl Document {
 }
 
 impl Object {
+    /// The object's text, exactly as parsed (plus any edits).
+    pub fn to_text(&self) -> String {
+        let mut out = String::new();
+        self.write(&mut out);
+        out
+    }
+
     fn write(&self, out: &mut String) {
         out.push_str(&self.head);
         for f in &self.body {

@@ -144,6 +144,46 @@ impl Repository {
         }
     }
 
+    /// Three-way merges text with `git merge-file`: the changes from `base`
+    /// to `theirs` are applied to `ours`. Returns the result and the number
+    /// of conflicts (the result then holds conflict markers).
+    pub async fn merge_file(
+        base: &[u8],
+        ours: &[u8],
+        theirs: &[u8],
+    ) -> Result<(Vec<u8>, usize), GitError> {
+        let failed = |e: std::io::Error| GitError::Failed(format!("git merge-file: {e}"));
+        let dir = tempfile::tempdir().map_err(failed)?;
+        let path = |name: &str| dir.path().join(name);
+        for (name, bytes) in [("ours", ours), ("base", base), ("theirs", theirs)] {
+            tokio::fs::write(path(name), bytes).await.map_err(failed)?;
+        }
+        let out = Command::new("git")
+            .args([
+                "merge-file",
+                "-p",
+                "-L",
+                "your copy",
+                "-L",
+                "start",
+                "-L",
+                "git",
+            ])
+            .arg(path("ours"))
+            .arg(path("base"))
+            .arg(path("theirs"))
+            .output()
+            .await
+            .map_err(failed)?;
+        // The exit code is the number of conflicts; negative means an error.
+        match out.status.code() {
+            Some(n) if (0..=127).contains(&n) => Ok((out.stdout, n as usize)),
+            _ => Err(GitError::Failed(
+                String::from_utf8_lossy(&out.stderr).into_owned(),
+            )),
+        }
+    }
+
     /// The commit id the checked-out branch points at.
     pub async fn head(&self) -> Result<String, GitError> {
         let out = self.git(&["rev-parse", "--verify", "HEAD"]).await?;

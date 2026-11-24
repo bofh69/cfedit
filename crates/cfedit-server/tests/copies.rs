@@ -29,6 +29,106 @@ async fn notices_changes_in_git() {
     assert_eq!(d["changed_in_git"], true);
 }
 
+#[tokio::test]
+async fn brings_in_changes_from_git() {
+    let (dir, app, _) = setup().await;
+    let repo = dir.path().join("repo");
+    let r = post_json(&app, "/api/v1/copies", json!({ "path": "maps/test/small" })).await;
+    let id = r.json()["id"].as_i64().unwrap();
+    // Our edit: the floor. Git's edit: the name, a few lines away.
+    let ours = MAP.replace("arch grass", "arch stone");
+    assert_eq!(
+        save(&app, id, Some("1"), &ours).await.status,
+        StatusCode::CREATED
+    );
+    let head = commit_file(
+        &repo,
+        "test/small",
+        &MAP.replace("name Test", "name Renamed"),
+        "Rename",
+    );
+
+    let r = post_json(&app, &format!("/api/v1/copies/{id}/rebase"), json!({})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.json()["origin_commit"], head);
+    assert_eq!(r.json()["version"]["number"], 3);
+    let text = get(&app, &format!("/api/v1/copies/{id}/content"))
+        .await
+        .body;
+    assert_eq!(text, ours.replace("name Test", "name Renamed"));
+    let d = get(&app, &format!("/api/v1/copies/{id}")).await.json();
+    assert_eq!(d["changed_in_git"], false);
+
+    // Nothing new: no new version.
+    let r = post_json(&app, &format!("/api/v1/copies/{id}/rebase"), json!({})).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(r.json()["version"].is_null());
+}
+
+#[tokio::test]
+async fn objects_added_on_both_sides_are_kept() {
+    let (dir, app, _) = setup().await;
+    let repo = dir.path().join("repo");
+    let r = post_json(&app, "/api/v1/copies", json!({ "path": "maps/test/small" })).await;
+    let id = r.json()["id"].as_i64().unwrap();
+    let ours = format!("{MAP}arch chest\nx 1\nend\n");
+    assert_eq!(
+        save(&app, id, Some("1"), &ours).await.status,
+        StatusCode::CREATED
+    );
+    commit_file(
+        &repo,
+        "test/small",
+        &format!("{MAP}arch wall\nend\n"),
+        "Add wall",
+    );
+
+    let r = post_json(&app, &format!("/api/v1/copies/{id}/rebase"), json!({})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let text = get(&app, &format!("/api/v1/copies/{id}/content"))
+        .await
+        .body;
+    assert_eq!(text, format!("{MAP}arch chest\nx 1\nend\narch wall\nend\n"));
+}
+
+#[tokio::test]
+async fn conflicting_changes_change_nothing() {
+    let (dir, app, origin) = setup().await;
+    let repo = dir.path().join("repo");
+    let r = post_json(&app, "/api/v1/copies", json!({ "path": "maps/test/small" })).await;
+    let id = r.json()["id"].as_i64().unwrap();
+    let ours = MAP.replace("width 2", "width 3");
+    assert_eq!(
+        save(&app, id, Some("1"), &ours).await.status,
+        StatusCode::CREATED
+    );
+    commit_file(
+        &repo,
+        "test/small",
+        &MAP.replace("width 2", "width 4"),
+        "Widen",
+    );
+
+    let r = post_json(&app, &format!("/api/v1/copies/{id}/rebase"), json!({})).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert_eq!(r.json()["conflicts"], 1);
+    assert!(
+        r.json()["details"][0]
+            .as_str()
+            .unwrap()
+            .contains("map at 0,0")
+    );
+    assert_eq!(
+        get(&app, &format!("/api/v1/copies/{id}/content"))
+            .await
+            .body,
+        ours
+    );
+    let d = get(&app, &format!("/api/v1/copies/{id}")).await.json();
+    assert_eq!(d["origin_commit"], origin);
+    assert_eq!(d["current"]["number"], 2);
+}
+
 async fn setup() -> (tempfile::TempDir, axum::Router, String) {
     let dir = tempfile::tempdir().unwrap();
     let repo = dir.path().join("repo");

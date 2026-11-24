@@ -230,3 +230,30 @@ export async function parseMap(text: string): Promise<MapView> {
   });
   return res.json() as Promise<MapView>;
 }
+
+export interface RebaseConflict {
+  error: string;
+  conflicts: number;
+  /** For maps: one line per object that could not be merged. */
+  details?: string[];
+}
+
+/**
+ * Brings the changes made in git since the copy started into the copy.
+ * Returns the conflicts instead when they clash with the copy's edits.
+ */
+export async function rebaseCopy(
+  id: number,
+): Promise<
+  | { ok: true; version: VersionInfo | null }
+  | { ok: false; conflict: RebaseConflict }
+> {
+  const res = await fetch(`${BASE}/copies/${id}/rebase`, { method: "POST" });
+  const body = (await res.json()) as RebaseConflict & {
+    version?: VersionInfo | null;
+  };
+  if (res.status === 409 && body.conflicts !== undefined)
+    return { ok: false, conflict: body };
+  if (!res.ok) throw new Error(body.error ?? `${res.status}`);
+  return { ok: true, version: body.version ?? null };
+}

@@ -33,6 +33,7 @@ pub fn router() -> Router<SharedState> {
             get(version_content),
         )
         .route("/copies/{id}/restore", post(restore))
+        .route("/copies/{id}/rebase", post(rebase))
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
@@ -460,4 +461,123 @@ async fn restore(
     )
     .await?;
     Ok((StatusCode::CREATED, Json(version)).into_response())
+}
+
+#[derive(Serialize)]
+struct RebaseResult {
+    /// The commit the copy now starts from.
+    origin_commit: String,
+    /// The new version, if merging changed the copy's content.
+    version: Option<VersionInfo>,
+}
+
+/// Brings the changes made to the file in git since the copy started into
+/// the copy (a three-way merge), and moves the copy's starting point to the
+/// branch head. Refuses, changing nothing, when the changes conflict.
+async fn rebase(State(state): State<SharedState>, Path(id): Path<i64>) -> ApiResult<Response> {
+    let (copy, ours) = version_bytes(&state, id, None).await?;
+    if copy.state != "open" {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "the copy is not open for editing",
+        ));
+    }
+    let (repo, rel) = resolve(&state, &copy.path)?;
+    let head = repo.head().await?;
+    let Some(origin) = copy.origin_commit.clone() else {
+        return Err(match repo.blob_id(&head, rel).await? {
+            Some(_) => ApiError::new(
+                StatusCode::CONFLICT,
+                "a file with this name has been added in git; start a copy of it instead",
+            ),
+            None => ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "a new file has nothing to bring in",
+            ),
+        });
+    };
+    let theirs = match repo.blob_id(&head, rel).await? {
+        Some(_) => repo.content(rel, Some(&head)).await?,
+        None => {
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "the file has been deleted in git",
+            ));
+        }
+    };
+    let base = repo.content(rel, Some(&origin)).await?;
+
+    let conflict = |n: usize, details: Vec<String>| {
+        (
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({
+                "error": format!("{n} change(s) in git conflict with your edits; nothing was changed"),
+                "conflicts": n,
+                "details": details,
+            })),
+        )
+            .into_response()
+    };
+    let merged = if base == theirs {
+        ours.clone()
+    } else if ours.starts_with(b"arch map") {
+        // Maps merge object by object (see cf_formats::merge_maps).
+        let text = |b: &[u8]| String::from_utf8(b.to_vec()).ok();
+        let (Some(b), Some(o), Some(t)) = (text(&base), text(&ours), text(&theirs)) else {
+            return Err(ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "not a text file",
+            ));
+        };
+        let outcome = cf_formats::merge_maps(&b, &o, &t).map_err(|e| {
+            ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                format!("cannot merge: {e}; fix the copy in the Text tab first"),
+            )
+        })?;
+        if !outcome.conflicts.is_empty() {
+            return Ok(conflict(outcome.conflicts.len(), outcome.conflicts));
+        }
+        outcome.text.into_bytes()
+    } else {
+        let (merged, conflicts) =
+            crate::repo::Repository::merge_file(&base, &ours, &theirs).await?;
+        if conflicts > 0 {
+            return Ok(conflict(conflicts, Vec::new()));
+        }
+        merged
+    };
+    if merged.len() > MAX_SIZE {
+        return Err(ApiError::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "file too large",
+        ));
+    }
+
+    let version = if merged != ours {
+        let current = copy.current.as_ref().map_or(0, |v| v.number);
+        let short = &head[..head.len().min(9)];
+        Some(
+            add_version(
+                &state,
+                id,
+                current + 1,
+                &merged,
+                &format!("Brought in changes from git ({short})"),
+            )
+            .await?,
+        )
+    } else {
+        None
+    };
+    sqlx::query("UPDATE copy SET origin_commit = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?")
+        .bind(&head)
+        .bind(id)
+        .execute(&state.store.pool)
+        .await?;
+    Ok(Json(RebaseResult {
+        origin_commit: head,
+        version,
+    })
+    .into_response())
 }

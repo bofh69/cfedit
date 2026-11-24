@@ -4,7 +4,9 @@
     copyDetail,
     copyText,
     discardCopy,
+    rebaseCopy,
     restoreVersion,
+    type RebaseConflict,
     saveCopy,
     type ArchIndex,
     type CopyDetail,
@@ -24,6 +26,8 @@
   let busy = $state(false);
   let error = $state<string | null>(null);
   let mode = $state<"map" | "text">("map");
+  let conflict = $state<RebaseConflict | null>(null);
+  let rebased = $state<string | null>(null);
   /** An older version being looked at, read-only. */
   let viewing = $state<{ number: number; text: string } | null>(null);
 
@@ -91,6 +95,26 @@
     });
   }
 
+  function bringIn() {
+    if (dirty) {
+      alert("Save your changes first, then bring in the changes from git.");
+      return;
+    }
+    return run(async () => {
+      conflict = null;
+      const r = await rebaseCopy(id);
+      if (!r.ok) {
+        conflict = r.conflict;
+        return;
+      }
+      await load();
+      rebased = r.version
+        ? `Brought in the changes from git as version ${r.version.number}.`
+        : "Your copy now starts from the latest git version; nothing in it had to change.";
+      onchange();
+    });
+  }
+
   function view(number: number) {
     return run(async () => {
       viewing = { number, text: await copyText(id, number) };
@@ -143,10 +167,34 @@
     Current version {detail.current?.number}.
   </p>
   {#if changedUpstream}
-    <p class="warn">
-      This file has changed in git since you started this copy (now at
-      <code>{detail.latest_commit?.slice(0, 9)}</code>). Bringing those changes
-      in is not supported yet.
+    <div class="warn-box">
+      <p>
+        This file has changed in git since you started this copy (now at
+        <code>{detail.latest_commit?.slice(0, 9)}</code>).
+      </p>
+      <button onclick={bringIn} disabled={busy}>
+        Bring in changes from git
+      </button>
+    </div>
+  {/if}
+  {#if conflict}
+    <div class="error-box">
+      <p>{conflict.error}.</p>
+      {#if conflict.details?.length}
+        <ul>
+          {#each conflict.details as d, i (i)}<li>{d}</li>{/each}
+        </ul>
+      {/if}
+      <p class="muted">
+        Undo or change those edits and try again, or discard the copy and start
+        a new one.
+      </p>
+      <button onclick={() => (conflict = null)}>Dismiss</button>
+    </div>
+  {/if}
+  {#if rebased}
+    <p class="ok">
+      {rebased} <button class="link" onclick={() => (rebased = null)}>✕</button>
     </p>
   {/if}
 
@@ -344,6 +392,25 @@
     border-bottom-color: var(--accent);
     font-weight: 600;
   }
+  .warn-box,
+  .error-box {
+    border-radius: 6px;
+    padding: 8px 12px;
+    margin: 8px 0;
+  }
+  .warn-box {
+    border: 1px solid #b9770e;
+  }
+  .error-box {
+    border: 1px solid #c0392b;
+  }
+  .warn-box p,
+  .error-box p {
+    margin: 0 0 6px;
+  }
+  .ok {
+    color: #2e8b57;
+  }
   .viewing {
     background: var(--panel);
     padding: 8px 12px;
@@ -354,8 +421,5 @@
   }
   .error {
     color: #c0392b;
-  }
-  .warn {
-    color: #b9770e;
   }
 </style>
