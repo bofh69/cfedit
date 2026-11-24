@@ -64,12 +64,19 @@ export async function listFiles(q: string, limit = 2000): Promise<FileList> {
   return (await request(`${BASE}/files?${params}`)).json() as Promise<FileList>;
 }
 
-export async function fileText(path: string): Promise<string> {
-  return (await request(`${BASE}/content/${encodePath(path)}`)).text();
+/** `?commit=<at>` for reading a file at a commit, or nothing. */
+function at(commit?: string): string {
+  return commit ? `?commit=${encodeURIComponent(commit)}` : "";
 }
 
-export function contentUrl(path: string): string {
-  return `${BASE}/content/${encodePath(path)}`;
+export async function fileText(path: string, commit?: string): Promise<string> {
+  return (
+    await request(`${BASE}/content/${encodePath(path)}${at(commit)}`)
+  ).text();
+}
+
+export function contentUrl(path: string, commit?: string): string {
+  return `${BASE}/content/${encodePath(path)}${at(commit)}`;
 }
 
 export async function fileHistory(path: string): Promise<HistoryEntry[]> {
@@ -78,9 +85,9 @@ export async function fileHistory(path: string): Promise<HistoryEntry[]> {
   ).json() as Promise<HistoryEntry[]>;
 }
 
-export async function mapView(path: string): Promise<MapView> {
+export async function mapView(path: string, commit?: string): Promise<MapView> {
   return (
-    await request(`${BASE}/map/${encodePath(path)}`)
+    await request(`${BASE}/map/${encodePath(path)}${at(commit)}`)
   ).json() as Promise<MapView>;
 }
 
@@ -91,6 +98,8 @@ export interface ArchInfo {
   smoothlevel?: number;
   /** `[min_x, min_y, max_x, max_y]` part offsets for multi-part arches. */
   bounds?: [number, number, number, number];
+  /** The object type, when not 0. */
+  type?: number;
 }
 
 export interface ArchIndex {

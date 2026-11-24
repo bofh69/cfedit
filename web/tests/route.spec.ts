@@ -5,6 +5,8 @@ describe("routes", () => {
   it("round-trip files and copies", () => {
     for (const r of [
       { kind: "file", path: "maps/scorn/a b#c" },
+      { kind: "file", path: "maps/a&b", at: "0123abcd" },
+      { kind: "file", path: "maps/x", tile: { x: 3, y: -1 } },
       { kind: "copy", id: 12 },
     ] as const) {
       expect(parseHash(formatRoute(r))).toEqual(r);
@@ -15,6 +17,13 @@ describe("routes", () => {
     expect(parseHash("#maps%2Fscorn%2Ftown")).toEqual({
       kind: "file",
       path: "maps/scorn/town",
+    });
+  });
+
+  it("ignore bad commits and half tiles", () => {
+    expect(parseHash("#file=maps%2Fx&at=HEAD~1&x=3")).toEqual({
+      kind: "file",
+      path: "maps/x",
     });
   });
 

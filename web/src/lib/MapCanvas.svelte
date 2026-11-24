@@ -14,6 +14,7 @@
     smoothLevel,
   } from "./faces";
   import type { Rect } from "./editor";
+  import { exitsOn, type Exit, type Link } from "./exits";
   import {
     DEFAULT_SMOOTH_FACE,
     smoothOverlays,
@@ -36,6 +37,9 @@
     inspector = true,
     cursor = "default",
     onhover,
+    path,
+    focus = null,
+    onfollow,
   }: {
     map: MapView;
     index: ArchIndex | null;
@@ -50,9 +54,24 @@
     cursor?: string;
     /** Called with the tile under the pointer, or `null`. */
     onhover?: (tile: { x: number; y: number } | null) => void;
+    /** The map's path, to work out where exits lead. */
+    path?: string;
+    /** A tile to point out and scroll to, such as an exit's destination. */
+    focus?: { x: number; y: number } | null;
+    /** Called to follow an exit to another map. */
+    onfollow?: (exit: Extract<Exit, { kind: "map" }>) => void;
   } = $props();
 
+  const ZOOM_MIN = 8;
+  const ZOOM_MAX = 64;
   let zoom = $state(32);
+  let scroller: HTMLDivElement | undefined = $state();
+  /**
+   * The tile clicked in a read-only view; the tile list keeps showing it
+   * while the pointer moves away, so its links can be clicked.
+   */
+  let pinned = $state<{ x: number; y: number } | null>(null);
+  let showExits = $state(false);
   let hover = $state<{ x: number; y: number; stack: ObjectView[] } | null>(
     null,
   );
@@ -61,6 +80,87 @@
   let loaded = $state(0);
 
   const stacks = $derived(tileStacks(map));
+  const stackAt = (t: { x: number; y: number }) =>
+    stacks[t.y * map.width + t.x] ?? [];
+  const exitsAt = (t: { x: number; y: number }) =>
+    exitsOn(stackAt(t), index, path, map);
+
+  /** The tile whose exits are drawn: the pinned one, else the hovered one. */
+  const active = $derived(
+    pinned ?? (hover ? { x: hover.x, y: hover.y } : null),
+  );
+  const shown = $derived(active ? { ...active, stack: stackAt(active) } : null);
+
+  /**
+   * Same-map links to draw, and tiles with exits to other maps, as JSON:
+   * a string only changes when the links do, so moving the pointer over
+   * tiles without exits does not redraw the map.
+   */
+  const linksJson = $derived.by(() => {
+    const here: Link[] = [];
+    const away: { x: number; y: number }[] = [];
+    const add = (t: { x: number; y: number }) => {
+      for (const { exit } of exitsAt(t)) {
+        if (exit.kind === "here") here.push({ from: t, to: exit });
+        else away.push(t);
+      }
+    };
+    if (showExits) {
+      for (let y = 0; y < map.height; y++)
+        for (let x = 0; x < map.width; x++) add({ x, y });
+    } else if (active) add(active);
+    return JSON.stringify({ here, away });
+  });
+
+  // Point out the focused tile: pin it and scroll it into the middle.
+  $effect(() => {
+    const f = focus;
+    if (!f) return;
+    pinned = { x: f.x, y: f.y };
+    requestAnimationFrame(() => centreOn(f));
+  });
+
+  function centreOn(t: { x: number; y: number }) {
+    if (!scroller) return;
+    scroller.scrollLeft = (t.x + 0.5) * zoom - scroller.clientWidth / 2;
+    scroller.scrollTop = (t.y + 0.5) * zoom - scroller.clientHeight / 2;
+  }
+
+  /** Follows an exit: on this map, points out where it leads. */
+  function follow(exit: Exit) {
+    if (exit.kind === "here") {
+      pinned = { x: exit.x, y: exit.y };
+      centreOn(exit);
+    } else if (exit.kind === "map") onfollow?.(exit);
+  }
+
+  // Ctrl+wheel (and pinch on touchpads) zooms the map instead of the page,
+  // keeping the point under the pointer still. Svelte's onwheel is
+  // passive, so it could not stop the page zoom.
+  $effect(() => {
+    const el = scroller;
+    if (!el) return;
+    const onwheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      const step = e.deltaY < 0 ? 8 : -8;
+      const next = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom + step));
+      if (next === zoom) return;
+      const box = el.getBoundingClientRect();
+      const px = e.clientX - box.left;
+      const py = e.clientY - box.top;
+      const mx = (el.scrollLeft + px) / zoom;
+      const my = (el.scrollTop + py) / zoom;
+      zoom = next;
+      // The canvas is resized when the drawing effect runs.
+      requestAnimationFrame(() => {
+        el.scrollLeft = mx * next - px;
+        el.scrollTop = my * next - py;
+      });
+    };
+    el.addEventListener("wheel", onwheel, { passive: false });
+    return () => el.removeEventListener("wheel", onwheel);
+  });
   const lost = $derived(outOfBounds(map));
   let smoothing = $state(true);
 
@@ -199,6 +299,56 @@
       ctx.setLineDash([]);
       ctx.lineWidth = 1;
     };
+    const links = JSON.parse(linksJson) as {
+      here: Link[];
+      away: { x: number; y: number }[];
+    };
+    // Exits: an arrow from each exit to where it leads on this map, and a
+    // ring on exits that lead to other maps.
+    ctx.strokeStyle = "#4ad7ff";
+    ctx.fillStyle = "#4ad7ff";
+    ctx.lineWidth = 2;
+    for (const t of links.away) {
+      ctx.beginPath();
+      ctx.arc((t.x + 0.5) * s, (t.y + 0.5) * s, s * 0.35, 0, 2 * Math.PI);
+      ctx.stroke();
+    }
+    for (const { from, to } of links.here) {
+      const x0 = (from.x + 0.5) * s;
+      const y0 = (from.y + 0.5) * s;
+      const x1 = (to.x + 0.5) * s;
+      const y1 = (to.y + 0.5) * s;
+      ctx.strokeRect(to.x * s + 2, to.y * s + 2, s - 4, s - 4);
+      const len = Math.hypot(x1 - x0, y1 - y0);
+      if (len < 1) continue;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+      const ux = (x1 - x0) / len;
+      const uy = (y1 - y0) / len;
+      const head = Math.max(6, s / 3);
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(
+        x1 - ux * head - uy * head * 0.5,
+        y1 - uy * head + ux * head * 0.5,
+      );
+      ctx.lineTo(
+        x1 - ux * head + uy * head * 0.5,
+        y1 - uy * head - ux * head * 0.5,
+      );
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.lineWidth = 1;
+    if (pinned && !onpointer) {
+      outline(
+        { x0: pinned.x, y0: pinned.y, x1: pinned.x, y1: pinned.y },
+        false,
+      );
+    }
+
     if (selection) outline(selection, false);
     if (ghost) outline(ghost, true);
 
@@ -240,7 +390,13 @@
   }
 
   function ondown(e: PointerEvent) {
-    if (!onpointer) return;
+    if (!onpointer) {
+      // Read-only: clicking pins a tile, clicking it again lets go.
+      const t = tileAt(e);
+      if (e.button === 0 && t)
+        pinned = pinned?.x === t.x && pinned?.y === t.y ? null : t;
+      return;
+    }
     const t = tileAt(e);
     if (!t) return;
     e.preventDefault();
@@ -276,8 +432,10 @@
       hover = null;
       return;
     }
-    if (hover?.x !== x || hover?.y !== y) onhover?.({ x, y });
-    hover = { x, y, stack: stacks[y * map.width + x] ?? [] };
+    if (hover?.x !== x || hover?.y !== y) {
+      onhover?.({ x, y });
+      hover = { x, y, stack: stacks[y * map.width + x] ?? [] };
+    }
   }
 
   function thumb(o: ObjectView): string | null {
@@ -291,14 +449,25 @@
   <span class="muted">
     {map.width} × {map.height}, {map.objects.length} objects
   </span>
-  <label>
+  <label title="Ctrl+wheel over the map also zooms">
     Zoom
-    <input type="range" min="8" max="64" step="8" bind:value={zoom} />
+    <input
+      type="range"
+      min={ZOOM_MIN}
+      max={ZOOM_MAX}
+      step="8"
+      bind:value={zoom}
+    />
     {Math.round((zoom / 32) * 100)}%
   </label>
   {#if index}
     <label>
       <input type="checkbox" bind:checked={smoothing} /> Smooth floors
+    </label>
+    <label
+      title="Arrows show where exits lead on this map; rings mark exits to other maps"
+    >
+      <input type="checkbox" bind:checked={showExits} /> Show exits
     </label>
   {/if}
   {#if !index}
@@ -311,7 +480,7 @@
   <p class="warn">{lost.length} object(s) lie outside the map.</p>
 {/if}
 <div class="layout">
-  <div class="scroll">
+  <div class="scroll" bind:this={scroller}>
     <canvas
       bind:this={canvas}
       style:cursor
@@ -325,18 +494,30 @@
           onhover?.(null);
         }
       }}
+      ondblclick={(e) => {
+        // Double-clicking an exit follows it.
+        if (onpointer) return;
+        const t = tileAt(e);
+        const exits = t ? exitsAt(t) : [];
+        if (exits.length > 0) follow(exits.at(-1)!.exit);
+      }}
       oncontextmenu={(e) => onpointer && e.preventDefault()}
     ></canvas>
   </div>
   {#if inspector}
     <aside>
-      {#if hover}
-        <h3>Tile {hover.x}, {hover.y}</h3>
-        {#if hover.stack.length === 0}
+      {#if shown}
+        <h3>
+          Tile {shown.x}, {shown.y}
+          {#if pinned}
+            <button class="link" onclick={() => (pinned = null)}>unpin</button>
+          {/if}
+        </h3>
+        {#if shown.stack.length === 0}
           <p class="muted">Empty</p>
         {/if}
         <ol reversed>
-          {#each [...hover.stack].reverse() as o, i (i)}
+          {#each [...shown.stack].reverse() as o, i (i)}
             {@const src = thumb(o)}
             <li>
               {#if src}
@@ -349,6 +530,29 @@
               {#each o.attrs as [k, v], j (j)}
                 <div class="attr">{k} {v}</div>
               {/each}
+              {#each exitsOn([o], index, path, map) as { exit }, j (j)}
+                <div class="exit">
+                  {#if exit.kind === "here"}
+                    leads to
+                    <button class="link" onclick={() => follow(exit)}>
+                      {exit.x}, {exit.y} on this map
+                    </button>
+                  {:else if exit.kind === "map"}
+                    leads to
+                    {#if onfollow}
+                      <button class="link" onclick={() => follow(exit)}>
+                        {exit.path}{exit.x !== undefined
+                          ? ` (${exit.x}, ${exit.y})`
+                          : ""}
+                      </button>
+                    {:else}
+                      {exit.path}
+                    {/if}
+                  {:else}
+                    leads to {exit.target} (not a map in the repository)
+                  {/if}
+                </div>
+              {/each}
               {#if o.inventory?.length}
                 <div class="attr">
                   inventory: {o.inventory.map((i) => i.arch).join(", ")}
@@ -358,7 +562,11 @@
           {/each}
         </ol>
       {:else}
-        <p class="muted">Point at a tile to see what is on it (top first).</p>
+        <p class="muted">
+          Point at a tile to see what is on it (top first){onpointer
+            ? ""
+            : "; click to keep it shown. Double-click an exit to follow it"}.
+        </p>
       {/if}
     </aside>
   {/if}
@@ -418,6 +626,23 @@
     color: var(--muted);
     font-family: ui-monospace, monospace;
     font-size: 12px;
+  }
+  .exit {
+    color: #1b8fb5;
+    font-size: 12px;
+  }
+  .link {
+    border: 0;
+    background: none;
+    padding: 0;
+    color: var(--accent);
+    cursor: pointer;
+    text-decoration: underline;
+    font: inherit;
+  }
+  h3 .link {
+    font-weight: normal;
+    margin-left: 8px;
   }
   .muted {
     color: var(--muted);

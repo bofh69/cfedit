@@ -91,6 +91,31 @@ describe("floodFill", () => {
     expect(r.tiles).toBe(4);
     expect(floodFill(blank(2, 2), "chest", 0, 0, 2, 2, index).tiles).toBe(0);
   });
+
+  it("replaces the top objects of the connected area on the top layer", () => {
+    // 3×1 grass: chest, chest, wall on top.
+    let doc = blank(3, 1);
+    for (const x of [0, 1, 2]) doc = paint(doc, "grass", x, 0, index);
+    doc = paint(doc, "wall", 0, 0, index);
+    doc = paint(doc, "chest", 0, 0, index);
+    doc = paint(doc, "chest", 1, 0, index);
+    doc = paint(doc, "wall", 2, 0, index);
+    const r = floodFill(doc, "wall", 1, 0, 3, 1, index, "top");
+    expect(r.tiles).toBe(2);
+    expect(archesAt(r.doc, 0, 0)).toEqual(["grass", "wall", "wall"]);
+    expect(archesAt(r.doc, 1, 0)).toEqual(["grass", "wall"]);
+    expect(archesAt(r.doc, 2, 0)).toEqual(["grass", "wall"]);
+  });
+
+  it("adds to empty tiles on the top layer and refuses floors there", () => {
+    let doc = blank(2, 1);
+    doc = paint(doc, "grass", 0, 0, index);
+    const r = floodFill(doc, "chest", 0, 0, 2, 1, index, "top");
+    expect(r.tiles).toBe(2);
+    expect(archesAt(r.doc, 0, 0)).toEqual(["grass", "chest"]);
+    expect(archesAt(r.doc, 1, 0)).toEqual(["chest"]);
+    expect(floodFill(doc, "stone", 0, 0, 2, 1, index, "top").tiles).toBe(0);
+  });
 });
 
 describe("selections", () => {

@@ -70,40 +70,22 @@ export function pick(
   return objectsAt(doc, x, y).at(-1)?.arch;
 }
 
-/**
- * Replaces the floor of the connected area (4-way) that has the same floor
- * as tile (x, y) — or no floor — with `arch`. Only floor arches can be
- * used. Returns the new document and the number of tiles changed.
- */
-export function floodFill(
-  doc: MapDocument,
-  arch: string,
+/** Which objects a fill replaces. */
+export type FillLayer = "floor" | "top";
+
+/** The tiles of the 4-way connected area around (x, y) with the same key. */
+function connected(
+  key: (k: number) => string,
   x: number,
   y: number,
   width: number,
   height: number,
-  index: ArchIndex | null,
-): { doc: MapDocument; tiles: number } {
-  if (!archIsFloor(arch, index)) return { doc, tiles: 0 };
-  // Index the floors once instead of scanning the map per tile.
-  const key = new Map<number, string>();
-  const floorIds = new Map<number, number[]>();
-  for (const o of doc.objects()) {
-    const { x: ox, y: oy } = o.view;
-    if (index && isFloor(o.view, index)) {
-      const k = oy * width + ox;
-      key.set(k, o.arch);
-      floorIds.set(k, [...(floorIds.get(k) ?? []), o.id]);
-    }
-  }
-  const start = key.get(y * width + x) ?? "";
-  if (start === arch) return { doc, tiles: 0 };
+): Set<number> {
+  const start = key(y * width + x);
   const seen = new Set<number>([y * width + x]);
   const queue = [[x, y] as const];
-  const tiles: (readonly [number, number])[] = [];
   while (queue.length) {
     const [cx, cy] = queue.pop()!;
-    tiles.push([cx, cy]);
     for (const [dx, dy] of [
       [1, 0],
       [-1, 0],
@@ -115,24 +97,78 @@ export function floodFill(
       const k = ny * width + nx;
       if (nx < 0 || ny < 0 || nx >= width || ny >= height || seen.has(k))
         continue;
-      if ((key.get(k) ?? "") !== start) continue;
+      if (key(k) !== start) continue;
       seen.add(k);
       queue.push([nx, ny]);
     }
   }
-  // Floors go first in file order so they stay under existing objects.
+  return seen;
+}
+
+/**
+ * Fills the connected area (4-way) around tile (x, y) with `arch`.
+ *
+ * - `floor`: the area has the same floor as (x, y), or no floor; its floors
+ *   are replaced. Only floor arches can be used.
+ * - `top`: the area has the same top object (not counting floors) as
+ *   (x, y), or none; that object is replaced, or the arch is added on
+ *   empty tiles. Floor arches cannot be used.
+ *
+ * Returns the new document and the number of tiles changed.
+ */
+export function floodFill(
+  doc: MapDocument,
+  arch: string,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  index: ArchIndex | null,
+  layer: FillLayer = "floor",
+): { doc: MapDocument; tiles: number } {
+  const floorArch = archIsFloor(arch, index);
+  if (layer === "floor" ? !floorArch : floorArch) return { doc, tiles: 0 };
+  // Index the layer once instead of scanning the map per tile: the arch
+  // on the layer per tile, and the objects a fill would replace.
+  const key = new Map<number, string>();
+  const replaced = new Map<number, number[]>();
+  for (const o of doc.objects()) {
+    const { x: ox, y: oy } = o.view;
+    if (ox < 0 || oy < 0 || ox >= width || oy >= height) continue;
+    const k = oy * width + ox;
+    const floor = index !== null && isFloor(o.view, index);
+    if (layer === "floor" && floor) {
+      key.set(k, o.arch);
+      replaced.set(k, [...(replaced.get(k) ?? []), o.id]);
+    } else if (layer === "top" && !floor) {
+      // Later objects are higher up; the last one wins.
+      key.set(k, o.arch);
+      replaced.set(k, [o.id]);
+    }
+  }
+  const keyOf = (k: number) => key.get(k) ?? "";
+  if (keyOf(y * width + x) === arch) return { doc, tiles: 0 };
+  const area = connected(keyOf, x, y, width, height);
   const remove = new Set<number>();
-  for (const [tx, ty] of tiles)
-    for (const id of floorIds.get(ty * width + tx) ?? []) remove.add(id);
+  for (const k of area) for (const id of replaced.get(k) ?? []) remove.add(id);
+  const create = (k: number) =>
+    MapObject.create(arch, k % width, Math.floor(k / width), doc.newline);
+  if (layer === "top") {
+    // The new objects go on top of what is left on each tile.
+    return {
+      doc: doc.remove(remove).add([...area].map(create)),
+      tiles: area.size,
+    };
+  }
+  // Floors go first in file order so they stay under existing objects.
   const others = doc
     .objects()
-    .filter((o) => !remove.has(o.id) && seen.has(o.view.y * width + o.view.x));
+    .filter((o) => !remove.has(o.id) && area.has(o.view.y * width + o.view.x));
   for (const o of others) remove.add(o.id);
-  const added = [
-    ...tiles.map(([tx, ty]) => MapObject.create(arch, tx, ty, doc.newline)),
-    ...others,
-  ];
-  return { doc: doc.remove(remove).add(added), tiles: tiles.length };
+  return {
+    doc: doc.remove(remove).add([...[...area].map(create), ...others]),
+    tiles: area.size,
+  };
 }
 
 /**

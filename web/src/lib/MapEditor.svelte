@@ -14,6 +14,7 @@
     erase,
     floodFill,
     inRect,
+    type FillLayer,
     moveIn,
     objectsAt,
     objectsIn,
@@ -73,7 +74,7 @@
       id: "fill",
       label: "Fill",
       key: "f",
-      hint: "Replace the connected area of the same floor with the chosen floor arch",
+      hint: "Fill the connected area that has the same object on the chosen layer: the floor, or the top object above it",
     },
     {
       id: "pick",
@@ -86,6 +87,12 @@
   let doc = $state.raw<MapDocument | null>(null);
   let parseError = $state<string | null>(null);
   let tool = $state<Tool>("select");
+  let fillLayer = $state<FillLayer>("floor");
+  // Fill the layer the chosen arch belongs on; it can still be changed.
+  $effect(() => {
+    if (arch && index)
+      fillLayer = index.arches[arch]?.is_floor ? "floor" : "top";
+  });
   let arch = $state<string | null>(null);
   let recent = $state<string[]>(loadRecent());
   let undo = $state.raw<MapDocument[]>([]);
@@ -266,11 +273,23 @@
           doc = paint(doc, arch, x, y, index);
         }
       } else if (tool === "fill" && e.kind === "down") {
-        if (!arch) notice = "Choose a floor arch in the palette first.";
+        if (!arch) notice = "Choose an arch in the palette first.";
         else {
-          const r = floodFill(doc, arch, x, y, view.width, view.height, index);
-          if (r.tiles === 0 && !index?.arches[arch]?.is_floor) {
-            notice = `Fill only works with floor arches; ${arch} is not one.`;
+          const r = floodFill(
+            doc,
+            arch,
+            x,
+            y,
+            view.width,
+            view.height,
+            index,
+            fillLayer,
+          );
+          const floor = index?.arches[arch]?.is_floor === true;
+          if (r.tiles === 0 && fillLayer === "floor" && !floor) {
+            notice = `${arch} is not a floor; fill the top layer to place it.`;
+          } else if (r.tiles === 0 && fillLayer === "top" && floor) {
+            notice = `${arch} is a floor; fill the floor layer to place it.`;
           }
           doc = r.doc;
         }
@@ -441,6 +460,15 @@
           {t.label}
         </button>
       {/each}
+      {#if tool === "fill"}
+        <label title="Which objects the fill replaces">
+          Layer
+          <select bind:value={fillLayer}>
+            <option value="floor">Floor</option>
+            <option value="top">Top object</option>
+          </select>
+        </label>
+      {/if}
       <span class="sep"></span>
       <button
         onclick={undoStep}

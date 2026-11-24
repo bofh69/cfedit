@@ -10,9 +10,21 @@
     type HistoryEntry,
     type MapView,
   } from "./api";
-  import { go } from "./route";
+  import { formatRoute, go } from "./route";
 
-  let { path, index }: { path: string; index: ArchIndex | null } = $props();
+  let {
+    path,
+    at,
+    tile,
+    index,
+  }: {
+    path: string;
+    /** The commit to show the file at; the branch head when missing. */
+    at?: string;
+    /** A tile to point out on a map. */
+    tile?: { x: number; y: number };
+    index: ArchIndex | null;
+  } = $props();
 
   type Shown =
     | { kind: "map"; map: MapView; text: string }
@@ -24,28 +36,53 @@
   let error = $state<string | null>(null);
   let showSource = $state(false);
   let starting = $state(false);
+  /** The history entry being viewed, when looking at an old version. */
+  const viewing = $derived(
+    at ? history.find((h) => h.commit.startsWith(at)) : undefined,
+  );
+
+  // The history only depends on the path, not on the version shown.
+  $effect(() => {
+    const p = path;
+    history = [];
+    let cancelled = false;
+    fileHistory(p)
+      .then((h) => !cancelled && (history = h))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  /**
+   * Which file and version `shown` holds. The old file stays in `shown`
+   * until the next one has loaded: clearing it first would leave the map
+   * view, still being torn down, reading a map that is gone.
+   */
+  let shownKey = $state<string | null>(null);
+  const key = $derived(`${path}@${at ?? ""}`);
+  const loading = $derived(shownKey !== key);
 
   $effect(() => {
     const p = path;
-    shown = null;
+    const commit = at;
+    const k = key;
     error = null;
-    history = [];
     showSource = false;
     let cancelled = false;
     (async () => {
       try {
-        fileHistory(p)
-          .then((h) => !cancelled && (history = h))
-          .catch(() => {});
-        if (p.endsWith(".png")) {
-          if (!cancelled) shown = { kind: "image" };
-          return;
+        let next: Shown;
+        if (p.endsWith(".png")) next = { kind: "image" };
+        else {
+          const text = await fileText(p, commit);
+          next = text.startsWith("arch map")
+            ? { kind: "map", map: await mapView(p, commit), text }
+            : { kind: "text", text };
         }
-        const text = await fileText(p);
-        const next: Shown = text.startsWith("arch map")
-          ? { kind: "map", map: await mapView(p), text }
-          : { kind: "text", text };
-        if (!cancelled) shown = next;
+        if (cancelled) return;
+        shown = next;
+        shownKey = k;
       } catch (e) {
         if (!cancelled) error = (e as Error).message;
       }
@@ -76,21 +113,45 @@
 
 <div class="title">
   <h2>{path}</h2>
-  {#if shown && shown.kind !== "image"}
-    <button class="primary" disabled={starting} onclick={() => edit()}>
-      Edit (start a private copy)
+  {#if shown && !loading && shown.kind !== "image"}
+    <button class="primary" disabled={starting} onclick={() => edit(at)}>
+      {at ? "Edit this version" : "Edit (start a private copy)"}
     </button>
   {/if}
 </div>
 
+{#if at}
+  <p class="old">
+    Viewing an old version:
+    {#if viewing}
+      <code>{viewing.commit.slice(0, 9)}</code> from {viewing.date.slice(0, 10)}
+      by {viewing.author}, “{viewing.subject}”.
+    {:else}
+      <code>{at.slice(0, 9)}</code>.
+    {/if}
+    <a href={formatRoute({ kind: "file", path })}>Show the current version</a>
+  </p>
+{/if}
+
 {#if error}
   <p class="error">{error}</p>
-{:else if !shown}
+{:else if !shown || loading}
   <p class="muted">Loading…</p>
 {:else if shown.kind === "image"}
-  <img src={contentUrl(path)} alt={path} />
+  <img src={contentUrl(path, at)} alt={path} />
 {:else if shown.kind === "map"}
-  <MapCanvas map={shown.map} {index} />
+  <MapCanvas
+    map={shown.map}
+    {index}
+    {path}
+    focus={tile ?? null}
+    onfollow={(exit) =>
+      go({
+        kind: "file",
+        path: exit.path,
+        tile: exit.x !== undefined ? { x: exit.x, y: exit.y ?? 0 } : undefined,
+      })}
+  />
   <label class="source-toggle">
     <input type="checkbox" bind:checked={showSource} /> Show source
   </label>
@@ -106,12 +167,26 @@
   <table>
     <tbody>
       {#each history as h, i (h.commit)}
-        <tr>
+        {@const current = at ? h === viewing : i === 0}
+        <tr class:current>
           <td><code>{h.commit.slice(0, 9)}</code></td>
           <td>{h.date.slice(0, 10)}</td>
           <td>{h.author}</td>
           <td>{h.subject}</td>
-          <td>
+          <td class="actions">
+            {#if current}
+              <span class="muted">shown</span>
+            {:else}
+              <a
+                href={formatRoute(
+                  i === 0
+                    ? { kind: "file", path }
+                    : { kind: "file", path, at: h.commit },
+                )}
+              >
+                View
+              </a>
+            {/if}
             {#if i > 0 && shown && shown.kind !== "image"}
               <button
                 class="link"
@@ -160,6 +235,21 @@
   td {
     padding: 2px 12px 2px 0;
     vertical-align: top;
+  }
+  tr.current td {
+    font-weight: 600;
+  }
+  .actions {
+    white-space: nowrap;
+  }
+  .actions > * + * {
+    margin-left: 12px;
+  }
+  .old {
+    background: var(--note-bg);
+    color: var(--note-text);
+    padding: 6px 10px;
+    border-radius: 6px;
   }
   .source-toggle {
     display: block;

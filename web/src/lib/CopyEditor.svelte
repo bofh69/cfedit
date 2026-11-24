@@ -37,18 +37,33 @@
   );
   const changedUpstream = $derived(detail?.changed_in_git === true);
 
-  async function load() {
+  /**
+   * The copy `detail` belongs to. The old copy stays in place until the
+   * new one has loaded: clearing it first would leave the editor, still
+   * being torn down, reading a copy that is gone.
+   */
+  let loadedId = $state<number | null>(null);
+  const loading = $derived(loadedId !== id);
+
+  async function load(isCurrent: () => boolean = () => true) {
+    const want = id;
+    const [d, t] = await Promise.all([copyDetail(want), copyText(want)]);
+    if (!isCurrent()) return;
     error = null;
     viewing = null;
-    const [d, t] = await Promise.all([copyDetail(id), copyText(id)]);
     detail = d;
     text = saved = t;
+    loadedId = want;
   }
 
   $effect(() => {
     void id;
-    detail = null;
-    load().catch((e: Error) => (error = e.message));
+    error = null;
+    let current = true;
+    load(() => current).catch((e: Error) => current && (error = e.message));
+    return () => {
+      current = false;
+    };
   });
 
   // Warn before leaving the page with unsaved edits.
@@ -148,7 +163,7 @@
 
 <svelte:window {onkeydown} />
 
-{#if !detail}
+{#if !detail || loading}
   {#if error}<p class="error">{error}</p>{:else}<p class="muted">
       Loading…
     </p>{/if}

@@ -32,11 +32,15 @@ pub struct ArchInfo {
     /// `[min_x, min_y, max_x, max_y]`, relative to the head.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bounds: Option<[i64; 4]>,
+    /// The object type (`type` in the arch), when not 0. The editor uses it
+    /// to find exits and teleporters.
+    #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
+    pub kind: Option<i64>,
 }
 
 /// Bump when the serialised index changes shape, so clients holding an
 /// index for the same commit fetch the new one.
-pub const INDEX_FORMAT: u32 = 2;
+pub const INDEX_FORMAT: u32 = 3;
 
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct ArchIndex {
@@ -155,6 +159,7 @@ pub fn add_arches(text: &str, arches: &mut BTreeMap<String, ArchInfo>) {
                             is_floor: o.attr("is_floor").is_some_and(|v| v.trim() == "1"),
                             smoothlevel: Some(o.int_attr("smoothlevel", 0)).filter(|l| *l != 0),
                             bounds: None,
+                            kind: Some(o.int_attr("type", 0)).filter(|t| *t != 0),
                         },
                     );
                     head = Some(o.name.clone());
@@ -211,7 +216,7 @@ mod tests {
     fn multipart_bounds() {
         let mut arches = BTreeMap::new();
         add_arches(
-            "Object big\nface big.x11\nend\nMore\nObject big_2\nx -1\nend\nMore\nObject big_3\ny 1\nend\nObject floor\nis_floor 1\nsmoothlevel 30\nend\n",
+            "Object big\nface big.x11\nend\nMore\nObject big_2\nx -1\nend\nMore\nObject big_3\ny 1\nend\nObject floor\nis_floor 1\nsmoothlevel 30\nend\nObject exit\ntype 66\nend\n",
             &mut arches,
         );
         assert_eq!(arches["big"].face.as_deref(), Some("big.x11"));
@@ -221,5 +226,7 @@ mod tests {
         assert_eq!(arches["floor"].bounds, None);
         assert_eq!(arches["floor"].smoothlevel, Some(30));
         assert_eq!(arches["big"].smoothlevel, None);
+        assert_eq!(arches["exit"].kind, Some(66));
+        assert_eq!(arches["floor"].kind, None);
     }
 }

@@ -554,12 +554,12 @@ The server treats every uploaded file as untrusted text, enforces permissions se
 
 ## Milestones
 
-The work is ordered so each milestone is usable on its own, starting with a read-only browser over imported content.
+The work is ordered so each milestone is usable on its own, starting with a read-only browser over imported content. The editor comes first; users, review and sync come last.
 
 1. **Formats and git mirror** — `cf-formats` parser/serialiser with byte-identical round-trip over both upstream trees; repository clones, fetch and per-file history; read-only browser with map rendering.
 2. **Private copies** — start a copy from any git version, text editor, map editor (paint, inspect, undo), copy versions with “make current”, rebase onto newer commits.
-3. **Users and rights** — accounts, groups, roles, grants, effective-permission checker, audit log, per-file text access.
-4. **Review and commit** — requests, visual/structural diff, comments, single approval, arch impact check, commit to the checked-out branch with optional push, copy clean-up.
-5. **Sync** — profiles, manifest/delta API, `cfsync` for all platforms, hooks, status reporting.
-6. **Polish** — editor objects (shape groups, random groups, prefabs, palettes) with sharing and group-aware fills, arch form editor with type schema, OIDC, export, metrics, performance work on large maps.
-7. **Content-type fill** — content types, labelled examples, rule learning, the `cf-wfc` solver in a Web Worker, and shape-group interiors that hold a content type.
+3. **Polish** — editor objects (shape groups, random groups, prefabs, palettes) with sharing and group-aware fills, arch form editor with type schema, OIDC, export, metrics, performance work on large maps.
+4. **Content-type fill** — content types, labelled examples, rule learning, the `cf-wfc` solver in a Web Worker, and shape-group interiors that hold a content type.
+5. **Users and rights** — accounts, groups, roles, grants, effective-permission checker, audit log, per-file text access.
+6. **Review and commit** — requests, visual/structural diff, comments, single approval, arch impact check, commit to the checked-out branch with optional push, copy clean-up.
+7. **Sync** — profiles, manifest/delta API, `cfsync` for all platforms, hooks, status reporting.

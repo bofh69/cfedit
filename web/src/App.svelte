@@ -14,6 +14,68 @@
   /** Bumped when copies change, so the list reloads. */
   let copiesChanged = $state(0);
 
+  // The file panel's width, which the user can drag; kept in the browser.
+  const NAV_DEFAULT = 320;
+  const NAV_MIN = 180;
+  let navWidth = $state(loadNavWidth());
+  let resizing = $state(false);
+
+  function loadNavWidth(): number {
+    try {
+      const w = Number(localStorage.getItem("cfedit.navWidth"));
+      if (w >= NAV_MIN) return w;
+    } catch {
+      // Storage can be blocked; use the default.
+    }
+    return NAV_DEFAULT;
+  }
+
+  function setNavWidth(w: number) {
+    navWidth = Math.round(
+      Math.max(NAV_MIN, Math.min(w, window.innerWidth * 0.7)),
+    );
+    try {
+      localStorage.setItem("cfedit.navWidth", String(navWidth));
+    } catch {
+      // Not kept; fine.
+    }
+  }
+
+  function startResize(e: PointerEvent) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const handle = e.currentTarget as HTMLElement;
+    try {
+      handle.setPointerCapture(e.pointerId);
+    } catch {
+      // Not a live pointer (synthetic events); the drag still works while
+      // the pointer stays over the handle.
+    }
+    resizing = true;
+    const startX = e.clientX;
+    const startW = navWidth;
+    const move = (ev: PointerEvent) =>
+      setNavWidth(startW + ev.clientX - startX);
+    const up = () => {
+      resizing = false;
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      handle.removeEventListener("pointercancel", up);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
+  }
+
+  function resizeKey(e: KeyboardEvent) {
+    const step = e.shiftKey ? 64 : 16;
+    if (e.key === "ArrowLeft") setNavWidth(navWidth - step);
+    else if (e.key === "ArrowRight") setNavWidth(navWidth + step);
+    else if (e.key === "Home") setNavWidth(NAV_DEFAULT);
+    else return;
+    e.preventDefault();
+  }
+
   // The arch index is loaded once; maps fall back to coloured squares
   // until it arrives or when the server has no arch repository.
   archIndex()
@@ -30,7 +92,7 @@
   });
 </script>
 
-<div class="app">
+<div class="app" class:resizing style:--nav-width="{navWidth}px">
   <header>
     <h1>cfedit</h1>
     <span class="muted">single-user preview</span>
@@ -65,10 +127,24 @@
         />
       {/if}
     </div>
+    <!-- A focusable separator is a control (it resizes the panel). -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+    <div
+      class="resize"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize the file panel"
+      aria-valuenow={navWidth}
+      tabindex="0"
+      title="Drag to resize; double-click to reset"
+      onpointerdown={startResize}
+      ondblclick={() => setNavWidth(NAV_DEFAULT)}
+      onkeydown={resizeKey}
+    ></div>
   </nav>
   <main>
     {#if route.kind === "file"}
-      <FileView path={route.path} {index} />
+      <FileView path={route.path} at={route.at} tile={route.tile} {index} />
     {:else if route.kind === "copy"}
       <CopyEditor id={route.id} {index} onchange={() => copiesChanged++} />
     {:else}
@@ -80,7 +156,7 @@
 <style>
   .app {
     display: grid;
-    grid-template-columns: 320px 1fr;
+    grid-template-columns: var(--nav-width, 320px) 1fr;
     grid-template-rows: auto 1fr;
     height: 100vh;
   }
@@ -100,9 +176,32 @@
   nav {
     border-right: 1px solid var(--border);
     min-height: 0;
+    min-width: 0;
     background: var(--panel);
     display: flex;
     flex-direction: column;
+    position: relative;
+  }
+  .resize {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    right: -4px;
+    width: 8px;
+    cursor: col-resize;
+    z-index: 1;
+    touch-action: none;
+  }
+  .resize:hover,
+  .resize:focus-visible,
+  .resizing .resize {
+    background: var(--accent);
+    opacity: 0.4;
+    outline: none;
+  }
+  .resizing {
+    cursor: col-resize;
+    user-select: none;
   }
   .tabs {
     display: flex;
@@ -141,6 +240,9 @@
     nav {
       border-right: 0;
       border-bottom: 1px solid var(--border);
+    }
+    .resize {
+      display: none;
     }
     main {
       padding: 8px 16px 24px;
