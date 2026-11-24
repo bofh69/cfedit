@@ -776,6 +776,28 @@
     }
   }
 
+  /** A message that could not be saved, shown under its box. */
+  let blockError = $state<{ id: number; key: string; message: string } | null>(
+    null,
+  );
+
+  /** Sets or removes a message block on an object or the map header. */
+  function setBlock(o: MapObject, key: string, text: string) {
+    if ((o.block(key) ?? "") === text.replace(/\r?\n$/, "")) return;
+    try {
+      // Check the text before recording an edit.
+      o.withBlock(key, text, "\n");
+    } catch (e) {
+      blockError = { id: o.id, key, message: (e as Error).message };
+      return;
+    }
+    blockError = null;
+    edit((d) => {
+      const current = d.object(o.id);
+      return current ? d.replace(current.withBlock(key, text, d.newline)) : d;
+    });
+  }
+
   function setAttr(o: MapObject, key: string, value: string | null) {
     edit((d) => d.replace(o.withAttr(key, value, d.newline)));
   }
@@ -911,6 +933,40 @@
   const header = (key: string) =>
     view?.header.find(([k]) => k === key)?.[1] ?? "";
 </script>
+
+{#snippet blockEditor(o: MapObject, key: string, label: string, about: string)}
+  {@const text = o.block(key)}
+  {#if text !== undefined || !readonly}
+    <details
+      class="block"
+      open={text !== undefined && key !== "lore" && key !== "maplore"}
+    >
+      <summary title={about}>
+        {label}
+        <span class="muted small">
+          {text === undefined
+            ? "none"
+            : `${text.split("\n").length} line${text.includes("\n") ? "s" : ""}`}
+        </span>
+      </summary>
+      <textarea
+        rows={Math.min(12, Math.max(3, (text ?? "").split("\n").length + 1))}
+        value={text ?? ""}
+        {readonly}
+        placeholder={about}
+        spellcheck="true"
+        aria-label={label}
+        aria-invalid={blockError?.id === o.id && blockError.key === key}
+        onchange={(e) => setBlock(o, key, e.currentTarget.value)}></textarea>
+      {#if blockError?.id === o.id && blockError.key === key}
+        <p class="error small">Not saved: {blockError.message}</p>
+      {/if}
+      <p class="muted small">
+        Saved to the map when you leave the box; empty removes it.
+      </p>
+    </details>
+  {/if}
+{/snippet}
 
 <svelte:window {onkeydown} />
 
@@ -1227,9 +1283,18 @@
               </tbody>
             </table>
           {/if}
-          {#if selectedObject.view.msg !== undefined}
-            <p class="muted small">Has a message; edit it in the Text tab.</p>
-          {/if}
+          {@render blockEditor(
+            selectedObject,
+            "msg",
+            "Message",
+            "What the object says or shows: a sign's text, a book's contents, or an NPC's replies (@match lines).",
+          )}
+          {@render blockEditor(
+            selectedObject,
+            "lore",
+            "Lore",
+            "Background text that players learn about the item.",
+          )}
           {#if selectedObject.view.inventory?.length}
             <p class="muted small">
               Inventory: {selectedObject.view.inventory
@@ -1264,6 +1329,20 @@
             {/each}
           </tbody>
         </table>
+        {#if doc.header()}
+          {@render blockEditor(
+            doc.header()!,
+            "msg",
+            "Notes",
+            "The map's own message: not shown to players; usually who made the map and when.",
+          )}
+          {@render blockEditor(
+            doc.header()!,
+            "maplore",
+            "Map lore",
+            "Lore about the map, which can turn up in books in the game.",
+          )}
+        {/if}
       </section>
     </aside>
   </div>
@@ -1443,5 +1522,28 @@
   .mini {
     padding: 0 6px;
     margin-left: 2px;
+  }
+  .block {
+    margin-top: 8px;
+  }
+  .block summary {
+    cursor: pointer;
+    font-weight: 600;
+  }
+  .block textarea[aria-invalid="true"] {
+    border-color: #c0392b;
+  }
+  .block textarea {
+    width: 100%;
+    box-sizing: border-box;
+    margin-top: 4px;
+    font-family: ui-monospace, monospace;
+    font-size: 12px;
+    padding: 4px 6px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--bg);
+    color: inherit;
+    resize: vertical;
   }
 </style>

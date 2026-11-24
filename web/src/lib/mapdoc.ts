@@ -120,6 +120,31 @@ function blockText(lines: readonly string[], key: string): string | undefined {
   return undefined;
 }
 
+/** Where an object's own `key … endkey` block is: its first and last line. */
+function blockRange(
+  lines: readonly string[],
+  key: string,
+): { start: number; end: number } | undefined {
+  let i = 1;
+  const last = lines.length - 1;
+  while (i < last) {
+    const line = content(lines[i]!);
+    if (objectHead(line)) {
+      i = skipObject(lines, i);
+      continue;
+    }
+    const endKey = BLOCKS[line.trim()];
+    if (endKey) {
+      const start = i;
+      i++;
+      while (i < last && content(lines[i]!).trim() !== endKey) i++;
+      if (line.trim() === key) return { start, end: i };
+    }
+    i++;
+  }
+  return undefined;
+}
+
 function inventoryOf(lines: readonly string[]): ObjectView[] {
   const out: ObjectView[] = [];
   let i = 1;
@@ -217,6 +242,54 @@ export class MapObject {
       [`arch ${arch}${terminator(first ?? "") || newline}`, ...rest],
       this.id,
     );
+  }
+
+  /** The text of a `msg`, `lore` or `maplore` block, or `undefined`. */
+  block(key: string): string | undefined {
+    return blockText(this.lines, key);
+  }
+
+  /**
+   * A copy with a `msg`, `lore` or `maplore` block set to `text`, or
+   * removed when `text` is `null` or empty. An existing block keeps its
+   * place and its opening and closing lines; a new one goes just before
+   * `end`. Throws if a line of the text would end the block early.
+   */
+  withBlock(key: string, text: string | null, newline: string): MapObject {
+    const endKey = BLOCKS[key];
+    if (!endKey) throw new Error(`${key} is not a block`);
+    const body =
+      text === null || text === ""
+        ? null
+        : text.replace(/\r?\n$/, "").split(/\r?\n/);
+    if (body?.some((l) => l.trim() === endKey))
+      throw new Error(
+        `A line may not be just “${endKey}”: it would end the text.`,
+      );
+    const lines = [...this.lines];
+    const at = blockRange(lines, key);
+    const nl = (i: number) => terminator(lines[i] ?? "") || newline;
+    if (at) {
+      if (body === null) lines.splice(at.start, at.end - at.start + 1);
+      else {
+        const term = at.end > at.start + 1 ? nl(at.start + 1) : nl(at.start);
+        lines.splice(
+          at.start + 1,
+          at.end - at.start - 1,
+          ...body.map((l) => l + term),
+        );
+      }
+    } else if (body !== null) {
+      const term = nl(lines.length - 1);
+      lines.splice(
+        lines.length - 1,
+        0,
+        `${key}${term}`,
+        ...body.map((l) => l + term),
+        `${endKey}${term}`,
+      );
+    }
+    return new MapObject(lines, this.id);
   }
 
   /** A copy moved to (x, y); zero coordinates are left out, as in map files. */
@@ -361,6 +434,12 @@ export class MapDocument {
   withHeaderAttr(key: string, value: string | null): MapDocument {
     const header = this.header()!;
     return this.replace(header.withAttr(key, value, this.newline));
+  }
+
+  /** The map with a header block (`msg`, `maplore`) set or removed. */
+  withHeaderBlock(key: string, text: string | null): MapDocument {
+    const header = this.header()!;
+    return this.replace(header.withBlock(key, text, this.newline));
   }
 }
 

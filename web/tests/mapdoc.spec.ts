@@ -76,3 +76,56 @@ describe("MapDocument", () => {
     expect(() => MapDocument.parse("arch grass\nend\n")).toThrow(/not a map/);
   });
 });
+
+describe("message blocks", () => {
+  const text =
+    "arch map\r\nname T\r\nwidth 1\r\nheight 1\r\nend\r\narch sign\r\nmsg\r\nold\r\nendmsg\r\nname a sign\r\nend\r\narch chest\r\nend\r\n";
+
+  it("changes a message in place, keeping its terminators", () => {
+    const doc = MapDocument.parse(text);
+    const sign = doc.objects()[0]!;
+    expect(sign.block("msg")).toBe("old");
+    const next = doc.replace(sign.withBlock("msg", "new\nlines", doc.newline));
+    expect(next.toText()).toBe(
+      text.replace("msg\r\nold\r\n", "msg\r\nnew\r\nlines\r\n"),
+    );
+  });
+
+  it("adds a message before end and removes it again", () => {
+    const doc = MapDocument.parse(text);
+    const chest = doc.objects()[1]!;
+    const added = chest.withBlock("msg", "hello\n\nworld\n", doc.newline);
+    expect(added.lines.join("")).toBe(
+      "arch chest\r\nmsg\r\nhello\r\n\r\nworld\r\nendmsg\r\nend\r\n",
+    );
+    expect(added.view.msg).toBe("hello\n\nworld");
+    expect(added.withBlock("msg", "", doc.newline).lines.join("")).toBe(
+      "arch chest\r\nend\r\n",
+    );
+    const sign = doc.objects()[0]!;
+    expect(doc.replace(sign.withBlock("msg", null, doc.newline)).toText()).toBe(
+      text.replace("msg\r\nold\r\nendmsg\r\n", ""),
+    );
+  });
+
+  it("refuses a line that would end the block", () => {
+    const chest = MapDocument.parse(text).objects()[1]!;
+    expect(() => chest.withBlock("msg", "a\nendmsg\nb", "\n")).toThrow();
+    // Another block's end line is fine.
+    expect(chest.withBlock("msg", "endlore", "\n").block("msg")).toBe(
+      "endlore",
+    );
+  });
+
+  it("edits the map's own message and lore", () => {
+    const doc = MapDocument.parse(text);
+    const next = doc
+      .withHeaderBlock("msg", "Created by me")
+      .withHeaderBlock("maplore", "Long ago");
+    expect(next.view().msg).toBe("Created by me");
+    expect(next.header()!.block("maplore")).toBe("Long ago");
+    expect(next.toText()).toContain(
+      "height 1\r\nmsg\r\nCreated by me\r\nendmsg\r\nmaplore\r\nLong ago\r\nendmaplore\r\nend\r\n",
+    );
+  });
+});
