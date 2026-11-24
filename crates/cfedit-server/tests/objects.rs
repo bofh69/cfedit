@@ -86,3 +86,19 @@ async fn rejects_bad_objects() {
     let r = get(&app, "/api/v1/editor-objects?kind=spell").await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST);
 }
+
+#[tokio::test]
+async fn content_types_and_examples() {
+    let (_dir, app) = setup().await;
+    for kind in ["content", "example"] {
+        let r = post_json(
+            &app,
+            "/api/v1/editor-objects",
+            json!({ "kind": kind, "name": "Wood floor", "data": {} }),
+        )
+        .await;
+        assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+        let r = get(&app, &format!("/api/v1/editor-objects?kind={kind}")).await;
+        assert_eq!(r.json().as_array().unwrap().len(), 1);
+    }
+}

@@ -68,6 +68,8 @@
     onfollow,
     settings = "view",
     commit,
+    overlay = [],
+    marks = [],
   }: {
     map: MapView;
     index: ArchIndex | null;
@@ -95,6 +97,10 @@
     settings?: "view" | "edit";
     /** The commit the map was read at, to show its neighbours as they were. */
     commit?: string;
+    /** Tiles painted with a content type, in the type's colour. */
+    overlay?: { x: number; y: number; colour: string }[];
+    /** Tiles to point out as a problem, such as cells generation could not fill. */
+    marks?: { x: number; y: number }[];
   } = $props();
 
   const ZOOM_MIN = 8;
@@ -633,6 +639,35 @@
     ctx.save();
     ctx.translate(M.left * s, M.top * s);
     drawMap(ctx, map, stacks, smoothGrid, s, inView);
+
+    // Content types painted on the map: a tint and a frame in each colour.
+    const shows = (t: { x: number; y: number }) =>
+      t.x >= inView.x0 &&
+      t.x < inView.x1 &&
+      t.y >= inView.y0 &&
+      t.y < inView.y1;
+    for (const t of overlay) {
+      if (!shows(t)) continue;
+      ctx.globalAlpha = 0.35;
+      ctx.fillStyle = t.colour;
+      ctx.fillRect(t.x * s, t.y * s, s, s);
+      ctx.globalAlpha = 0.9;
+      ctx.strokeStyle = t.colour;
+      ctx.strokeRect(t.x * s + 1.5, t.y * s + 1.5, s - 3, s - 3);
+    }
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = "#ff3b30";
+    for (const t of marks) {
+      ctx.beginPath();
+      ctx.moveTo(t.x * s + 4, t.y * s + 4);
+      ctx.lineTo((t.x + 1) * s - 4, (t.y + 1) * s - 4);
+      ctx.moveTo((t.x + 1) * s - 4, t.y * s + 4);
+      ctx.lineTo(t.x * s + 4, (t.y + 1) * s - 4);
+      ctx.stroke();
+      ctx.strokeRect(t.x * s + 1.5, t.y * s + 1.5, s - 3, s - 3);
+    }
+    ctx.lineWidth = 1;
 
     const outline = (r: Rect, dashed: boolean) => {
       ctx.lineWidth = 2;

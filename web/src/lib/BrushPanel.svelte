@@ -1,6 +1,6 @@
 <script lang="ts">
   // The editor's brush picker: arches, groups (random and shape, saved or
-  // built in from the wall families) and prefabs.
+  // built in from the wall families), prefabs, palettes and content types.
   import ArchPalette from "./ArchPalette.svelte";
   import GroupEditor from "./GroupEditor.svelte";
   import { faceUrl, type ArchIndex, type EditorObject } from "./api";
@@ -15,6 +15,7 @@
   import { objectFace } from "./faces";
   import { loadPickmaps, type BuiltinPalette } from "./pickmaps";
   import { builtinShapes, type RandomGroup, type ShapeGroup } from "./groups";
+  import type { ContentType, Example } from "./contentfill";
   import {
     library,
     loadLibrary,
@@ -36,7 +37,7 @@
 
   void loadLibrary();
 
-  type Tab = "arches" | "groups" | "prefabs" | "palettes";
+  type Tab = "arches" | "groups" | "prefabs" | "palettes" | "types";
   let tab = $state<Tab>(loadTab());
   let query = $state("");
   let editing = $state<Editing | null>(null);
@@ -48,7 +49,8 @@
         t === "arches" ||
         t === "groups" ||
         t === "prefabs" ||
-        t === "palettes"
+        t === "palettes" ||
+        t === "types"
       )
         return t;
     } catch {
@@ -136,6 +138,8 @@
         const a = g ? shapePreview(g)[0] : undefined;
         return a ? archThumb(a, index) : null;
       }
+      case "content":
+        return null;
       case "prefab": {
         const clip = library.objects.find((o) => o.id === b.id)?.data as
           { objects: { lines: string[] }[] } | undefined;
@@ -159,13 +163,21 @@
       case "random":
       case "prefab":
         return savedTitle(b.id);
+      case "content":
+        return b.id === 0 ? "Clear the overlay" : savedTitle(b.id);
     }
   }
 
   function savedTitle(id: number): string {
     const o = library.objects.find((x) => x.id === id);
     if (!o) return "(deleted)";
-    return `${o.name} (${o.kind === "prefab" ? "prefab" : `${o.kind} group`})`;
+    const kind =
+      o.kind === "prefab"
+        ? "prefab"
+        : o.kind === "content"
+          ? "content type"
+          : `${o.kind} group`;
+    return `${o.name} (${kind})`;
   }
 
   async function setItems(items: Brush[]) {
@@ -221,6 +233,73 @@
   );
   const shownBuiltins = $derived(builtins.filter((b) => matches(b.family)));
 
+  // ── Content types ─────────────────────────────────────────────────
+  /** Content types in tree order, each with its depth. */
+  const typeTree = $derived.by(() => {
+    const all = library.objects.filter((o) => o.kind === "content");
+    const ids = new Set(all.map((o) => o.id));
+    const children = (parent: number | null) =>
+      all.filter((o) => {
+        const p = (o.data as ContentType).parent;
+        // Types whose parent is gone are shown at the top.
+        return parent === null ? p === null || !ids.has(p) : p === parent;
+      });
+    const out: { o: EditorObject; depth: number }[] = [];
+    const seen = new Set<number>();
+    const walk = (parent: number | null, depth: number) => {
+      for (const o of children(parent)) {
+        if (seen.has(o.id)) continue;
+        seen.add(o.id);
+        out.push({ o, depth });
+        walk(o.id, depth + 1);
+      }
+    };
+    walk(null, 0);
+    return out;
+  });
+  const examples = $derived(
+    library.objects.filter((o) => o.kind === "example"),
+  );
+  function typeName(id: number): string {
+    return library.objects.find((o) => o.id === id)?.name ?? "(deleted)";
+  }
+  /** The types an example labels tiles with, by name. */
+  function exampleTypes(o: EditorObject): string {
+    const ids = new Set(
+      (o.data as Example).cells.flatMap((c) =>
+        c.label === null ? [] : [c.label],
+      ),
+    );
+    return [...ids].map(typeName).join(", ");
+  }
+  function newType() {
+    const parent =
+      brush?.kind === "content" && brush.id !== 0 ? brush.id : null;
+    editing = {
+      kind: "content",
+      name: "",
+      shared: false,
+      data: { parent, layers: "floor", colour: randomColour() },
+      mine: true,
+    };
+  }
+  function randomColour(): string {
+    const h = Math.floor(Math.random() * 360);
+    // A saturated colour that shows on dark and light maps.
+    const f = (n: number) => {
+      const k = (n + h / 30) % 12;
+      const v = 0.55 - 0.45 * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+      return Math.round(v * 255)
+        .toString(16)
+        .padStart(2, "0");
+    };
+    return `#${f(0)}${f(8)}${f(4)}`;
+  }
+
+  function contentBrush(id: number): Brush {
+    return { kind: "content", id };
+  }
+
   function familyBrush(family: string): Brush {
     return { kind: "shape", family };
   }
@@ -271,17 +350,10 @@
     const was = editing;
     editing = null;
     // Draw with what was just made.
-    if (
-      savedId !== undefined &&
-      was &&
-      was.kind !== "prefab" &&
-      was.id === undefined
-    )
-      onchoose(
-        was.kind === "random"
-          ? { kind: "random", id: savedId }
-          : { kind: "shape", id: savedId },
-      );
+    if (savedId === undefined || !was || was.id !== undefined) return;
+    if (was.kind === "random") onchoose({ kind: "random", id: savedId });
+    else if (was.kind === "shape") onchoose({ kind: "shape", id: savedId });
+    else if (was.kind === "content") onchoose({ kind: "content", id: savedId });
   }
 </script>
 
@@ -342,9 +414,102 @@
   >
     Palettes
   </button>
+  <button
+    role="tab"
+    aria-selected={tab === "types"}
+    onclick={() => (tab = "types")}
+    title="Content types, to paint on the map and generate"
+  >
+    Types
+  </button>
 </div>
 
-{#if tab === "palettes"}
+{#if tab === "types"}
+  <p class="muted small">
+    Paint a content type on the map, then Generate fills it with arches learned
+    from examples. Label tiles of a finished area, select it and “Save as
+    example” to teach a type.
+  </p>
+  <div class="new">
+    <button onclick={newType}>New content type</button>
+  </div>
+  {#if library.error}<p class="error">{library.error}</p>{/if}
+  <ul>
+    {#each typeTree as { o, depth } (o.id)}
+      {@const b = contentBrush(o.id)}
+      <li class:selected={sameBrush(brush, b)}>
+        <button
+          class="pick"
+          onclick={() => onchoose(b)}
+          title={`Paint “${o.name}” on the map`}
+          style:padding-left="{4 + depth * 14}px"
+        >
+          <span class="swatch" style:background={(o.data as ContentType).colour}
+          ></span>
+          <span class="name">{o.name}</span>
+          <span class="badge">
+            {(o.data as ContentType).layers === "all"
+              ? "all layers"
+              : "floor"}{o.shared ? " · shared" : ""}{o.mine
+              ? ""
+              : ` · ${o.owner}`}
+          </span>
+        </button>
+        <button
+          class="edit"
+          title={o.mine ? "Edit" : "Make your own copy"}
+          onclick={() => edit(o)}
+        >
+          {o.mine ? "✎" : "⧉"}
+        </button>
+      </li>
+    {/each}
+    {#if typeTree.length > 0}
+      {@const clear = contentBrush(0)}
+      <li class:selected={sameBrush(brush, clear)}>
+        <button
+          class="pick"
+          onclick={() => onchoose(clear)}
+          title="Take content types off the tiles you paint"
+        >
+          <span class="swatch clear"></span>
+          <span class="name">Clear</span>
+        </button>
+      </li>
+    {/if}
+  </ul>
+  {#if typeTree.length === 0 && library.loaded}
+    <p class="muted small">
+      No content types yet. Make one for each kind of area, e.g. “floor”, with
+      sub-types “wood floor” and “stone floor”.
+    </p>
+  {/if}
+  {#if examples.length > 0}
+    <h4>Examples</h4>
+    <ul>
+      {#each examples as o (o.id)}
+        {@const ex = o.data as Example}
+        <li>
+          <span class="pick static" title={ex.source ?? ""}>
+            <span class="name">{o.name}</span>
+            <span class="badge">
+              {ex.width - 2} × {ex.height - 2}: {exampleTypes(o)}{o.shared
+                ? " · shared"
+                : ""}{o.mine ? "" : ` · ${o.owner}`}
+            </span>
+          </span>
+          <button
+            class="edit"
+            title={o.mine ? "Rename, share or delete" : "Make your own copy"}
+            onclick={() => edit(o)}
+          >
+            {o.mine ? "✎" : "⧉"}
+          </button>
+        </li>
+      {/each}
+    </ul>
+  {/if}
+{:else if tab === "palettes"}
   <div class="palette-bar">
     <select bind:value={paletteKey} aria-label="Palette">
       <option value="">Choose a palette…</option>
@@ -709,5 +874,23 @@
   }
   .error {
     color: #c0392b;
+  }
+  .swatch {
+    display: inline-block;
+    width: 14px;
+    height: 14px;
+    border-radius: 3px;
+    flex: none;
+    border: 1px solid var(--border);
+  }
+  .swatch.clear {
+    background: repeating-linear-gradient(
+      45deg,
+      transparent 0 3px,
+      var(--muted) 3px 4px
+    );
+  }
+  .static {
+    cursor: default;
   }
 </style>

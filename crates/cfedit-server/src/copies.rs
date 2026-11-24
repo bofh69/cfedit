@@ -34,6 +34,62 @@ pub fn router() -> Router<SharedState> {
         )
         .route("/copies/{id}/restore", post(restore))
         .route("/copies/{id}/rebase", post(rebase))
+        .route("/copies/{id}/overlay", get(overlay).put(set_overlay))
+}
+
+/// Largest content-type overlay a copy may hold.
+const MAX_OVERLAY: usize = 1024 * 1024;
+
+/// The content-type overlay painted on a copy, as the editor saved it
+/// (JSON), or `{}` when none was saved.
+async fn overlay(State(state): State<SharedState>, Path(id): Path<i64>) -> ApiResult<Response> {
+    load_copy(&state, id).await?;
+    let data: Option<String> =
+        sqlx::query_scalar("SELECT data FROM copy_overlay WHERE copy_id = ?")
+            .bind(id)
+            .fetch_optional(&state.store.pool)
+            .await?;
+    Ok((
+        [(header::CONTENT_TYPE, "application/json")],
+        data.unwrap_or_else(|| "{}".to_string()),
+    )
+        .into_response())
+}
+
+/// Replaces the overlay. The server only checks that it is a JSON object;
+/// the editor knows its shape.
+async fn set_overlay(
+    State(state): State<SharedState>,
+    Path(id): Path<i64>,
+    body: Bytes,
+) -> ApiResult<StatusCode> {
+    let copy = load_copy(&state, id).await?;
+    if copy.state != "open" {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "the copy is not open for editing",
+        ));
+    }
+    if body.len() > MAX_OVERLAY {
+        return Err(ApiError::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "overlay too large",
+        ));
+    }
+    let ok = serde_json::from_slice::<serde_json::Value>(&body).is_ok_and(|v| v.is_object());
+    if !ok {
+        return Err(bad_request("the overlay must be a JSON object"));
+    }
+    sqlx::query(
+        "INSERT INTO copy_overlay (copy_id, data) VALUES (?, ?)
+         ON CONFLICT (copy_id) DO UPDATE SET data = excluded.data,
+             updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')",
+    )
+    .bind(id)
+    .bind(String::from_utf8_lossy(&body).into_owned())
+    .execute(&state.store.pool)
+    .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]

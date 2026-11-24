@@ -22,6 +22,7 @@ Milestone 1 (formats and git mirror) is done, most of milestone 2 (private copie
     - prefabs: “Save as prefab” on a selection, then stamp it with Paint;
     - palettes: collections of arches, presets (an object with its own attributes), groups and prefabs. The 20 pickmaps in crossfire-maps (`editor/pickmaps`) are built in, and can be copied to change;
     - Re-roll draws the last random fill, line or rectangle again with new picks;
+    - content types (a Types tab): paint what kind of content tiles should hold (“wood floor”, or just “floor” and let the editor choose a sub-type), save labelled areas as examples, and Generate fills the painted tiles (or those in the selection) with arches whose neighbours agree with the examples (wave function collapse in a Web Worker), as one undo step, with Re-roll for another seed. A tile that cannot be filled is marked, with the rule that blocked it. Types fill only the floor or every layer. The painted types belong to the copy and never go into the map file;
   - a text editor for any file;
   - versions with view and restore, and a “Bring in changes from git” button when the file has changed in git since the copy started.
 

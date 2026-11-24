@@ -1,6 +1,6 @@
 <script lang="ts">
-  // Edits a random group, a shape group or a prefab's name and sharing,
-  // in a dialog.
+  // Edits a random group, a shape group or a content type, or the name and
+  // sharing of a prefab, palette or example, in a dialog.
   import type { ArchIndex } from "./api";
   import { archThumb } from "./brush";
   import {
@@ -15,6 +15,12 @@
   } from "./groups";
   import { ofKind, removeObject, saveObject } from "./library.svelte";
   import type { Editing } from "./brush";
+  import {
+    descendants,
+    type ContentType,
+    type Example,
+    type Types,
+  } from "./contentfill";
 
   let {
     editing,
@@ -45,6 +51,32 @@
       : { slots: Array<Piece | null>(16).fill(null), joins: [] },
   );
   let joinsText = $state((shape.joins ?? []).join(" "));
+  // svelte-ignore state_referenced_locally
+  let content = $state<ContentType>({
+    parent: null,
+    layers: "floor",
+    colour: "#3a9ad9",
+    ...(editing.kind === "content"
+      ? ($state.snapshot(editing.data) as Partial<ContentType>)
+      : {}),
+  });
+  const contentTypes = $derived(ofKind<ContentType>("content"));
+  /** Types this one may be a sub-type of: not itself or its own sub-types. */
+  const parents = $derived.by(() => {
+    const types: Types = new Map(
+      contentTypes.map((o) => [o.id, { ...o.data, name: o.name }]),
+    );
+    const own =
+      editing.id !== undefined ? descendants(types, editing.id) : new Set();
+    return contentTypes.filter((o) => !own.has(o.id));
+  });
+  const examplesOf = $derived(
+    ofKind<Example>("example").filter(
+      (o) =>
+        editing.id !== undefined &&
+        o.data.cells.some((c) => c.label === editing.id),
+    ).length,
+  );
   let error = $state<string | null>(null);
   let busy = $state(false);
   let dialog: HTMLDialogElement | undefined = $state();
@@ -92,6 +124,8 @@
             .map((e) => ({ arch: e.arch.trim(), weight: Number(e.weight) }))
             .filter((e) => e.arch && e.weight > 0),
         };
+      } else if (editing.kind === "content") {
+        data = { ...content };
       } else if (editing.kind === "shape") {
         data = {
           slots: shape.slots.map((p) =>
@@ -139,6 +173,8 @@
       shape: "Shape group",
       prefab: "Prefab",
       palette: "Palette",
+      content: "Content type",
+      example: "Example",
     }[editing.kind],
   );
 </script>
@@ -292,6 +328,51 @@
           Empty: {emptySlots(shape).join(", ")}.
         </p>
       {/if}
+    {:else if editing.kind === "content"}
+      <p class="muted">
+        Paint this type on a map, and Generate fills it with tiles learned from
+        the examples of this type and its sub-types.
+      </p>
+      <div class="content-form">
+        <label>
+          Sub-type of
+          <select
+            value={content.parent === null ? "" : String(content.parent)}
+            onchange={(e) =>
+              (content.parent = e.currentTarget.value
+                ? Number(e.currentTarget.value)
+                : null)}
+          >
+            <option value="">nothing (a top-level type)</option>
+            {#each parents as p (p.id)}
+              <option value={String(p.id)}>{p.name}</option>
+            {/each}
+          </select>
+        </label>
+        <label>
+          Fills
+          <select bind:value={content.layers}>
+            <option value="floor">the floor (keeps what stands on it)</option>
+            <option value="all">the floor and what stands on it</option>
+          </select>
+        </label>
+        <label>
+          Colour on the map <input type="color" bind:value={content.colour} />
+        </label>
+      </div>
+      {#if editing.id !== undefined}
+        <p class="muted">
+          {examplesOf} example{examplesOf === 1 ? "" : "s"} label tiles with this
+          type.
+        </p>
+      {/if}
+    {:else if editing.kind === "example"}
+      {@const ex = editing.data as Example}
+      <p class="muted">
+        {ex.width} × {ex.height} tiles{ex.source ? ` from ${ex.source}` : ""}, {ex.cells.filter(
+          (c) => c.label !== null,
+        ).length} labelled.
+      </p>
     {:else if editing.kind === "palette"}
       <p class="muted">
         {(editing.data as { items?: unknown[] }).items?.length ?? 0} items. Add and
@@ -448,5 +529,10 @@
     background: none;
     cursor: pointer;
     color: var(--muted);
+  }
+  .content-form {
+    display: grid;
+    gap: 8px;
+    margin: 8px 0;
   }
 </style>

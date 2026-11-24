@@ -8,7 +8,24 @@
   import BrushPanel from "./BrushPanel.svelte";
   import ObjectForm from "./ObjectForm.svelte";
   import MapCanvas from "./MapCanvas.svelte";
-  import { faceUrl, type ArchIndex } from "./api";
+  import { copyOverlay, faceUrl, saveCopyOverlay, type ArchIndex } from "./api";
+  import {
+    buildProblem,
+    byTile,
+    cellOf,
+    DIRECTIONS,
+    groupTokens,
+    learn,
+    placeTiles,
+    region,
+    snapshot,
+    type Cell,
+    type ContentType,
+    type Example,
+    type Overlay,
+    type Types,
+  } from "./contentfill";
+  import { solveInWorker } from "./solver";
   import {
     copyIn,
     deleteIn,
@@ -65,6 +82,7 @@
     readonly = false,
     active = true,
     path,
+    copyId,
     focus = null,
     onopen,
     onchange,
@@ -76,6 +94,8 @@
     active?: boolean;
     /** The map's path, for exits and neighbouring maps. */
     path?: string;
+    /** The copy being edited, whose content-type overlay is shown. */
+    copyId?: number;
     /** A tile to scroll to and point out. */
     focus?: { x: number; y: number } | null;
     /** Called to go to another map, such as a neighbour. */
@@ -257,6 +277,7 @@
     if (brush.kind === "arch") return brush.arch;
     if (brush.kind === "shape" && "family" in brush) return brush.family;
     if (brush.kind === "object") return presetObject(brush).arch;
+    if (brush.kind === "content" && brush.id === 0) return "Clear";
     const id = brush.id;
     return library.objects.find((o) => o.id === id)?.name ?? "(deleted)";
   });
@@ -323,6 +344,270 @@
   let selectedId = $state<number | null>(null);
   let hoverTile = $state<{ x: number; y: number } | null>(null);
   let notice = $state<string | null>(null);
+
+  // ── Content-type overlay ──────────────────────────────────────────
+  // What content type each tile is painted with. It belongs to the copy
+  // (saved on the server, never in the map file).
+  let overlay = $state.raw<Overlay>({ cells: {} });
+  let overlayLoaded = false;
+  let showTypes = $state(true);
+  /** Cells generation could not fill, marked on the map. */
+  let failed = $state.raw<{ x: number; y: number }[]>([]);
+  let generating = $state(false);
+  /** Whether the last edit was a Generate, which Re-roll redoes. */
+  let generated = $state<MapDocument | null>(null);
+
+  $effect(() => {
+    const id = copyId;
+    overlayLoaded = false;
+    overlay = { cells: {} };
+    if (id === undefined) return;
+    let live = true;
+    copyOverlay(id)
+      .then((o) => {
+        if (!live) return;
+        const cells = (o as Partial<Overlay>).cells;
+        overlay = { cells: cells && typeof cells === "object" ? cells : {} };
+        overlayLoaded = true;
+      })
+      .catch((e: Error) => {
+        if (live) notice = `Could not load the content types: ${e.message}`;
+      });
+    return () => {
+      live = false;
+    };
+  });
+
+  // Save the overlay a moment after it stops changing.
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  let pendingSave: (() => void) | null = null;
+  function overlayChanged(next: Overlay) {
+    overlay = next;
+    failed = [];
+    const id = copyId;
+    if (id === undefined || readonly || !overlayLoaded) return;
+    clearTimeout(saveTimer);
+    pendingSave = () => {
+      pendingSave = null;
+      saveCopyOverlay(id, next).catch(
+        (e: Error) =>
+          (notice = `Could not save the content types: ${e.message}`),
+      );
+    };
+    saveTimer = setTimeout(() => pendingSave?.(), 600);
+  }
+  $effect(() => () => {
+    clearTimeout(saveTimer);
+    pendingSave?.();
+  });
+
+  const contentTypes = $derived(
+    library.objects.filter((o) => o.kind === "content"),
+  );
+  const types = $derived<Types>(
+    new Map(
+      contentTypes.map((o) => [
+        o.id,
+        { ...(o.data as ContentType), name: o.name },
+      ]),
+    ),
+  );
+  const paintedCount = $derived(Object.keys(overlay.cells).length);
+  const overlayTiles = $derived(
+    showTypes
+      ? Object.entries(overlay.cells).flatMap(([k, id]) => {
+          const t = types.get(id);
+          if (!t) return [];
+          const [x, y] = k.split(",").map(Number) as [number, number];
+          return [{ x, y, colour: t.colour }];
+        })
+      : [],
+  );
+
+  /** Paints (or with id 0 clears) a content type on tiles. */
+  function paintTypes(tiles: { x: number; y: number }[], id: number) {
+    const cells = { ...overlay.cells };
+    let changed = false;
+    for (const { x, y } of tiles) {
+      const k = `${x},${y}`;
+      if (id === 0) {
+        if (k in cells) {
+          delete cells[k];
+          changed = true;
+        }
+      } else if (cells[k] !== id) {
+        cells[k] = id;
+        changed = true;
+      }
+    }
+    if (changed) overlayChanged({ cells });
+  }
+
+  /** Fills the area like the Fill tool would, on the overlay. */
+  function fillTypes(x: number, y: number, id: number) {
+    if (!doc || !view) return;
+    const tiles = byTile(doc);
+    const key = (tx: number, ty: number) => {
+      const here = tiles.get(`${tx},${ty}`) ?? [];
+      const c = cellOf(here, index);
+      const what =
+        fillLayer === "floor" ? c.floor.join("|") : (here.at(-1)?.arch ?? "");
+      return `${what}#${overlay.cells[`${tx},${ty}`] ?? ""}`;
+    };
+    paintTypes(region(view.width, view.height, x, y, key), id);
+  }
+
+  /** Arches in groups count as their group in examples. */
+  function tokens() {
+    return groupTokens(
+      library.objects
+        .filter((o) => o.kind === "random")
+        .map((o) => ({ id: o.id, group: o.data as RandomGroup })),
+      [
+        ...library.objects
+          .filter((o) => o.kind === "shape")
+          .map((o) => ({ key: String(o.id), group: o.data as ShapeGroup })),
+        ...builtins.map((b) => ({ key: b.family, group: b.group })),
+      ],
+      randomGroup,
+    );
+  }
+
+  /**
+   * Fills the painted tiles (those in the selection, if it has any) with
+   * arches learned from the examples, as one undo step.
+   */
+  async function generate() {
+    if (!doc || !view || generating) return;
+    notice = null;
+    failed = [];
+    let cells: Cell[] = Object.entries(overlay.cells).flatMap(([k, type]) => {
+      if (!types.has(type)) return [];
+      const [x, y] = k.split(",").map(Number) as [number, number];
+      if (x >= view.width || y >= view.height) return [];
+      return [{ x, y, type }];
+    });
+    const sel = selection;
+    if (sel && cells.some((c) => inRect(sel, c.x, c.y)))
+      cells = cells.filter((c) => inRect(sel, c.x, c.y));
+    if (cells.length === 0) {
+      notice =
+        "Paint content types on the map first (Types tab), then Generate.";
+      return;
+    }
+    const tok = tokens();
+    const examples = library.objects
+      .filter((o) => o.kind === "example")
+      .map((o) => o.data as Example);
+    const rules = learn(examples, types, tok);
+    const start = doc;
+    const tiles = byTile(start);
+    const { width, height } = view;
+    const built = buildProblem(
+      rules,
+      types,
+      cells,
+      (x, y) =>
+        x < 0 || y < 0 || x >= width || y >= height
+          ? null
+          : cellOf(tiles.get(`${x},${y}`) ?? [], index),
+      tok,
+    );
+    if ("error" in built) {
+      notice = `${built.error} (tile ${built.x}, ${built.y})`;
+      failed = [{ x: built.x, y: built.y }];
+      return;
+    }
+    const seed = (Math.random() * 2 ** 32) >>> 0;
+    generating = true;
+    let outcome;
+    try {
+      outcome = await solveInWorker(built.problem, seed);
+    } catch (e) {
+      notice = `Generating failed: ${(e as Error).message}`;
+      return;
+    } finally {
+      generating = false;
+    }
+    if (doc !== start) {
+      notice = "The map changed while generating; try again.";
+      return;
+    }
+    if (!outcome.ok) {
+      const c = cells[outcome.cell]!;
+      const from = outcome.from >= 0 ? cells[outcome.from] : undefined;
+      failed = [c];
+      notice =
+        `Could not fill tile ${c.x}, ${c.y}` +
+        (from
+          ? `: no tile of its type fits ${DIRECTIONS[(outcome.dir + 2) % 4]} of tile ${from.x}, ${from.y}`
+          : "") +
+        ", even after backing up and trying other seeds. Add examples that show these tiles side by side, or paint fewer tiles.";
+      return;
+    }
+    const before = doc;
+    doc = placeTiles(
+      doc,
+      cells,
+      outcome.tiles,
+      rules,
+      tok,
+      randomGroup,
+      rng(seed),
+      index,
+    );
+    commit(before);
+    generated = doc;
+    notice = `Generated ${cells.length} tile${cells.length === 1 ? "" : "s"}.`;
+  }
+
+  /** Generates the last generated area again, with a new seed. */
+  async function regenerate() {
+    if (generated !== doc) return;
+    undoStep();
+    await generate();
+  }
+
+  function clearOverlay() {
+    const sel = selection;
+    if (sel) {
+      const tiles = Object.keys(overlay.cells)
+        .map((k) => k.split(",").map(Number) as [number, number])
+        .filter(([x, y]) => inRect(sel, x, y))
+        .map(([x, y]) => ({ x, y }));
+      if (tiles.length > 0) return paintTypes(tiles, 0);
+    }
+    if (!confirm("Take the content types off every tile?")) return;
+    overlayChanged({ cells: {} });
+  }
+
+  /** Saves the selection, with the types painted on it, as an example. */
+  async function saveExample() {
+    if (!doc || !view || !selection) return;
+    const sel = selection;
+    const ex = snapshot(doc, sel, overlay, view.width, view.height, index);
+    if (!ex.cells.some((c) => c.label !== null && types.has(c.label))) {
+      notice =
+        "Paint content types on the tiles of the selection first: they say what the tiles are an example of.";
+      return;
+    }
+    const labelled = [
+      ...new Set(ex.cells.flatMap((c) => (c.label === null ? [] : [c.label]))),
+    ].map((id) => types.get(id)?.name ?? "?");
+    const name = prompt("Name for the example:", labelled.join(", "));
+    if (!name?.trim()) return;
+    try {
+      await saveObject({
+        kind: "example",
+        name: name.trim(),
+        shared: false,
+        data: { ...ex, source: path },
+      });
+      notice = `Saved the example “${name.trim()}”. Generate now learns from it.`;
+    } catch (e) {
+      notice = `Could not save the example: ${(e as Error).message}`;
+    }
+  }
 
   let lastEmitted: string | null = null;
   let strokeStart: MapDocument | null = null;
@@ -446,13 +731,24 @@
     emit();
   }
 
+  /**
+   * The message shown when the stroke began. It is taken away when the
+   * stroke ends, not when it begins, so the map does not move under the
+   * pointer in the middle of a drag.
+   */
+  let staleNotice: string | null = null;
+
   function onpointer(e: TileEvent) {
     if (!doc || !view) return;
     const { x, y } = e;
     if (e.kind === "down") {
       strokeStart = doc;
-      notice = null;
+      staleNotice = notice;
       strokeRandom = rng((Math.random() * 2 ** 32) >>> 0);
+    }
+    if (e.kind === "up") {
+      if (notice === staleNotice) notice = null;
+      staleNotice = null;
     }
     const picking = e.alt || tool === "pick";
     if (picking || tool === "select" || readonly) {
@@ -548,7 +844,10 @@
       return;
     }
     if (e.kind !== "up") {
-      if (e.button === 2 || tool === "erase") {
+      if (brush?.kind === "content" && (e.button === 2 || tool === "erase")) {
+        // With a content type chosen, erasing takes types off tiles.
+        paintTypes([{ x, y }], 0);
+      } else if (e.button === 2 || tool === "erase") {
         doc = erase(doc, x, y, e.shift);
         // Erasing a wall piece re-joins the pieces around it.
         const g = shapeOf(brush);
@@ -579,7 +878,9 @@
       if (first) notice = "Choose an arch or a group in the panel first.";
       return;
     }
-    if (b.kind === "arch") {
+    if (b.kind === "content") {
+      paintTypes([{ x, y }], b.id);
+    } else if (b.kind === "arch") {
       doc = paint(doc, b.arch, x, y, index);
     } else if (b.kind === "random") {
       const g = randomOf(b);
@@ -726,6 +1027,10 @@
     if (rolls(b)) pendingRoll = () => fillWithBrush(x, y);
     if (!b) {
       notice = "Choose an arch or a group in the panel first.";
+      return;
+    }
+    if (b.kind === "content") {
+      fillTypes(x, y, b.id);
       return;
     }
     if (b.kind === "shape") {
@@ -1269,6 +1574,7 @@
                 shape: "shape group",
                 random: "random group",
                 object: "preset",
+                content: "content type",
               }[brush.kind]}
             </span>
           {/if}
@@ -1309,6 +1615,39 @@
       {TOOLS.find((t) => t.id === tool)?.hint}.
     </p>
   {/if}
+  {#if !readonly && (paintedCount > 0 || brush?.kind === "content")}
+    <div class="genbar" role="toolbar" aria-label="Content types">
+      <span class="muted">
+        {paintedCount} tile{paintedCount === 1 ? "" : "s"} painted with content types
+      </span>
+      <button
+        onclick={generate}
+        disabled={generating || paintedCount === 0}
+        title="Fill the painted tiles (those in the selection, if any) with arches learned from the examples"
+      >
+        {generating ? "Generating…" : "Generate"}
+      </button>
+      {#if generated && generated === doc}
+        <button
+          onclick={regenerate}
+          disabled={generating}
+          title="Generate the same tiles again with a new seed"
+        >
+          Re-roll
+        </button>
+      {/if}
+      <button
+        onclick={clearOverlay}
+        disabled={paintedCount === 0}
+        title="Take the content types off the selection, or off the whole map"
+      >
+        Clear types
+      </button>
+      <label title="Show the content types painted on the map">
+        <input type="checkbox" bind:checked={showTypes} /> Show types
+      </label>
+    </div>
+  {/if}
   {#if notice}<p class="warn">{notice}</p>{/if}
 
   <div class="layout">
@@ -1319,6 +1658,8 @@
         {onpointer}
         {selection}
         ghost={ghost ?? stampGhost}
+        overlay={overlayTiles}
+        marks={failed}
         inspector={false}
         settings="edit"
         {path}
@@ -1397,6 +1738,12 @@
               title="Save what is in the selection as a prefab you can stamp elsewhere"
             >
               Save as prefab
+            </button>
+            <button
+              onclick={saveExample}
+              title="Save the selection, with the content types painted on it, as an example to learn from"
+            >
+              Save as example
             </button>
           </div>
         {/if}
@@ -1833,5 +2180,12 @@
     flex-wrap: wrap;
     gap: 4px;
     align-items: baseline;
+  }
+  .genbar {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+    margin: 4px 0;
   }
 </style>

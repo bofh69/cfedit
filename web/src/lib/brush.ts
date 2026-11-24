@@ -13,7 +13,12 @@ export type Brush =
   | { kind: "shape"; family: string }
   | { kind: "prefab"; id: number }
   /** One object with its own attributes, as in a pickmap: a preset. */
-  | { kind: "object"; lines: string[] };
+  | { kind: "object"; lines: string[] }
+  /**
+   * A content type (by id) to paint on the overlay for content-type fill;
+   * id 0 clears the overlay.
+   */
+  | { kind: "content"; id: number };
 
 /** A palette: brushes of any kind, in order. */
 export interface Palette {

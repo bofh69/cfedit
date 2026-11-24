@@ -1,4 +1,5 @@
-//! Editor objects: random groups, shape groups, prefabs and palettes,
+//! Editor objects: random groups, shape groups, prefabs, palettes, content
+//! types and examples,
 //! stored in the database rather than in git. Each belongs to a user and is
 //! private or shared; everyone sees their own and the shared ones, and only
 //! the owner can change or delete one (others copy it instead).
@@ -20,7 +21,7 @@ use serde_json::value::RawValue;
 /// Largest definition, as JSON; prefabs of big areas are the largest.
 pub const MAX_DATA: usize = 1024 * 1024;
 const MAX_NAME: usize = 200;
-const KINDS: [&str; 4] = ["random", "shape", "prefab", "palette"];
+const KINDS: [&str; 6] = ["random", "shape", "prefab", "palette", "content", "example"];
 
 pub fn router() -> Router<SharedState> {
     Router::new()

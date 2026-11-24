@@ -298,6 +298,7 @@
           readonly={viewing !== null}
           active={mode === "map"}
           path={detail.path}
+          copyId={detail.id}
           focus={tile ?? null}
           onopen={openMap}
           onchange={(t) => (text = t)}

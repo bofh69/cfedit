@@ -362,3 +362,45 @@ async fn metrics_can_be_turned_off() {
     let app = app_for(&dir.path().join("data"), "metrics = false\n").await;
     assert_eq!(get(&app, "/metrics").await.status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn overlay_stays_with_the_copy() {
+    let (_dir, app, _head) = setup().await;
+    let r = post_json(&app, "/api/v1/copies", json!({ "path": "maps/test/small" })).await;
+    let id = r.json()["id"].as_i64().unwrap();
+    let url = format!("/api/v1/copies/{id}/overlay");
+    assert_eq!(get(&app, &url).await.body, "{}");
+
+    let put = |body: &'static str| {
+        let app = app.clone();
+        let url = url.clone();
+        async move {
+            send(
+                &app,
+                "PUT",
+                &url,
+                &[("content-type", "application/json")],
+                body,
+            )
+            .await
+            .status
+        }
+    };
+    assert_eq!(put(r#"{"cells":{"0,0":7}}"#).await, StatusCode::NO_CONTENT);
+    assert_eq!(get(&app, &url).await.json()["cells"]["0,0"], 7);
+    assert_eq!(put("[1, 2]").await, StatusCode::BAD_REQUEST);
+    assert_eq!(put("not json").await, StatusCode::BAD_REQUEST);
+    assert_eq!(get(&app, &url).await.json()["cells"]["0,0"], 7);
+
+    // Discarding the copy takes the overlay with it.
+    let r = send(
+        &app,
+        "DELETE",
+        &format!("/api/v1/copies/{id}"),
+        &[],
+        Body::empty(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+    assert_eq!(get(&app, &url).await.status, StatusCode::NOT_FOUND);
+}

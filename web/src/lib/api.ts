@@ -229,6 +229,21 @@ export async function restoreVersion(
   return res.json() as Promise<VersionInfo>;
 }
 
+/** The content-type overlay painted on a copy (`{}` when none). */
+export async function copyOverlay(id: number): Promise<unknown> {
+  return (await request(`${BASE}/copies/${id}/overlay`)).json();
+}
+
+export async function saveCopyOverlay(
+  id: number,
+  data: unknown,
+): Promise<void> {
+  await request(`${BASE}/copies/${id}/overlay`, {
+    method: "PUT",
+    ...json(data),
+  });
+}
+
 export async function discardCopy(id: number): Promise<void> {
   await request(`${BASE}/copies/${id}`, { method: "DELETE" });
 }
@@ -271,7 +286,8 @@ export async function rebaseCopy(
 
 // ── Editor objects ──────────────────────────────────────────────────────
 
-export type EditorObjectKind = "random" | "shape" | "prefab" | "palette";
+export type EditorObjectKind =
+  "random" | "shape" | "prefab" | "palette" | "content" | "example";
 
 export interface EditorObject<D = unknown> {
   id: number;

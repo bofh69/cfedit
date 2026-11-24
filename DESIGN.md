@@ -93,7 +93,6 @@ cfedit/
   crates/cf-formats/      # parser, serializer, diff, validation (+ wasm feature)
   crates/cfedit-server/   # axum app, storage, auth, review, sync API
   crates/cfsync/          # sync agent
-  crates/cf-wfc/          # HSWFC solver for content-type fill (+ wasm feature)
   web/                    # Svelte 5 + TypeScript + Vite app, imports cf-formats wasm pkg
   api/openapi.json        # generated; source of the TS client
 ```
@@ -466,8 +465,10 @@ Instead of choosing arches, the user paints *what kind of content* an area shoul
 
 **Implementation**
 
-- The solver is a Rust crate, `cf-wfc`, built for WASM and run in a Web Worker so the editor stays responsive, and built natively for tests.
-- Rules compiled from examples are cached per content type and rebuilt when an example changes.
+- The solver is TypeScript (`web/src/lib/wfc.ts`), run in a Web Worker so the editor stays responsive. It was planned as a Rust crate built for WASM, but like the editor's map model it lives in the browser, which keeps a WASM toolchain out of the build. Domains are bitsets, propagation is arc consistency, and a failed run backs up at most 64 choices before it restarts with a new seed (five seeds in all).
+- A tile is written as a key: the floor arches for types that fill the floor, floor and objects for types that fill every layer, and for cells outside the painted area the objects on them (so a wall is the same wall whatever floor is under it), or the floor when there is nothing on it. Arches in a random or shape group are written as the group.
+- A tile with no observation in some direction, and a neighbour never seen in an example, constrain nothing, so a few examples go a long way; rules come from what the examples did show.
+- Rules are learned from all examples when Generate is pressed; that takes milliseconds, so they are not cached.
 - Results are reproducible: the same rules, painted area and seed give the same tiles.
 - The overlay is editor data kept with the copy. It is never written to the map file and goes away with the copy after the commit.
 - Multi-part arches (bigger than one tile) are left out of generation in the first version; they can be placed by hand and then act as fixed constraints.
