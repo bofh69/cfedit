@@ -26,6 +26,11 @@ export type Piece = string | { random: number };
 export interface ShapeGroup {
   slots: (Piece | null)[];
   joins?: string[];
+  /**
+   * What goes inside a filled rectangle drawn with the group: an arch, a
+   * random group, or a content type to paint for Generate to fill.
+   */
+  interior?: Piece | { content: number } | null;
 }
 
 export const N = 1;

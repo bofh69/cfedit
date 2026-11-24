@@ -97,8 +97,8 @@
     settings?: "view" | "edit";
     /** The commit the map was read at, to show its neighbours as they were. */
     commit?: string;
-    /** Tiles painted with a content type, in the type's colour. */
-    overlay?: { x: number; y: number; colour: string }[];
+    /** Tiles painted with a content type, in the type's colour, or locked. */
+    overlay?: { x: number; y: number; colour?: string; locked?: boolean }[];
     /** Tiles to point out as a problem, such as cells generation could not fill. */
     marks?: { x: number; y: number }[];
   } = $props();
@@ -540,6 +540,33 @@
     return r + 1;
   });
 
+  /** A small padlock with its top right corner at (x, y), for locked tiles. */
+  function drawLock(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    s: number,
+  ) {
+    const w = Math.max(7, Math.round(s * 0.32));
+    const h = Math.round(w * 0.8);
+    const left = x - w;
+    const top = y + Math.round(w * 0.45);
+    ctx.lineWidth = Math.max(1.5, w / 6);
+    for (const [colour, extra] of [
+      ["#000", 2],
+      ["#fff", 0],
+    ] as const) {
+      ctx.strokeStyle = colour;
+      ctx.lineWidth = Math.max(1.5, w / 6) + extra;
+      ctx.beginPath();
+      ctx.arc(left + w / 2, top, w * 0.28, Math.PI, 0);
+      ctx.stroke();
+      ctx.fillStyle = colour;
+      ctx.fillRect(left - extra / 2, top - extra / 2, w + extra, h + extra);
+    }
+    ctx.lineWidth = 1;
+  }
+
   /** The focused map's left and top margins the view was last drawn with. */
   let drawnMargin = { left: 0, top: 0 };
 
@@ -648,12 +675,16 @@
       t.y < inView.y1;
     for (const t of overlay) {
       if (!shows(t)) continue;
-      ctx.globalAlpha = 0.35;
-      ctx.fillStyle = t.colour;
-      ctx.fillRect(t.x * s, t.y * s, s, s);
-      ctx.globalAlpha = 0.9;
-      ctx.strokeStyle = t.colour;
-      ctx.strokeRect(t.x * s + 1.5, t.y * s + 1.5, s - 3, s - 3);
+      if (t.colour) {
+        ctx.globalAlpha = 0.35;
+        ctx.fillStyle = t.colour;
+        ctx.fillRect(t.x * s, t.y * s, s, s);
+        ctx.globalAlpha = 0.9;
+        ctx.strokeStyle = t.colour;
+        ctx.strokeRect(t.x * s + 1.5, t.y * s + 1.5, s - 3, s - 3);
+        ctx.globalAlpha = 1;
+      }
+      if (t.locked) drawLock(ctx, t.x * s + s - 2, t.y * s + 2, s);
     }
     ctx.globalAlpha = 1;
     ctx.lineWidth = 3;

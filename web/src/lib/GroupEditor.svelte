@@ -13,10 +13,21 @@
     type RandomGroup,
     type ShapeGroup,
   } from "./groups";
-  import { ofKind, removeObject, saveObject } from "./library.svelte";
+  import {
+    library,
+    ofKind,
+    randomGroup,
+    removeObject,
+    saveObject,
+  } from "./library.svelte";
   import type { Editing } from "./brush";
   import {
+    describeKey,
     descendants,
+    learn,
+    libraryTokens,
+    tokenName,
+    DIRECTIONS,
     type ContentType,
     type Example,
     type Types,
@@ -70,13 +81,60 @@
       editing.id !== undefined ? descendants(types, editing.id) : new Set();
     return contentTypes.filter((o) => !own.has(o.id));
   });
-  const examplesOf = $derived(
-    ofKind<Example>("example").filter(
-      (o) =>
-        editing.id !== undefined &&
-        o.data.cells.some((c) => c.label === editing.id),
-    ).length,
-  );
+  /**
+   * What the examples teach about this type and its sub-types: the tiles
+   * they use, how often, and what was seen next to each on every side.
+   */
+  const learned = $derived.by(() => {
+    const id = editing.id;
+    if (editing.kind !== "content" || id === undefined) return [];
+    const types: Types = new Map(
+      contentTypes.map((o) => [o.id, { ...o.data, name: o.name }]),
+    );
+    const tok = libraryTokens(library.objects, families, randomGroup);
+    const rules = learn(
+      ofKind<Example>("example").map((o) => o.data),
+      types,
+      tok,
+    );
+    const name = tokenName(library.objects);
+    return [...descendants(types, id)].flatMap((t) => {
+      const m = rules.counts.get(t);
+      if (!m) return [];
+      const total = [...m.values()].reduce((a, b) => a + b, 0);
+      return [
+        {
+          type: types.get(t)?.name ?? "?",
+          tiles: [...m]
+            .sort((a, b) => b[1] - a[1])
+            .map(([tile, k]) => ({
+              key: describeKey(rules.keys[tile]!, name),
+              share: k / total,
+              sides: [0, 1, 2, 3].map((d) => {
+                const seen = rules.adj[d]!.get(tile);
+                return seen
+                  ? [...seen]
+                      .map((u) => describeKey(rules.keys[u]!, name))
+                      .join("; ")
+                  : null;
+              }),
+            })),
+        },
+      ];
+    });
+  });
+  /** Examples that label tiles with this type or one of its sub-types. */
+  const examplesOf = $derived.by(() => {
+    const id = editing.id;
+    if (id === undefined) return 0;
+    const types: Types = new Map(
+      contentTypes.map((o) => [o.id, { ...o.data, name: o.name }]),
+    );
+    const ids = descendants(types, id);
+    return ofKind<Example>("example").filter((o) =>
+      o.data.cells.some((c) => c.label !== null && ids.has(c.label)),
+    ).length;
+  });
   let error = $state<string | null>(null);
   let busy = $state(false);
   let dialog: HTMLDialogElement | undefined = $state();
@@ -87,7 +145,25 @@
 
   function normaliseShape(g: ShapeGroup): ShapeGroup {
     const slots = Array.from({ length: 16 }, (_, i) => g.slots?.[i] ?? null);
-    return { slots, joins: g.joins ?? [] };
+    return { slots, joins: g.joins ?? [], interior: g.interior ?? null };
+  }
+
+  /** What kind of thing the shape's interior is. */
+  function interiorKind(): "none" | "arch" | "random" | "content" {
+    const i = shape.interior;
+    if (!i) return "none";
+    if (typeof i === "string") return "arch";
+    return "random" in i ? "random" : "content";
+  }
+  function setInteriorKind(kind: string) {
+    shape.interior =
+      kind === "arch"
+        ? ""
+        : kind === "random"
+          ? { random: randoms[0]?.id ?? 0 }
+          : kind === "content"
+            ? { content: contentTypes[0]?.id ?? 0 }
+            : null;
   }
 
   const archNames = $derived(index ? Object.keys(index.arches).sort() : []);
@@ -132,6 +208,10 @@
             typeof p === "string" ? p.trim() || null : p,
           ),
           joins: joinsText.split(/[\s,]+/).filter(Boolean),
+          interior:
+            typeof shape.interior === "string"
+              ? shape.interior.trim() || null
+              : (shape.interior ?? null),
         };
       }
       const copy = asCopy || !canSave;
@@ -323,6 +403,56 @@
         Also joins to (arch names, e.g. doors)
         <input bind:value={joinsText} placeholder="door_1 door_2" />
       </label>
+      <div class="interior">
+        <label
+          title="A rectangle drawn with Shift (filled) gets the walls on its edge and this inside"
+        >
+          Inside filled rectangles
+          <select
+            value={interiorKind()}
+            onchange={(e) => setInteriorKind(e.currentTarget.value)}
+          >
+            <option value="none">nothing (walls everywhere)</option>
+            <option value="arch">an arch</option>
+            <option value="random" disabled={randoms.length === 0}>
+              a random group
+            </option>
+            <option value="content" disabled={contentTypes.length === 0}>
+              a content type, to generate
+            </option>
+          </select>
+        </label>
+        {#if typeof shape.interior === "string"}
+          <input
+            value={shape.interior}
+            list="cfedit-arch-names"
+            aria-label="Interior arch"
+            oninput={(e) => (shape.interior = e.currentTarget.value)}
+          />
+        {:else if shape.interior && "random" in shape.interior}
+          <select
+            aria-label="Interior random group"
+            value={String(shape.interior.random)}
+            onchange={(e) =>
+              (shape.interior = { random: Number(e.currentTarget.value) })}
+          >
+            {#each randoms as r (r.id)}
+              <option value={String(r.id)}>{r.name}</option>
+            {/each}
+          </select>
+        {:else if shape.interior && "content" in shape.interior}
+          <select
+            aria-label="Interior content type"
+            value={String(shape.interior.content)}
+            onchange={(e) =>
+              (shape.interior = { content: Number(e.currentTarget.value) })}
+          >
+            {#each contentTypes as t (t.id)}
+              <option value={String(t.id)}>{t.name}</option>
+            {/each}
+          </select>
+        {/if}
+      </div>
       {#if emptySlots(shape).length > 0 && emptySlots(shape).length < 16}
         <p class="warn">
           Empty: {emptySlots(shape).join(", ")}.
@@ -363,8 +493,36 @@
       {#if editing.id !== undefined}
         <p class="muted">
           {examplesOf} example{examplesOf === 1 ? "" : "s"} label tiles with this
-          type.
+          type or its sub-types.
         </p>
+      {/if}
+      {#if learned.length > 0}
+        <details class="learned">
+          <summary>What the examples teach</summary>
+          <p class="muted small">
+            The tiles Generate may use, how often, and what the examples showed
+            next to each. A side with nothing seen allows anything.
+          </p>
+          {#each learned as l (l.type)}
+            {#if learned.length > 1}<h4>{l.type}</h4>{/if}
+            <ul>
+              {#each l.tiles as t, i (i)}
+                <li>
+                  <strong>{t.key}</strong>
+                  <span class="muted">{Math.round(t.share * 100)}%</span>
+                  <dl>
+                    {#each DIRECTIONS as dir, d (dir)}
+                      <dt>{dir}</dt>
+                      <dd class:muted={!t.sides[d]}>
+                        {t.sides[d] ?? "anything"}
+                      </dd>
+                    {/each}
+                  </dl>
+                </li>
+              {/each}
+            </ul>
+          {/each}
+        </details>
       {/if}
     {:else if editing.kind === "example"}
       {@const ex = editing.data as Example}
@@ -534,5 +692,40 @@
     display: grid;
     gap: 8px;
     margin: 8px 0;
+  }
+  .interior {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+    margin: 8px 0;
+  }
+  .learned {
+    margin: 8px 0;
+    max-height: 40vh;
+    overflow: auto;
+  }
+  .learned ul {
+    padding-left: 18px;
+    margin: 4px 0;
+  }
+  .learned li {
+    margin-bottom: 6px;
+  }
+  .learned h4 {
+    margin: 8px 0 2px;
+  }
+  .learned dl {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 0 8px;
+    margin: 2px 0 0;
+    font-size: 12px;
+  }
+  .learned dt {
+    color: var(--muted);
+  }
+  .learned dd {
+    margin: 0;
   }
 </style>

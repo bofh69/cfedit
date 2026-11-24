@@ -14,7 +14,7 @@
 // Arches in a random or shape group are written as the group, so “a wall”
 // means any piece of that group.
 
-import type { ArchIndex } from "./api";
+import type { ArchIndex, EditorObject } from "./api";
 import { inRect, type Rect } from "./editor";
 import { isFloor, isMultiPart } from "./faces";
 import {
@@ -55,6 +55,8 @@ export interface Example {
 /** The content types painted on a copy, by tile (`"x,y"`). */
 export interface Overlay {
   cells: Record<string, number>;
+  /** Tiles Generate leaves as they are, even when painted. */
+  locked?: Record<string, 1>;
 }
 
 export type Types = Map<number, ContentType & { name: string }>;
@@ -92,10 +94,50 @@ export function contextKey(c: ExampleCell, tok: Token): string {
 }
 
 /** A tile key in words, for messages. */
-export function describeKey(key: string): string {
-  const body = key.slice(2).replace("/", " + ").replaceAll("|", ", ");
-  if (!body.replace(/[ +]/g, "")) return "an empty tile";
-  return body.replace(/^ \+ /, "").replace(/ \+ $/, "");
+export function describeKey(
+  key: string,
+  name: (token: string) => string = (t) => t,
+): string {
+  const parts = key
+    .slice(2)
+    .split("/")
+    .map((p) => p.split("|").filter(Boolean).map(name).join(", "))
+    .filter(Boolean);
+  return parts.length ? parts.join(" + ") : "an empty tile";
+}
+
+/**
+ * The tokens for the groups the user has: random groups by id, saved
+ * shape groups by id and built-in ones by family.
+ */
+export function libraryTokens(
+  objects: EditorObject[],
+  builtins: { family: string; group: ShapeGroup }[],
+  lookup: RandomLookup,
+): Token {
+  return groupTokens(
+    objects
+      .filter((o) => o.kind === "random")
+      .map((o) => ({ id: o.id, group: o.data as RandomGroup })),
+    [
+      ...objects
+        .filter((o) => o.kind === "shape")
+        .map((o) => ({ key: String(o.id), group: o.data as ShapeGroup })),
+      ...builtins.map((b) => ({ key: b.family, group: b.group })),
+    ],
+    lookup,
+  );
+}
+
+/** A group token in words: “bwall walls”, or the group's name. */
+export function tokenName(objects: EditorObject[]): (t: string) => string {
+  return (t) => {
+    const m = /^(random|shape):(.*)$/.exec(t);
+    if (!m) return t;
+    const saved = objects.find((o) => String(o.id) === m[2]);
+    if (m[1] === "random") return `${saved?.name ?? "?"} (random group)`;
+    return saved ? `${saved.name} (shape group)` : `${m[2]} walls`;
+  };
 }
 
 /** A type and all its sub-types, at any depth. */
@@ -207,6 +249,7 @@ export function buildProblem(
   cells: Cell[],
   fixedAt: (x: number, y: number) => ExampleCell | null,
   tok: Token,
+  nameOf: (token: string) => string = (t) => t,
 ): Built {
   const n = rules.keys.length;
   const W = wordsFor(n);
@@ -288,7 +331,7 @@ export function buildProblem(
       }
       if (!any)
         return {
-          error: `Nothing in the examples of “${name}” may have ${describeKey(key)} to the ${DIRECTIONS[d]}.`,
+          error: `Nothing in the examples of “${name}” may have ${describeKey(key, nameOf)} to the ${DIRECTIONS[d]}.`,
           x: c.x,
           y: c.y,
         };

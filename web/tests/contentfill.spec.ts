@@ -8,7 +8,9 @@ import {
   descendants,
   groupTokens,
   learn,
+  libraryTokens,
   placeTiles,
+  tokenName,
   snapshot,
   type Cell,
   type Example,
@@ -225,5 +227,41 @@ describe("content-type fill", () => {
     expect(t("stone")).toBe("stone");
     expect(describeKey("O:wall|chair")).toBe("wall, chair");
     expect(describeKey("F:")).toBe("an empty tile");
+  });
+
+  it("names groups in messages", () => {
+    const objects = [
+      {
+        id: 12,
+        kind: "random",
+        name: "Wood planks",
+        data: { entries: [{ arch: "wood", weight: 1 }] },
+      },
+      {
+        id: 13,
+        kind: "shape",
+        name: "Hedge",
+        data: { slots: ["hedge", ...Array(15).fill(null)] },
+      },
+    ] as unknown as Parameters<typeof libraryTokens>[0];
+    const tok = libraryTokens(
+      objects,
+      [
+        {
+          family: "stwall",
+          group: { slots: ["stwall_0", ...Array(15).fill(null)] },
+        },
+      ],
+      () => undefined,
+    );
+    expect(tok("wood")).toBe("random:12");
+    expect(tok("hedge")).toBe("shape:13");
+    expect(tok("stwall_0")).toBe("shape:stwall");
+    const name = tokenName(objects);
+    expect(describeKey("A:random:12/shape:stwall|chair", name)).toBe(
+      "Wood planks (random group) + stwall walls, chair",
+    );
+    expect(describeKey("O:shape:13", name)).toBe("Hedge (shape group)");
+    expect(describeKey("A:/", name)).toBe("an empty tile");
   });
 });

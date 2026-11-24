@@ -164,7 +164,11 @@
       case "prefab":
         return savedTitle(b.id);
       case "content":
-        return b.id === 0 ? "Clear the overlay" : savedTitle(b.id);
+        return b.id === 0
+          ? "Clear the overlay"
+          : b.id === -1
+            ? "Lock tiles"
+            : savedTitle(b.id);
     }
   }
 
@@ -470,10 +474,21 @@
         <button
           class="pick"
           onclick={() => onchoose(clear)}
-          title="Take content types off the tiles you paint"
+          title="Take content types and locks off the tiles you paint"
         >
           <span class="swatch clear"></span>
           <span class="name">Clear</span>
+        </button>
+      </li>
+      {@const lock = contentBrush(-1)}
+      <li class:selected={sameBrush(brush, lock)}>
+        <button
+          class="pick"
+          onclick={() => onchoose(lock)}
+          title="Lock the tiles you paint: Generate leaves them as they are"
+        >
+          <span class="swatch lock" aria-hidden="true">🔒</span>
+          <span class="name">Lock</span>
         </button>
       </li>
     {/if}
@@ -892,5 +907,11 @@
   }
   .static {
     cursor: default;
+  }
+  .swatch.lock {
+    border: 0;
+    font-size: 11px;
+    line-height: 14px;
+    text-align: center;
   }
 </style>

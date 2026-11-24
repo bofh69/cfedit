@@ -15,7 +15,8 @@
     byTile,
     cellOf,
     DIRECTIONS,
-    groupTokens,
+    libraryTokens,
+    tokenName,
     learn,
     placeTiles,
     region,
@@ -150,7 +151,7 @@
       id: "rect",
       label: "Rect",
       key: "r",
-      hint: "Drag to draw a rectangle with the brush; hold Shift to fill it",
+      hint: "Drag to draw a rectangle with the brush; hold Shift to fill it (a shape group with an inside puts walls round the edge and its inside within)",
     },
     {
       id: "erase",
@@ -279,6 +280,7 @@
     if (brush.kind === "shape" && "family" in brush) return brush.family;
     if (brush.kind === "object") return presetObject(brush).arch;
     if (brush.kind === "content" && brush.id === 0) return "Clear";
+    if (brush.kind === "content" && brush.id === -1) return "Lock";
     const id = brush.id;
     return library.objects.find((o) => o.id === id)?.name ?? "(deleted)";
   });
@@ -327,8 +329,13 @@
     };
   });
   let recent = $state<string[]>(loadRecent());
-  let undo = $state.raw<MapDocument[]>([]);
-  let redo = $state.raw<MapDocument[]>([]);
+  /** A state to go back to: the map and the content types painted on it. */
+  interface Step {
+    doc: MapDocument;
+    overlay: Overlay;
+  }
+  let undo = $state.raw<Step[]>([]);
+  let redo = $state.raw<Step[]>([]);
   let selection = $state<Rect | null>(null);
   /** Where a selection being dragged with the Move tool would land. */
   let ghost = $state<Rect | null>(null);
@@ -367,8 +374,11 @@
     copyOverlay(id)
       .then((o) => {
         if (!live) return;
-        const cells = (o as Partial<Overlay>).cells;
-        overlay = { cells: cells && typeof cells === "object" ? cells : {} };
+        const { cells, locked } = o as Partial<Overlay>;
+        overlay = {
+          cells: cells && typeof cells === "object" ? cells : {},
+          locked: locked && typeof locked === "object" ? locked : {},
+        };
         overlayLoaded = true;
       })
       .catch((e: Error) => {
@@ -414,26 +424,48 @@
     ),
   );
   const paintedCount = $derived(Object.keys(overlay.cells).length);
-  const overlayTiles = $derived(
-    showTypes
-      ? Object.entries(overlay.cells).flatMap(([k, id]) => {
-          const t = types.get(id);
-          if (!t) return [];
-          const [x, y] = k.split(",").map(Number) as [number, number];
-          return [{ x, y, colour: t.colour }];
-        })
-      : [],
-  );
+  const lockedCount = $derived(Object.keys(overlay.locked ?? {}).length);
+  const overlayTiles = $derived.by(() => {
+    if (!showTypes) return [];
+    const at = new Map<
+      string,
+      { x: number; y: number; colour?: string; locked?: boolean }
+    >();
+    const tile = (k: string) => {
+      let t = at.get(k);
+      if (!t) {
+        const [x, y] = k.split(",").map(Number) as [number, number];
+        at.set(k, (t = { x, y }));
+      }
+      return t;
+    };
+    for (const [k, id] of Object.entries(overlay.cells)) {
+      const t = types.get(id);
+      if (t) tile(k).colour = t.colour;
+    }
+    for (const k of Object.keys(overlay.locked ?? {})) tile(k).locked = true;
+    return [...at.values()];
+  });
 
-  /** Paints (or with id 0 clears) a content type on tiles. */
+  /**
+   * Paints a content type on tiles; id 0 takes types and locks off, and
+   * id -1 locks the tiles.
+   */
   function paintTypes(tiles: { x: number; y: number }[], id: number) {
     const cells = { ...overlay.cells };
+    const locked = { ...overlay.locked };
     let changed = false;
     for (const { x, y } of tiles) {
       const k = `${x},${y}`;
       if (id === 0) {
-        if (k in cells) {
+        if (k in cells || k in locked) {
           delete cells[k];
+          delete locked[k];
+          changed = true;
+        }
+      } else if (id === -1) {
+        if (!(k in locked)) {
+          locked[k] = 1;
           changed = true;
         }
       } else if (cells[k] !== id) {
@@ -441,7 +473,7 @@
         changed = true;
       }
     }
-    if (changed) overlayChanged({ cells });
+    if (changed) overlayChanged({ cells, locked });
   }
 
   /** Fills the area like the Fill tool would, on the overlay. */
@@ -460,18 +492,7 @@
 
   /** Arches in groups count as their group in examples. */
   function tokens() {
-    return groupTokens(
-      library.objects
-        .filter((o) => o.kind === "random")
-        .map((o) => ({ id: o.id, group: o.data as RandomGroup })),
-      [
-        ...library.objects
-          .filter((o) => o.kind === "shape")
-          .map((o) => ({ key: String(o.id), group: o.data as ShapeGroup })),
-        ...builtins.map((b) => ({ key: b.family, group: b.group })),
-      ],
-      randomGroup,
-    );
+    return libraryTokens(library.objects, builtins, randomGroup);
   }
 
   /**
@@ -482,8 +503,10 @@
     if (!doc || !view || generating) return;
     notice = null;
     failed = [];
+    const locked = overlay.locked ?? {};
     let cells: Cell[] = Object.entries(overlay.cells).flatMap(([k, type]) => {
-      if (!types.has(type)) return [];
+      // Locked tiles stay as they are, and constrain their neighbours.
+      if (!types.has(type) || k in locked) return [];
       const [x, y] = k.split(",").map(Number) as [number, number];
       if (x >= view.width || y >= view.height) return [];
       return [{ x, y, type }];
@@ -493,7 +516,9 @@
       cells = cells.filter((c) => inRect(sel, c.x, c.y));
     if (cells.length === 0) {
       notice =
-        "Paint content types on the map first (Types tab), then Generate.";
+        lockedCount > 0 && paintedCount > 0
+          ? "Every painted tile is locked; unlock some to generate them."
+          : "Paint content types on the map first (Types tab), then Generate.";
       return;
     }
     const tok = tokens();
@@ -513,6 +538,7 @@
           ? null
           : cellOf(tiles.get(`${x},${y}`) ?? [], index),
       tok,
+      tokenName(library.objects),
     );
     if ("error" in built) {
       notice = `${built.error} (tile ${built.x}, ${built.y})`;
@@ -572,14 +598,24 @@
   function clearOverlay() {
     const sel = selection;
     if (sel) {
-      const tiles = Object.keys(overlay.cells)
+      const tiles = [
+        ...new Set([
+          ...Object.keys(overlay.cells),
+          ...Object.keys(overlay.locked ?? {}),
+        ]),
+      ]
         .map((k) => k.split(",").map(Number) as [number, number])
         .filter(([x, y]) => inRect(sel, x, y))
         .map(([x, y]) => ({ x, y }));
-      if (tiles.length > 0) return paintTypes(tiles, 0);
+      if (tiles.length > 0) {
+        const was = overlay;
+        paintTypes(tiles, 0);
+        return commit(doc!, was);
+      }
     }
-    if (!confirm("Take the content types off every tile?")) return;
-    overlayChanged({ cells: {} });
+    const was = overlay;
+    overlayChanged({ cells: {}, locked: {} });
+    commit(doc!, was);
   }
 
   /** Saves the selection, with the types painted on it, as an example. */
@@ -612,6 +648,7 @@
 
   let lastEmitted: string | null = null;
   let strokeStart: MapDocument | null = null;
+  let strokeOverlay: Overlay = { cells: {} };
 
   const view = $derived(doc?.view() ?? null);
   const stack = $derived(
@@ -692,17 +729,28 @@
     onchange?.(lastEmitted);
   }
 
-  /** Records `before` for undo after a finished edit. */
-  function commit(before: MapDocument) {
+  /**
+   * Records the state before a finished edit for undo: the map, and the
+   * painted content types when the edit changed those.
+   */
+  function commit(before: MapDocument, overlayBefore: Overlay = overlay) {
     lastRoll = pendingRoll;
     pendingRoll = null;
-    if (!doc || doc === before) {
+    if (!doc || (doc === before && overlay === overlayBefore)) {
       lastRoll = null;
       return;
     }
-    undo = [...undo.slice(-199), before];
+    undo = [...undo.slice(-199), { doc: before, overlay: overlayBefore }];
     redo = [];
-    emit();
+    if (doc !== before) emit();
+  }
+
+  /** Goes to a state from the undo or redo list. */
+  function restore(step: Step) {
+    const changed = step.doc !== doc;
+    doc = step.doc;
+    if (step.overlay !== overlay) overlayChanged(step.overlay);
+    if (changed) emit();
   }
 
   function edit(change: (d: MapDocument) => MapDocument) {
@@ -716,20 +764,18 @@
     lastRoll = null;
     const prev = undo.at(-1);
     if (!prev || !doc) return;
-    redo = [...redo, doc];
+    redo = [...redo, { doc, overlay }];
     undo = undo.slice(0, -1);
-    doc = prev;
-    emit();
+    restore(prev);
   }
 
   function redoStep() {
     lastRoll = null;
     const next = redo.at(-1);
     if (!next || !doc) return;
-    undo = [...undo, doc];
+    undo = [...undo, { doc, overlay }];
     redo = redo.slice(0, -1);
-    doc = next;
-    emit();
+    restore(next);
   }
 
   /**
@@ -744,6 +790,7 @@
     const { x, y } = e;
     if (e.kind === "down") {
       strokeStart = doc;
+      strokeOverlay = overlay;
       staleNotice = notice;
       strokeRandom = rng((Math.random() * 2 ** 32) >>> 0);
     }
@@ -801,7 +848,7 @@
           ghost = null;
           anchor = null;
           drawTiles(tiles);
-          if (strokeStart) commit(strokeStart);
+          if (strokeStart) commit(strokeStart, strokeOverlay);
           strokeStart = null;
         }
       }
@@ -839,7 +886,7 @@
         }
       }
       if (e.kind === "up" && strokeStart) {
-        commit(strokeStart);
+        commit(strokeStart, strokeOverlay);
         strokeStart = null;
       }
       return;
@@ -867,7 +914,7 @@
       }
     }
     if (e.kind === "up" && strokeStart) {
-      commit(strokeStart);
+      commit(strokeStart, strokeOverlay);
       strokeStart = null;
     }
   }
@@ -918,7 +965,12 @@
   function rolls(b: Brush | null): boolean {
     if (b?.kind === "random") return true;
     const g = shapeOf(b);
-    return !!g?.slots.some((p) => p && typeof p === "object");
+    return (
+      !!g?.slots.some((p) => p && typeof p === "object") ||
+      (!!g?.interior &&
+        typeof g.interior === "object" &&
+        "random" in g.interior)
+    );
   }
 
   /** The tiles of a line or rectangle, as a shaped selection. */
@@ -948,10 +1000,38 @@
       notice = "Prefabs are stamped one at a time with the Paint tool.";
       return;
     }
+    const all = r.tiles ?? new Set<string>();
+    // A shape group with an interior draws walls on the edge of a filled
+    // area and the interior inside: the tiles whose four neighbours are in
+    // the area too.
+    const inside = shapeOf(brush)?.interior;
+    const inner: { x: number; y: number }[] = [];
+    const edge: { x: number; y: number }[] = [];
+    for (const t of all) {
+      const [x, y] = t.split(",").map(Number) as [number, number];
+      const surrounded =
+        all.has(`${x},${y - 1}`) &&
+        all.has(`${x + 1},${y}`) &&
+        all.has(`${x},${y + 1}`) &&
+        all.has(`${x - 1},${y}`);
+      (inside && surrounded ? inner : edge).push({ x, y });
+    }
     const run = () => {
-      for (const t of r.tiles ?? []) {
-        const [tx, ty] = t.split(",").map(Number) as [number, number];
-        paintWithBrush(tx, ty, false);
+      for (const t of edge) paintWithBrush(t.x, t.y, false);
+      if (!inside || inner.length === 0 || !doc) return;
+      if (typeof inside === "object" && "content" in inside) {
+        paintTypes(inner, inside.content);
+        return;
+      }
+      for (const t of inner) {
+        const a =
+          typeof inside === "string"
+            ? inside
+            : (() => {
+                const g = randomGroup(inside.random);
+                return g && pickRandom(g, strokeRandom);
+              })();
+        if (a) doc = paint(doc, a, t.x, t.y, index);
       }
     };
     if (!brush) {
@@ -966,7 +1046,7 @@
     const again = lastRoll;
     const before = undo.at(-1);
     if (!again || !before) return;
-    doc = before;
+    doc = before.doc;
     strokeRandom = rng((Math.random() * 2 ** 32) >>> 0);
     again();
     pendingRoll = null;
@@ -1617,10 +1697,12 @@
       {TOOLS.find((t) => t.id === tool)?.hint}.
     </p>
   {/if}
-  {#if !readonly && (paintedCount > 0 || brush?.kind === "content")}
+  {#if !readonly && (paintedCount + lockedCount > 0 || brush?.kind === "content")}
     <div class="genbar" role="toolbar" aria-label="Content types">
       <span class="muted">
-        {paintedCount} tile{paintedCount === 1 ? "" : "s"} painted with content types
+        {paintedCount} tile{paintedCount === 1 ? "" : "s"} painted with content types{lockedCount
+          ? `, ${lockedCount} locked`
+          : ""}
       </span>
       <button
         onclick={generate}
@@ -1640,8 +1722,8 @@
       {/if}
       <button
         onclick={clearOverlay}
-        disabled={paintedCount === 0}
-        title="Take the content types off the selection, or off the whole map"
+        disabled={paintedCount + lockedCount === 0}
+        title="Take content types and locks off the selection, or off the whole map"
       >
         Clear types
       </button>

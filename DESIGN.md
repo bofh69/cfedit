@@ -439,7 +439,7 @@ Instead of choosing arches, the user paints *what kind of content* an area shoul
 
 - A type can have sub-types, e.g. `floor` → `wood floor`, `stone floor`, `marble floor`. Painting `floor` lets the solver pick a sub-type; painting `stone floor` fixes it.
 - Each type says which map layers it fills, e.g. only the floor layer, or floor plus floor decorations. Other layers are left alone.
-- A shape group's interior slot can hold a content type instead of an arch, so the inside of a drawn shape is painted with that type and generated.
+- A shape group's interior slot can hold a content type instead of an arch, so the inside of a drawn shape is painted with that type and generated. The interior is used when a filled rectangle is drawn with the group: tiles whose four neighbours are all in the rectangle get the interior, the rest get wall pieces.
 
 **Examples** teach the rules.
 

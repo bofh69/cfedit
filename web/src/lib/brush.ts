@@ -16,7 +16,7 @@ export type Brush =
   | { kind: "object"; lines: string[] }
   /**
    * A content type (by id) to paint on the overlay for content-type fill;
-   * id 0 clears the overlay.
+   * id 0 clears the overlay and -1 locks tiles.
    */
   | { kind: "content"; id: number };
 
