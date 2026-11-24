@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# Builds cfedit and starts it against local clones of crossfire-maps and
+# crossfire-arch, for local testing.
+#
+#   scripts/run-local.sh           build the web client and server, then
+#                                  serve everything on one port
+#   scripts/run-local.sh --dev     run the server plus Vite's dev server,
+#                                  which reloads the client on every change
+#   scripts/run-local.sh --clone   clone missing map/arch repositories first
+#
+# Environment:
+#   CF_MAPS_DIR   crossfire-maps clone (default: ../crossfire-maps)
+#   CF_ARCH_DIR   crossfire-arch clone (default: ../crossfire-arch)
+#   PORT          server port (default: 8080); --dev serves the client on 5173
+#   RELEASE=1     build the server in release mode
+
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$root"
+
+dev=0
+clone=0
+for arg in "$@"; do
+    case "$arg" in
+        --dev) dev=1 ;;
+        --clone) clone=1 ;;
+        -h|--help) sed -n '2,/^[^#]/{/^#/p}' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) echo "unknown option: $arg (try --help)" >&2; exit 2 ;;
+    esac
+done
+
+maps="${CF_MAPS_DIR:-$root/../crossfire-maps}"
+arch="${CF_ARCH_DIR:-$root/../crossfire-arch}"
+port="${PORT:-8080}"
+
+for tool in git cargo npm; do
+    command -v "$tool" >/dev/null || { echo "error: $tool is not installed" >&2; exit 1; }
+done
+
+check_repo() {
+    local dir="$1" name="$2"
+    if [[ -d "$dir/.git" ]]; then
+        return
+    fi
+    if [[ $clone == 1 ]]; then
+        echo "==> Cloning $name into $dir"
+        git clone --depth 1 "https://git.code.sf.net/p/crossfire/$name" "$dir"
+    else
+        echo "error: no git clone of $name at $dir" >&2
+        echo "       set the path with ${3}=..., or run with --clone" >&2
+        exit 1
+    fi
+}
+check_repo "$maps" crossfire-maps CF_MAPS_DIR
+check_repo "$arch" crossfire-arch CF_ARCH_DIR
+maps="$(cd "$maps" && pwd)"
+arch="$(cd "$arch" && pwd)"
+
+echo "==> Installing web client dependencies"
+if [[ ! -d web/node_modules || web/package-lock.json -nt web/node_modules/.package-lock.json ]]; then
+    (cd web && npm ci --no-audit --no-fund)
+else
+    echo "    up to date"
+fi
+
+if [[ $dev == 0 ]]; then
+    echo "==> Building web client"
+    (cd web && npm run build)
+fi
+
+echo "==> Building server"
+profile_flag=()
+bin="target/debug/cfedit-server"
+if [[ "${RELEASE:-0}" == 1 ]]; then
+    profile_flag=(--release)
+    bin="target/release/cfedit-server"
+fi
+cargo build -p cfedit-server "${profile_flag[@]}"
+
+# The config lives under target/ so it is never committed.
+config="target/run-local.toml"
+{
+    echo "listen = \"127.0.0.1:$port\""
+    if [[ $dev == 0 ]]; then
+        echo "web_dir = \"$root/web/dist\""
+    fi
+    echo
+    echo "[[repository]]"
+    echo "name = \"crossfire-maps\""
+    echo "path = \"$maps\""
+    echo "mount = \"maps\""
+    echo
+    echo "[[repository]]"
+    echo "name = \"crossfire-arch\""
+    echo "path = \"$arch\""
+    echo "mount = \"arch\""
+    echo "arches = true"
+} > "$config"
+
+if [[ $dev == 0 ]]; then
+    echo "==> Starting cfedit on http://127.0.0.1:$port/ (Ctrl-C to stop)"
+    exec "$bin" "$config"
+fi
+
+# Dev mode: the server in the background, Vite in the foreground, and both
+# stopped together.
+"$bin" "$config" &
+server=$!
+trap 'kill "$server" 2>/dev/null || true' EXIT INT TERM
+echo "==> API on http://127.0.0.1:$port/, client on http://127.0.0.1:5173/ (Ctrl-C to stop)"
+cd web
+CFEDIT_API="http://127.0.0.1:$port" npx vite --host 127.0.0.1 --port 5173 --strictPort

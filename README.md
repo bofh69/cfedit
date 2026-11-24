@@ -16,17 +16,23 @@ There are no users, permissions, private copies, reviews or sync yet. Every file
 
 ## Running it
 
-You need Rust (stable), Node.js 22 and git, plus working clones of [crossfire-maps](https://sourceforge.net/p/crossfire/crossfire-maps/) and [crossfire-arch](https://sourceforge.net/p/crossfire/crossfire-arch/).
+You need Rust (stable), Node.js 22 and git, plus git clones of [crossfire-maps](https://sourceforge.net/p/crossfire/crossfire-maps/) and [crossfire-arch](https://sourceforge.net/p/crossfire/crossfire-arch/). By default they are expected next to this repository (`../crossfire-maps`, `../crossfire-arch`).
 
 ```bash
-cd web && npm ci && npm run build && cd ..
-cp cfedit.example.toml cfedit.toml   # then set the repository paths
-cargo run -p cfedit-server -- cfedit.toml
+scripts/run-local.sh
 ```
 
-Then open http://127.0.0.1:8080/.
+This installs the web client's dependencies, builds the client and the server, writes a config to `target/run-local.toml`, and serves everything on http://127.0.0.1:8080/.
 
-For client development, leave `web_dir` out of the config, run the server, and run `npm run dev` in `web/`. Vite proxies `/api` to the server (override with `CFEDIT_API`).
+```bash
+scripts/run-local.sh --dev
+```
+
+Runs the server plus Vite's dev server on http://127.0.0.1:5173/, which reloads the client on every change. Ctrl-C stops both.
+
+Other options: `--clone` clones missing map/arch repositories, `CF_MAPS_DIR` and `CF_ARCH_DIR` point at clones elsewhere, `PORT` changes the server port, and `RELEASE=1` builds the server in release mode. See `scripts/run-local.sh --help`.
+
+To run it by hand instead, copy `cfedit.example.toml` to `cfedit.toml`, set the repository paths, build the client with `npm ci && npm run build` in `web/`, and run `cargo run -p cfedit-server -- cfedit.toml`.
 
 ## API (so far)
 
