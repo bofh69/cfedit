@@ -180,6 +180,8 @@
    */
   const linksJson = $derived.by(() => {
     const here: Link[] = [];
+    // `path` is the map an exit leads to; exits without one (random maps,
+    // paths outside the repository) lead to no map here.
     const away: { x: number; y: number; path?: string }[] = [];
     const add = (t: { x: number; y: number }) => {
       for (const { exit } of exitsAt(t)) {
@@ -614,15 +616,16 @@
       here: Link[];
       away: { x: number; y: number; path?: string }[];
     };
+    const missing = (t: { path?: string }) =>
+      !t.path || exists[t.path] === false;
     // Exits: an arrow from each exit to where it leads on this map, and a
     // ring on exits that lead to other maps.
     ctx.strokeStyle = "#4ad7ff";
     ctx.fillStyle = "#4ad7ff";
     ctx.lineWidth = 2;
     for (const t of links.away) {
-      // Red for exits to maps that are not in the repository.
-      ctx.strokeStyle =
-        t.path && exists[t.path] === false ? "#ff5a4a" : "#4ad7ff";
+      // Red for exits that lead to no map in the repository.
+      ctx.strokeStyle = missing(t) ? "#ff5a4a" : "#4ad7ff";
       ctx.beginPath();
       ctx.arc((t.x + 0.5) * s, (t.y + 0.5) * s, s * 0.35, 0, 2 * Math.PI);
       ctx.stroke();
@@ -923,7 +926,8 @@
                       <span class="missing">(no such map)</span>
                     {/if}
                   {:else}
-                    leads to {exit.target} (not a map in the repository)
+                    leads to {exit.target}
+                    <span class="missing">(not a map in the repository)</span>
                   {/if}
                 </div>
               {/each}
