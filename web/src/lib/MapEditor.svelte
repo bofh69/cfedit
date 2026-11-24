@@ -6,6 +6,7 @@
 
 <script lang="ts">
   import BrushPanel from "./BrushPanel.svelte";
+  import IconButton from "./IconButton.svelte";
   import ObjectForm from "./ObjectForm.svelte";
   import MapCanvas from "./MapCanvas.svelte";
   import { copyOverlay, faceUrl, saveCopyOverlay, type ArchIndex } from "./api";
@@ -1507,13 +1508,14 @@
   {#if !readonly}
     <div class="toolbar" role="toolbar" aria-label="Map tools">
       {#each TOOLS as t (t.id)}
-        <button
-          class:active={tool === t.id}
+        <IconButton
+          icon={t.id}
+          label={t.label}
+          shortcut={t.key.toUpperCase()}
+          hint={`${t.hint}.`}
+          active={tool === t.id}
           onclick={() => (tool = t.id)}
-          title={`${t.hint} (${t.key.toUpperCase()})`}
-        >
-          {t.label}
-        </button>
+        />
       {/each}
       {#if tool === "wand"}
         <label title="What the wand compares">
@@ -1540,20 +1542,20 @@
         </label>
       {/if}
       <span class="sep"></span>
-      <button
-        onclick={undoStep}
+      <IconButton
+        icon="undo"
+        label="Undo"
+        shortcut="Ctrl+Z"
         disabled={undo.length === 0}
-        title="Undo (Ctrl+Z)"
-      >
-        Undo
-      </button>
-      <button
-        onclick={redoStep}
+        onclick={undoStep}
+      />
+      <IconButton
+        icon="redo"
+        label="Redo"
+        shortcut="Ctrl+Shift+Z"
         disabled={redo.length === 0}
-        title="Redo (Ctrl+Shift+Z)"
-      >
-        Redo
-      </button>
+        onclick={redoStep}
+      />
       {#if lastRoll}
         <button
           onclick={reroll}
@@ -1951,11 +1953,6 @@
     background: var(--panel);
     border-radius: 6px;
     padding: 4px 10px;
-  }
-  .toolbar button.active {
-    background: var(--accent);
-    border-color: var(--accent);
-    color: white;
   }
   .sep {
     width: 12px;
