@@ -187,6 +187,24 @@ async fn arch_index_and_faces() {
 }
 
 #[tokio::test]
+async fn arch_definitions() {
+    let (_dir, app) = setup_arches().await;
+    let (status, body) = get(&app, "/api/v1/arches/grass").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(
+        v["attrs"],
+        serde_json::json!([["face", "grass.111"], ["is_floor", "1"]])
+    );
+    assert_eq!(v["source"], "floor/grass.arc");
+    // A tail part is not an arch of its own.
+    let (status, _) = get(&app, "/api/v1/arches/titan_2").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = get(&app, "/api/v1/arches/nope").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn no_arch_repository() {
     let (_dir, app) = setup().await;
     let (status, _) = get(&app, "/api/v1/arches").await;

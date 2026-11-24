@@ -1,0 +1,185 @@
+#!/usr/bin/env python3
+"""Builds the editor's object type schema from a crossfire-server checkout.
+
+Usage: scripts/gen-type-schema.py [CROSSFIRE_SERVER_DIR] > web/src/lib/typeschema.json
+
+It reads:
+- doc/Developers/types/type_*.dox: one page per object type (generated from
+  Gridarta's types.xml), with the type's attributes, labels and descriptions;
+- common/loader.l: which map-file key sets which field or flag, and how its
+  value is read (integer, number, text, flag or movement types);
+- include/attack.h and include/spells.h: the bits of attacktype and the
+  spell paths.
+
+The output is JSON:
+  fields: key -> {kind, bits?}   kind is int, float, string, bool, move or bits
+  types:  [{page, name, type, when?, desc, attrs: [[key, label, text]]}]
+  texts:  descriptions, referred to by index so repeated ones are stored once
+"""
+
+import html
+import json
+import os
+import re
+import subprocess
+import sys
+
+root = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
+    os.path.dirname(__file__), "..", "..", "crossfire-server")
+
+
+def read(rel):
+    with open(os.path.join(root, rel), encoding="utf-8", errors="replace") as f:
+        return f.read()
+
+
+def clean(text):
+    text = re.sub(r"@ref\s+\S+\s+\"([^\"]*)\"", r"\1", text)
+    text = re.sub(r"@ref\s+(?:object|living)::(\w+)", r"\1", text)
+    text = re.sub(r"@ref\s+(\S+)", r"\1", text)
+    text = re.sub(r"<[^>]+>", " ", text)
+    return re.sub(r"\s+", " ", html.unescape(text)).strip()
+
+
+# ── loader.l: keys, their fields and value kinds ──────────────────────
+loader = read("common/loader.l")
+fields = {}
+flag_keys = {}
+lines = loader.splitlines()
+for i, line in enumerate(lines):
+    m = re.match(r"^\^(\w+)\{S\}\s*(.*)$", line)
+    if not m:
+        continue
+    key, rest = m.groups()
+    body = rest
+    if rest.strip().startswith("{"):
+        # A block: read on to its end.
+        depth = 0
+        for l in lines[i:]:
+            body += "\n" + l
+            depth += l.count("{") - l.count("}")
+            if depth <= 0 and l is not line:
+                break
+    flag = re.search(r"SET_OR_CLEAR_FLAG\(op,\s*(FLAG_\w+)", body)
+    if flag:
+        flag_keys.setdefault(flag.group(1), key)
+        kind = "bool"
+    elif "set_move(" in body:
+        kind = "move"
+    elif "FVAL" in body or "atof" in body:
+        kind = "float"
+    elif "IVAL" in body or "atol" in body:
+        kind = "int"
+    else:
+        kind = "string"
+    fields[key] = {"kind": kind}
+
+# Field names in the type pages that differ from their keys.
+FIELD_KEYS = {"Str": "str", "Dex": "dex", "Con": "con", "Wis": "wis",
+              "Cha": "cha", "Int": "int", "Pow": "pow"}
+
+
+def bits(header, prefix, skip=()):
+    out = []
+    for m in re.finditer(rf"#define\s+{prefix}(\w+)\s+(0x[0-9A-Fa-f]+)",
+                         read(header)):
+        name, value = m.groups()
+        if name in skip:
+            continue
+        out.append([int(value, 16), name.lower().replace("_", " ")])
+    return out
+
+
+ATTACK_BITS = bits("include/attack.h", "AT_", skip=("INTERNAL",))
+PATH_BITS = bits("include/spells.h", "PATH_")
+for key in ("attacktype",):
+    fields[key] = {"kind": "bits", "bits": ATTACK_BITS}
+for key in ("path_attuned", "path_repelled", "path_denied"):
+    fields[key] = {"kind": "bits", "bits": PATH_BITS}
+
+resist_keys = [k for k in fields if k.startswith("resist_")]
+
+
+def resist_key(label):
+    word = re.sub(r"[^a-z]", "", label.lower().replace("resist", "", 1)
+                  .split("%")[0])
+    for k in resist_keys:
+        s = k[len("resist_"):].replace("_", "")
+        if word.startswith(s) or s.startswith(word):
+            return k
+    return None
+
+
+# ── The type pages ─────────────────────────────────────────────────────
+texts = []
+text_index = {}
+
+
+def text_id(t):
+    if t not in text_index:
+        text_index[t] = len(texts)
+        texts.append(t)
+    return text_index[t]
+
+
+types = []
+tdir = os.path.join(root, "doc/Developers/types")
+for name in sorted(os.listdir(tdir)):
+    if not name.startswith("type_"):
+        continue
+    page = read(os.path.join("doc/Developers/types", name))
+    head = re.search(r"@page page_type_(\d+) (.*)", page)
+    if not head:
+        continue
+    number, title = int(head.group(1)), clean(head.group(2))
+    intro = page[head.end():page.find("Type defined by:")]
+    defined = page[page.find("Type defined by:"):page.find("# Attributes")]
+    t = re.search(r"object::type = (\d+)", defined)
+    when = []
+    for m in re.finditer(r"@ref (FLAG_\w+) (set|unset)", defined):
+        key = flag_keys.get(m.group(1))
+        if key:
+            when.append([key, m.group(2) == "set"])
+    attrs = []
+    for row in re.finditer(
+            r"<tr>\s*<td>(.*?)</td>\s*<td>(.*?)</td>\s*<td>(.*?)</td>\s*</tr>",
+            page, re.S):
+        label, field, desc = row.groups()
+        label = clean(label)
+        key = None
+        if m := re.search(r"(?:object|living)::(\w+)", field):
+            key = FIELD_KEYS.get(m.group(1), m.group(1))
+            if key == "resist":
+                key = resist_key(label)
+            elif key == "msg":
+                continue  # The message is edited on its own.
+        elif m := re.search(r"(FLAG_\w+)", field):
+            key = flag_keys.get(m.group(1))
+        elif m := re.search(r"page_custom_attribute_\w+ \"(\w+)\"", field):
+            key = m.group(1)
+            fields.setdefault(key, {"kind": "string"})
+        elif "page_connected" in field:
+            key = "connected"
+        if not key:
+            continue
+        attrs.append([key, label, text_id(clean(desc))])
+    entry = {"page": number, "name": title,
+             "type": int(t.group(1)) if t else 0,
+             "desc": clean(intro), "attrs": attrs}
+    if when:
+        entry["when"] = when
+    types.append(entry)
+
+used = {a[0] for t in types for a in t["attrs"]}
+try:
+    commit = subprocess.run(["git", "-C", root, "rev-parse", "--short", "HEAD"],
+                            capture_output=True, text=True).stdout.strip()
+except OSError:
+    commit = ""
+json.dump({
+    "source": f"crossfire-server {commit}".strip(),
+    "fields": {k: v for k, v in sorted(fields.items()) if k in used},
+    "types": types,
+    "texts": texts,
+}, sys.stdout, ensure_ascii=False, separators=(",", ":"))
+sys.stdout.write("\n")

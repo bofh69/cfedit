@@ -5,7 +5,12 @@ import { exitOf, resolveMapPath } from "../src/lib/exits";
 const index: ArchIndex = {
   commit: "c",
   tile_size: 32,
-  arches: { exit: { type: 66 }, teleporter: { type: 41 }, chest: {} },
+  arches: {
+    exit: { type: 66 },
+    stairs: { type: 66, dest: [-1, -1] },
+    teleporter: { type: 41 },
+    chest: {},
+  },
   animations: {},
   smooth_faces: {},
 };
@@ -92,6 +97,25 @@ describe("exitOf", () => {
       kind: "here",
       x: 4,
       y: 5,
+    });
+  });
+
+  it("takes unset coordinates from the arch", () => {
+    const o = obj("stairs", [["slaying", "inn"]]);
+    expect(exitOf(o, index, here, map)).toEqual({
+      kind: "map",
+      path: "maps/scorn/inn",
+    });
+    const set = obj("stairs", [
+      ["slaying", "inn"],
+      ["hp", "3"],
+      ["sp", "4"],
+    ]);
+    expect(exitOf(set, index, here, map)).toEqual({
+      kind: "map",
+      path: "maps/scorn/inn",
+      x: 3,
+      y: 4,
     });
   });
 

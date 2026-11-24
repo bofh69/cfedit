@@ -63,8 +63,10 @@ export function exitOf(
   const type = objectType(o, index);
   if (type !== EXIT && type !== TELEPORTER) return null;
   const slaying = attr(o, "slaying");
-  const hp = intAttr(o, "hp");
-  const sp = intAttr(o, "sp");
+  // Unset coordinates come from the arch; most exit arches say -1 -1.
+  const dest = index?.arches[o.arch]?.dest;
+  const hp = intAttr(o, "hp") ?? dest?.[0];
+  const sp = intAttr(o, "sp") ?? dest?.[1];
   if (!slaying) {
     // A teleporter without a path moves things on its own map; an exit
     // without one is closed.

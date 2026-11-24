@@ -186,3 +186,51 @@ describe("pickmap palettes", () => {
     ]);
   });
 });
+
+describe("type schema", () => {
+  it("chooses the page for an object's type and flags", async () => {
+    const { typeFor } = await import("../src/lib/typeschema");
+    const page = (p: number, type: number, when?: [string, boolean][]) => ({
+      page: p,
+      name: `page ${p}`,
+      type,
+      when,
+      desc: "",
+      attrs: [],
+    });
+    const schema = {
+      source: "",
+      fields: {},
+      texts: [],
+      types: [
+        page(0, 0),
+        page(214, 0, [["is_floor", true]]),
+        page(215, 0, [["alive", true]]),
+        page(66, 66),
+      ],
+    };
+    const flags = (set: string[]) => (k: string) => set.includes(k);
+    expect(typeFor(schema, 66, flags([]))?.page).toBe(66);
+    expect(typeFor(schema, 0, flags(["alive"]))?.page).toBe(215);
+    expect(typeFor(schema, 0, flags([]))?.page).toBe(0);
+    expect(typeFor(schema, 999, flags([]))?.page).toBe(0);
+  });
+
+  it("reads and writes movement types", async () => {
+    const { formatMoves, parseMoves } = await import("../src/lib/typeschema");
+    expect([...parseMoves("walk fly_low")]).toEqual(["walk", "fly_low"]);
+    expect(parseMoves("all -swim").has("swim")).toBe(false);
+    expect([...parseMoves("3")]).toEqual(["walk", "fly_low"]);
+    expect(formatMoves(parseMoves("all"))).toBe("all");
+    expect(formatMoves(new Set())).toBe("0");
+  });
+
+  it("loads the generated schema", async () => {
+    const { loadSchema } = await import("../src/lib/typeschema");
+    const s = await loadSchema();
+    const exit = s.types.find((t) => t.type === 66)!;
+    expect(exit.attrs.map((a) => a[0])).toContain("slaying");
+    expect(s.fields.move_on?.kind).toBe("move");
+    expect(s.fields.attacktype?.bits?.[0]).toEqual([1, "physical"]);
+  });
+});

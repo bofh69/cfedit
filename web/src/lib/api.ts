@@ -100,6 +100,8 @@ export interface ArchInfo {
   bounds?: [number, number, number, number];
   /** The object type, when not 0. */
   type?: number;
+  /** For exits: the destination x and y the arch sets (`-1 -1`: entry point). */
+  dest?: [number, number];
 }
 
 export interface ArchIndex {
@@ -319,4 +321,26 @@ export async function updateEditorObject(
 
 export async function deleteEditorObject(id: number): Promise<void> {
   await request(`${BASE}/editor-objects/${id}`, { method: "DELETE" });
+}
+
+export interface ArchDetail {
+  name: string;
+  /** The arch's own attributes, which map objects inherit. */
+  attrs: [string, string][];
+  msg?: string;
+  source: string;
+}
+
+const archDetails = new Map<string, Promise<ArchDetail | null>>();
+
+/** An arch's definition, or `null` when it is unknown; cached per arch. */
+export function archDetail(name: string): Promise<ArchDetail | null> {
+  let p = archDetails.get(name);
+  if (!p) {
+    p = fetch(`${BASE}/arches/${encodeURIComponent(name)}`)
+      .then((r) => (r.ok ? (r.json() as Promise<ArchDetail>) : null))
+      .catch(() => null);
+    archDetails.set(name, p);
+  }
+  return p;
 }

@@ -36,11 +36,16 @@ pub struct ArchInfo {
     /// to find exits and teleporters.
     #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
     pub kind: Option<i64>,
+    /// For exits and teleporters: the `hp` and `sp` (destination x and y)
+    /// the arch sets, which map objects inherit; `-1 -1` means the target
+    /// map's entry point.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dest: Option<[i64; 2]>,
 }
 
 /// Bump when the serialised index changes shape, so clients holding an
 /// index for the same commit fetch the new one.
-pub const INDEX_FORMAT: u32 = 3;
+pub const INDEX_FORMAT: u32 = 4;
 
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct ArchIndex {
@@ -57,6 +62,9 @@ pub struct ArchIndex {
     /// Face name to image path in the arch repository.
     #[serde(skip)]
     pub faces: BTreeMap<String, String>,
+    /// Arch name to the `.arc` file that defines it.
+    #[serde(skip)]
+    pub sources: BTreeMap<String, String>,
 }
 
 /// Splits `dir/wall_1.base.111.png` into the face name and image set.
@@ -134,9 +142,11 @@ pub fn add_face_file(
 }
 
 /// Adds the arches defined in one `.arc` file. Parse errors skip the file.
-pub fn add_arches(text: &str, arches: &mut BTreeMap<String, ArchInfo>) {
+/// Adds the arches defined in an `.arc` file; returns their names.
+pub fn add_arches(text: &str, arches: &mut BTreeMap<String, ArchInfo>) -> Vec<String> {
+    let mut names = Vec::new();
     let Ok(doc) = cf_formats::parse_as(text, FileKind::Arch) else {
-        return;
+        return names;
     };
     let mut head: Option<String> = None;
     let mut after_more = false;
@@ -160,15 +170,20 @@ pub fn add_arches(text: &str, arches: &mut BTreeMap<String, ArchInfo>) {
                             smoothlevel: Some(o.int_attr("smoothlevel", 0)).filter(|l| *l != 0),
                             bounds: None,
                             kind: Some(o.int_attr("type", 0)).filter(|t| *t != 0),
+                            dest: (matches!(o.int_attr("type", 0), 41 | 66)
+                                && (o.attr("hp").is_some() || o.attr("sp").is_some()))
+                            .then(|| [o.int_attr("hp", 0), o.int_attr("sp", 0)]),
                         },
                     );
                     head = Some(o.name.clone());
+                    names.push(o.name.clone());
                 }
                 after_more = false;
             }
             Item::Raw(_) => {}
         }
     }
+    names
 }
 
 #[cfg(test)]
@@ -216,7 +231,7 @@ mod tests {
     fn multipart_bounds() {
         let mut arches = BTreeMap::new();
         add_arches(
-            "Object big\nface big.x11\nend\nMore\nObject big_2\nx -1\nend\nMore\nObject big_3\ny 1\nend\nObject floor\nis_floor 1\nsmoothlevel 30\nend\nObject exit\ntype 66\nend\n",
+            "Object big\nface big.x11\nend\nMore\nObject big_2\nx -1\nend\nMore\nObject big_3\ny 1\nend\nObject floor\nis_floor 1\nsmoothlevel 30\nend\nObject exit\ntype 66\nhp -1\nsp -1\nend\n",
             &mut arches,
         );
         assert_eq!(arches["big"].face.as_deref(), Some("big.x11"));
@@ -227,6 +242,7 @@ mod tests {
         assert_eq!(arches["floor"].smoothlevel, Some(30));
         assert_eq!(arches["big"].smoothlevel, None);
         assert_eq!(arches["exit"].kind, Some(66));
+        assert_eq!(arches["exit"].dest, Some([-1, -1]));
         assert_eq!(arches["floor"].kind, None);
     }
 }

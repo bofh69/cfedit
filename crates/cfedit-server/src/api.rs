@@ -36,6 +36,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/history/{*path}", get(history))
         .route("/map/{*path}", get(map))
         .route("/arches", get(arches))
+        .route("/arches/{name}", get(arch_detail))
         .route("/faces/{face}", get(face))
         .route("/repositories/{name}/fetch", post(fetch))
         .route("/hooks/git/{name}", post(webhook))
@@ -291,7 +292,9 @@ async fn arch_index(state: &AppState) -> ApiResult<Arc<ArchIndex>> {
             continue;
         };
         if path.ends_with(".arc") {
-            archindex::add_arches(&text, &mut index.arches);
+            for name in archindex::add_arches(&text, &mut index.arches) {
+                index.sources.insert(name, path.clone());
+            }
         } else {
             archindex::add_face_file(&text, &mut index.animations, &mut index.smooth_faces);
         }
@@ -324,6 +327,74 @@ async fn arches(State(state): State<SharedState>, headers: HeaderMap) -> ApiResu
             (header::CACHE_CONTROL, "no-cache".to_string()),
         ],
         Json(index.as_ref().clone()),
+    )
+        .into_response())
+}
+
+#[derive(Serialize)]
+struct ArchDetail {
+    name: String,
+    /// The arch's own attributes, in file order.
+    attrs: Vec<(String, String)>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    msg: Option<String>,
+    /// The `.arc` file it is defined in.
+    source: String,
+}
+
+/// One arch's definition: what map objects of it inherit.
+async fn arch_detail(
+    State(state): State<SharedState>,
+    Path(name): Path<String>,
+) -> ApiResult<Response> {
+    let index = arch_index(&state).await?;
+    let source = index
+        .sources
+        .get(&name)
+        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "no such arch".into()))?;
+    let repo = state
+        .repositories
+        .iter()
+        .find(|r| r.arches)
+        .expect("checked in arch_index");
+    let bytes = repo.content(source, Some(&index.commit)).await?;
+    let text = String::from_utf8_lossy(&bytes);
+    let doc = cf_formats::parse_as(&text, cf_formats::FileKind::Arch)
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    // The head object, not a `More` part that happens to share the name.
+    let mut after_more = false;
+    let object = doc.items.iter().find_map(|item| match item {
+        cf_formats::Item::More(_) => {
+            after_more = true;
+            None
+        }
+        cf_formats::Item::Object(o) => {
+            let head = !after_more;
+            after_more = false;
+            (head && o.name == name).then_some(o)
+        }
+        cf_formats::Item::Raw(_) => None,
+    });
+    let o = object.ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "no such arch".into()))?;
+    let attrs = o
+        .body
+        .iter()
+        .filter_map(|f| match f {
+            cf_formats::Field::Attr { key, value, .. } => {
+                Some((key.clone(), value.clone().unwrap_or_default()))
+            }
+            _ => None,
+        })
+        .collect();
+    let detail = ArchDetail {
+        name: name.clone(),
+        attrs,
+        msg: o.block("msg"),
+        source: source.clone(),
+    };
+    Ok((
+        [(header::CACHE_CONTROL, "no-cache".to_string())],
+        Json(detail),
     )
         .into_response())
 }

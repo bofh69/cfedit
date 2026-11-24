@@ -6,6 +6,7 @@
 
 <script lang="ts">
   import BrushPanel from "./BrushPanel.svelte";
+  import ObjectForm from "./ObjectForm.svelte";
   import MapCanvas from "./MapCanvas.svelte";
   import { faceUrl, type ArchIndex } from "./api";
   import {
@@ -29,6 +30,7 @@
     type WandMatch,
   } from "./editor";
   import { objectType } from "./exits";
+  import { shapeRemap, turnClip, turnTiles, type Turn } from "./transform";
   import { lineTiles } from "./tiles";
   import { objectFace } from "./faces";
   import { presetObject, type Brush } from "./brush";
@@ -149,6 +151,25 @@
   let tool = $state<Tool>("select");
   let fillLayer = $state<FillLayer>("floor");
   let brush = $state<Brush | null>(null);
+  /** How the selected object's attributes are shown; kept per browser. */
+  let attrView = $state<"form" | "raw">(
+    (() => {
+      try {
+        return localStorage.getItem("cfedit.attrView") === "raw"
+          ? "raw"
+          : "form";
+      } catch {
+        return "form";
+      }
+    })(),
+  );
+  $effect(() => {
+    try {
+      localStorage.setItem("cfedit.attrView", attrView);
+    } catch {
+      // Not remembered.
+    }
+  });
   let wandMode = $state<"arch" | "group" | "type">("arch");
   let wandContiguous = $state(true);
   /** The selection when a Shift or Ctrl drag started, to add to or cut from. */
@@ -171,10 +192,59 @@
     return library.objects.find((o) => o.id === b.id && o.kind === "shape")
       ?.data as ShapeGroup | undefined;
   }
+  /** The prefab brush's clip, mirrored and rotated as the user asked. */
   function prefabOf(b: Brush | null): Clip | undefined {
     if (b?.kind !== "prefab") return undefined;
-    return library.objects.find((o) => o.id === b.id && o.kind === "prefab")
-      ?.data as Clip | undefined;
+    const clip = library.objects.find(
+      (o) => o.id === b.id && o.kind === "prefab",
+    )?.data as Clip | undefined;
+    return clip
+      ? prefabTurns.reduce((c, t) => turnClip(c, t, index, pieceRemap), clip)
+      : undefined;
+  }
+  /** Turns applied to the prefab brush before stamping; reset on a new brush. */
+  let prefabTurns = $state<Turn[]>([]);
+  /** Swaps wall pieces for the turned ones, for every known shape group. */
+  const pieceRemap = $derived(
+    shapeRemap([
+      ...library.objects
+        .filter((o) => o.kind === "shape")
+        .map((o) => o.data as ShapeGroup),
+      ...builtins.map((b) => b.group),
+    ]),
+  );
+
+  function turnSelection(turn: Turn) {
+    if (!doc || !view || !selection) return;
+    const r = selection;
+    const t = turnClip(copyIn(doc, r), turn, index, pieceRemap);
+    const next: Rect = {
+      x0: r.x0,
+      y0: r.y0,
+      x1: r.x0 + t.width - 1,
+      y1: r.y0 + t.height - 1,
+    };
+    if (next.x1 >= view.width || next.y1 >= view.height) {
+      notice = "Turned, the selection would not fit on the map.";
+      return;
+    }
+    if (r.tiles) {
+      const rel = [...r.tiles].map((k) => {
+        const [x, y] = k.split(",").map(Number) as [number, number];
+        return `${x - r.x0},${y - r.y0}`;
+      });
+      next.tiles = new Set(
+        [...turnTiles(rel, r.x1 - r.x0 + 1, r.y1 - r.y0 + 1, turn)].map((k) => {
+          const [x, y] = k.split(",").map(Number) as [number, number];
+          return `${x + r.x0},${y + r.y0}`;
+        }),
+      );
+    }
+    const w = view.width;
+    const h = view.height;
+    edit((d) => pasteAt(deleteIn(d, r), t, r.x0, r.y0, w, h, index).doc);
+    selection = next;
+    selectedId = null;
   }
   /** What the brush is called, for the toolbar. */
   const brushName = $derived.by(() => {
@@ -287,12 +357,14 @@
   function chooseBrush(b: Brush) {
     if (b.kind === "arch") return choose(b.arch);
     brush = b;
+    prefabTurns = [];
     if (tool === "pick" || tool === "select" || tool === "erase")
       tool = "paint";
   }
 
   function choose(a: string) {
     brush = { kind: "arch", arch: a };
+    prefabTurns = [];
     recent = [a, ...recent.filter((r) => r !== a)].slice(0, 16);
     try {
       localStorage.setItem("cfedit.recentArches", JSON.stringify(recent));
@@ -922,6 +994,29 @@
             </span>
           {/if}
           {brushName}
+          {#if brush?.kind === "prefab"}
+            <button
+              class="mini"
+              title="Mirror the prefab left to right before stamping"
+              onclick={() => (prefabTurns = [...prefabTurns, "flipX"])}
+            >
+              ↔
+            </button>
+            <button
+              class="mini"
+              title="Mirror the prefab top to bottom before stamping"
+              onclick={() => (prefabTurns = [...prefabTurns, "flipY"])}
+            >
+              ↕
+            </button>
+            <button
+              class="mini"
+              title="Rotate the prefab a quarter turn clockwise before stamping"
+              onclick={() => (prefabTurns = [...prefabTurns, "rotate"])}
+            >
+              ↻
+            </button>
+          {/if}
         {:else}
           <span class="muted">nothing chosen</span>
         {/if}
@@ -995,6 +1090,24 @@
             </button>
             <button onclick={deleteSelection} title="Delete">Delete</button>
             <button
+              onclick={() => turnSelection("flipX")}
+              title="Mirror left to right"
+            >
+              ↔
+            </button>
+            <button
+              onclick={() => turnSelection("flipY")}
+              title="Mirror top to bottom"
+            >
+              ↕
+            </button>
+            <button
+              onclick={() => turnSelection("rotate")}
+              title="Rotate a quarter turn clockwise"
+            >
+              ↻
+            </button>
+            <button
               onclick={savePrefab}
               title="Save what is in the selection as a prefab you can stamp elsewhere"
             >
@@ -1031,62 +1144,89 @@
 
       {#if selectedObject}
         <section>
-          <h3>{selectedObject.arch}</h3>
-          <table class="attrs">
-            <tbody>
-              {#each selectedObject.view.attrs as [k, v], i (i)}
-                <tr>
-                  <th>{k}</th>
-                  <td>
-                    <input
-                      value={v}
-                      {readonly}
-                      aria-label={k}
-                      onchange={(e) =>
-                        setAttr(selectedObject, k, e.currentTarget.value)}
-                    />
-                  </td>
-                  <td>
-                    {#if !readonly}
+          <div class="objhead">
+            <h3>{selectedObject.arch}</h3>
+            <div class="seg" role="tablist" aria-label="Attribute view">
+              <button
+                role="tab"
+                aria-selected={attrView === "form"}
+                onclick={() => (attrView = "form")}
+              >
+                Form
+              </button>
+              <button
+                role="tab"
+                aria-selected={attrView === "raw"}
+                onclick={() => (attrView = "raw")}
+              >
+                Raw
+              </button>
+            </div>
+          </div>
+          {#if attrView === "form"}
+            <ObjectForm
+              object={selectedObject}
+              {index}
+              {readonly}
+              onset={(k, v) => setAttr(selectedObject, k, v)}
+            />
+          {:else}
+            <table class="attrs">
+              <tbody>
+                {#each selectedObject.view.attrs as [k, v], i (i)}
+                  <tr>
+                    <th>{k}</th>
+                    <td>
+                      <input
+                        value={v}
+                        {readonly}
+                        aria-label={k}
+                        onchange={(e) =>
+                          setAttr(selectedObject, k, e.currentTarget.value)}
+                      />
+                    </td>
+                    <td>
+                      {#if !readonly}
+                        <button
+                          class="link"
+                          onclick={() => setAttr(selectedObject, k, null)}
+                          title="Remove"
+                        >
+                          ✕
+                        </button>
+                      {/if}
+                    </td>
+                  </tr>
+                {/each}
+                {#if !readonly}
+                  <tr>
+                    <td>
+                      <input
+                        placeholder="attribute"
+                        bind:value={newKey}
+                        aria-label="New attribute name"
+                      />
+                    </td>
+                    <td>
+                      <input
+                        placeholder="value"
+                        bind:value={newValue}
+                        aria-label="New attribute value"
+                      />
+                    </td>
+                    <td>
                       <button
                         class="link"
-                        onclick={() => setAttr(selectedObject, k, null)}
-                        title="Remove"
+                        onclick={() => addAttr(selectedObject)}
                       >
-                        ✕
+                        Add
                       </button>
-                    {/if}
-                  </td>
-                </tr>
-              {/each}
-              {#if !readonly}
-                <tr>
-                  <td>
-                    <input
-                      placeholder="attribute"
-                      bind:value={newKey}
-                      aria-label="New attribute name"
-                    />
-                  </td>
-                  <td>
-                    <input
-                      placeholder="value"
-                      bind:value={newValue}
-                      aria-label="New attribute value"
-                    />
-                  </td>
-                  <td>
-                    <button
-                      class="link"
-                      onclick={() => addAttr(selectedObject)}
-                    >
-                      Add
-                    </button>
-                  </td>
-                </tr>
-              {/if}
-            </tbody>
-          </table>
+                    </td>
+                  </tr>
+                {/if}
+              </tbody>
+            </table>
+          {/if}
           {#if selectedObject.view.msg !== undefined}
             <p class="muted small">Has a message; edit it in the Text tab.</p>
           {/if}
@@ -1276,5 +1416,32 @@
     aside {
       width: 100%;
     }
+  }
+  .objhead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .seg {
+    display: flex;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .seg button {
+    border: 0;
+    background: none;
+    padding: 2px 10px;
+    color: inherit;
+    cursor: pointer;
+  }
+  .seg button[aria-selected="true"] {
+    background: var(--accent);
+    color: white;
+  }
+  .mini {
+    padding: 0 6px;
+    margin-left: 2px;
   }
 </style>
