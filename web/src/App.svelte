@@ -146,7 +146,12 @@
     {#if route.kind === "file"}
       <FileView path={route.path} at={route.at} tile={route.tile} {index} />
     {:else if route.kind === "copy"}
-      <CopyEditor id={route.id} {index} onchange={() => copiesChanged++} />
+      <CopyEditor
+        id={route.id}
+        tile={route.tile}
+        {index}
+        onchange={() => copiesChanged++}
+      />
     {:else}
       <p class="muted">Pick a file on the left.</p>
     {/if}

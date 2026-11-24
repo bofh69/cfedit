@@ -8,6 +8,7 @@ describe("routes", () => {
       { kind: "file", path: "maps/a&b", at: "0123abcd" },
       { kind: "file", path: "maps/x", tile: { x: 3, y: -1 } },
       { kind: "copy", id: 12 },
+      { kind: "copy", id: 3, tile: { x: 0, y: 49 } },
     ] as const) {
       expect(parseHash(formatRoute(r))).toEqual(r);
     }

@@ -144,6 +144,7 @@
     map={shown.map}
     {index}
     {path}
+    commit={at}
     focus={tile ?? null}
     onfollow={(exit) =>
       go({

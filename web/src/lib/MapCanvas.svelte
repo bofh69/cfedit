@@ -1,4 +1,21 @@
+<script lang="ts" module>
+  /** The zoom of each kind of view, kept while moving between maps. */
+  const lastZoom = { view: 32, edit: 32 };
+  /**
+   * Set when moving to a neighbouring map: the tile moved to and where it
+   * was in the view, so the new map can be scrolled to keep it there.
+   */
+  let arrival: {
+    path: string;
+    x: number;
+    y: number;
+    px: number;
+    py: number;
+  } | null = null;
+</script>
+
 <script lang="ts">
+  import { untrack } from "svelte";
   import {
     faceUrl,
     type ArchIndex,
@@ -15,6 +32,15 @@
   } from "./faces";
   import type { Rect } from "./editor";
   import { exitsOn, type Exit, type Link } from "./exits";
+  import {
+    fileExists,
+    isTiled,
+    loadNeighbours,
+    margins,
+    place,
+    type Neighbour,
+    type Placed,
+  } from "./neighbours";
   import {
     DEFAULT_SMOOTH_FACE,
     smoothOverlays,
@@ -41,6 +67,7 @@
     focus = null,
     onfollow,
     settings = "view",
+    commit,
   }: {
     map: MapView;
     index: ArchIndex | null;
@@ -66,11 +93,17 @@
      * each remember their own.
      */
     settings?: "view" | "edit";
+    /** The commit the map was read at, to show its neighbours as they were. */
+    commit?: string;
   } = $props();
 
   const ZOOM_MIN = 8;
   const ZOOM_MAX = 64;
-  let zoom = $state(32);
+  // svelte-ignore state_referenced_locally
+  let zoom = $state(lastZoom[settings]);
+  $effect(() => {
+    lastZoom[settings] = zoom;
+  });
   let scroller: HTMLDivElement | undefined = $state();
   /**
    * The tile clicked in a read-only view; the tile list keeps showing it
@@ -82,6 +115,29 @@
   const exitsKey = `cfedit.${settings}.showExits`;
   let showExits = $state(loadFlag(exitsKey));
   $effect(() => saveFlag(exitsKey, showExits));
+
+  // How many tiles of the neighbouring maps to show; 0 hides them.
+  // svelte-ignore state_referenced_locally
+  const depthKey = `cfedit.${settings}.neighbours`;
+  let depth = $state(loadNumber(depthKey, 8));
+  $effect(() => saveNumber(depthKey, depth));
+
+  function loadNumber(key: string, fallback: number): number {
+    try {
+      const v = localStorage.getItem(key);
+      return v !== null && /^\d+$/.test(v) ? Number(v) : fallback;
+    } catch {
+      return fallback;
+    }
+  }
+
+  function saveNumber(key: string, value: number) {
+    try {
+      localStorage.setItem(key, String(value));
+    } catch {
+      // Not remembered; fine.
+    }
+  }
 
   function loadFlag(key: string): boolean {
     try {
@@ -124,10 +180,11 @@
    */
   const linksJson = $derived.by(() => {
     const here: Link[] = [];
-    const away: { x: number; y: number }[] = [];
+    const away: { x: number; y: number; path?: string }[] = [];
     const add = (t: { x: number; y: number }) => {
       for (const { exit } of exitsAt(t)) {
         if (exit.kind === "here") here.push({ from: t, to: exit });
+        else if (exit.kind === "map") away.push({ ...t, path: exit.path });
         else away.push(t);
       }
     };
@@ -138,19 +195,154 @@
     return JSON.stringify({ here, away });
   });
 
-  // Point out the focused tile: pin it and scroll it into the middle.
+  /** Whether the maps exits lead to exist, filled in as checks finish. */
+  let exists = $state<Record<string, boolean>>({});
+  $effect(() => {
+    const { away } = JSON.parse(linksJson) as { away: { path?: string }[] };
+    for (const { path: p } of away) {
+      if (!p || untrack(() => p in exists)) continue;
+      void fileExists(p).then((ok) => (exists = { ...exists, [p]: ok }));
+    }
+  });
+
+  // ── Neighbouring maps ─────────────────────────────────────────────
+  let neighbours = $state.raw<Neighbour[]>([]);
+  /** The `tileKey` the neighbours were loaded for. */
+  let neighboursFor = $state<string | null>(null);
+  const tiled = $derived(isTiled(map));
+  /** Changes only when the map's tile paths do, not on every edit. */
+  const tileKey = $derived(
+    JSON.stringify([
+      path,
+      commit,
+      map.header.filter(([k]) => k.startsWith("tile_path_")),
+    ]),
+  );
+  $effect(() => {
+    void tileKey;
+    if (depth === 0 || !path || !tiled) {
+      neighbours = [];
+      return;
+    }
+    let live = true;
+    const m = untrack(() => map);
+    const key = tileKey;
+    void loadNeighbours(path, m, commit).then((n) => {
+      if (!live) return;
+      neighbours = n;
+      neighboursFor = key;
+    });
+    return () => {
+      live = false;
+    };
+  });
+  const placed = $derived(depth > 0 ? place(map, neighbours) : []);
+  const margin = $derived(margins(placed, depth));
+  const layers = $derived(
+    placed.flatMap((p) => {
+      if (!p.map) return [];
+      const st = tileStacks(p.map);
+      return [{ ...p, map: p.map, stacks: st, grid: gridOf(p.map, st) }];
+    }),
+  );
+  /** The neighbour tile under the pointer, if any. */
+  let hoverNb = $state<{ p: Placed; x: number; y: number } | null>(null);
+
+  /** The map tile under a point of the canvas, relative to the focused map. */
+  function pointAt(e: MouseEvent): { x: number; y: number } {
+    const rect = (e.currentTarget as HTMLCanvasElement).getBoundingClientRect();
+    return {
+      x: Math.floor((e.clientX - rect.left) / zoom) - margin.left,
+      y: Math.floor((e.clientY - rect.top) / zoom) - margin.top,
+    };
+  }
+
+  function neighbourAt(t: {
+    x: number;
+    y: number;
+  }): { p: Placed; x: number; y: number } | null {
+    for (const p of placed) {
+      const x = t.x - p.ox;
+      const y = t.y - p.oy;
+      if (x >= 0 && y >= 0 && x < p.width && y < p.height) return { p, x, y };
+    }
+    return null;
+  }
+
+  /** Moves to a neighbouring map, keeping the tile where it is on screen. */
+  function enter(nb: { p: Placed; x: number; y: number }, e: MouseEvent) {
+    if (!nb.p.map || !onfollow || !scroller) return;
+    const box = scroller.getBoundingClientRect();
+    arrival = {
+      path: nb.p.path,
+      x: nb.x,
+      y: nb.y,
+      px: e.clientX - box.left,
+      py: e.clientY - box.top,
+    };
+    onfollow({ kind: "map", path: nb.p.path, x: nb.x, y: nb.y });
+  }
+
+  /**
+   * A tile to scroll to once the neighbours are in place (scrolling
+   * earlier would be cut short by the smaller canvas), and where in the
+   * view it goes; `null` there means the middle.
+   */
+  let scrollTarget = $state<{
+    x: number;
+    y: number;
+    px: number | null;
+    py: number | null;
+  } | null>(null);
+  const settled = $derived(
+    depth === 0 || !path || !tiled || neighboursFor === tileKey,
+  );
+
+  // Point out the focused tile: pin it and scroll it into the middle, or
+  // where it was when it was reached from a neighbouring map.
   $effect(() => {
     const f = focus;
     if (!f) return;
     pinned = { x: f.x, y: f.y };
-    requestAnimationFrame(() => centreOn(f));
+    const a = untrack(() => arrival);
+    arrival = null;
+    const kept =
+      a && a.path === untrack(() => path) && a.x === f.x && a.y === f.y;
+    scrollTarget = {
+      x: f.x,
+      y: f.y,
+      px: kept ? a.px : null,
+      py: kept ? a.py : null,
+    };
   });
+
+  /** Scrolls so the middle of tile `t` is at (px, py) in the view. */
+  function scrollTileTo(t: { x: number; y: number }, px: number, py: number) {
+    if (!scroller) return;
+    scroller.scrollLeft = (margin.left + t.x + 0.5) * zoom - px;
+    scroller.scrollTop = (margin.top + t.y + 0.5) * zoom - py;
+  }
 
   function centreOn(t: { x: number; y: number }) {
     if (!scroller) return;
-    scroller.scrollLeft = (t.x + 0.5) * zoom - scroller.clientWidth / 2;
-    scroller.scrollTop = (t.y + 0.5) * zoom - scroller.clientHeight / 2;
+    scrollTileTo(t, scroller.clientWidth / 2, scroller.clientHeight / 2);
   }
+
+  $effect(() => {
+    const t = scrollTarget;
+    if (!t || !settled || !canvas) return;
+    void margin;
+    // After the drawing effect has sized the canvas.
+    requestAnimationFrame(() => {
+      if (!scroller) return;
+      scrollTileTo(
+        t,
+        t.px ?? scroller.clientWidth / 2,
+        t.py ?? scroller.clientHeight / 2,
+      );
+    });
+    scrollTarget = null;
+  });
 
   /** Follows an exit: on this map, points out where it leads. */
   function follow(exit: Exit) {
@@ -191,11 +383,11 @@
   let smoothing = $state(true);
 
   // Each tile's floor is the topmost floor object on it.
-  const smoothGrid = $derived.by((): SmoothGrid | null => {
+  function gridOf(m: MapView, st: ObjectView[][]): SmoothGrid | null {
     if (!index) return null;
     const levels: number[] = [];
     const faces: (string | undefined)[] = [];
-    for (const stack of stacks) {
+    for (const stack of st) {
       const floor = stack.findLast((o) => isFloor(o, index));
       const face = floor ? objectFace(floor, index) : undefined;
       levels.push(floor ? smoothLevel(floor, index) : 0);
@@ -203,8 +395,9 @@
         face ? (index.smooth_faces[face] ?? DEFAULT_SMOOTH_FACE) : undefined,
       );
     }
-    return { width: map.width, height: map.height, levels, faces };
-  });
+    return { width: m.width, height: m.height, levels, faces };
+  }
+  const smoothGrid = $derived(gridOf(map, stacks));
 
   let frame = 0;
   const cache = $derived(
@@ -259,30 +452,36 @@
     );
   }
 
-  $effect(() => {
-    void loaded;
-    if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    const s = zoom;
-    canvas.width = map.width * s;
-    canvas.height = map.height * s;
-    ctx.imageSmoothingEnabled = false;
-    ctx.fillStyle = "#000";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    // Floors first, then other single-tile objects in tile order (bottom of
-    // each stack first), then multi-part objects, whose big images would
-    // otherwise be painted over by the tiles to their right and below.
-    const multi: ObjectView[] = [];
-    for (const stack of stacks) {
-      for (const o of stack) if (index && isFloor(o, index)) draw(ctx, o, s);
-    }
-    if (smoothing && index && cache && smoothGrid) {
+  /**
+   * Draws the tiles of a map in `r` (its own tile coordinates, end
+   * exclusive): floors first, then floor smoothing, then other single-tile
+   * objects in tile order (bottom of each stack first), then multi-part
+   * objects, whose big images would otherwise be painted over by the tiles
+   * to their right and below.
+   */
+  function drawMap(
+    ctx: CanvasRenderingContext2D,
+    m: MapView,
+    st: ObjectView[][],
+    grid: SmoothGrid | null,
+    s: number,
+    r: { x0: number; y0: number; x1: number; y1: number },
+  ) {
+    const x0 = Math.max(0, r.x0);
+    const y0 = Math.max(0, r.y0);
+    const x1 = Math.min(m.width, r.x1);
+    const y1 = Math.min(m.height, r.y1);
+    const each = (f: (o: ObjectView) => void) => {
+      for (let y = y0; y < y1; y++)
+        for (let x = x0; x < x1; x++)
+          for (const o of st[y * m.width + x] ?? []) f(o);
+    };
+    each((o) => index && isFloor(o, index) && draw(ctx, o, s));
+    if (smoothing && index && cache && grid) {
       const ts = index.tile_size;
-      for (let y = 0; y < map.height; y++) {
-        for (let x = 0; x < map.width; x++) {
-          for (const ov of smoothOverlays(smoothGrid, x, y)) {
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          for (const ov of smoothOverlays(grid, x, y)) {
             const sheet = cache.get(ov.face);
             if (!sheet) continue;
             if (ov.edge > 0)
@@ -303,14 +502,100 @@
         }
       }
     }
-    for (const stack of stacks) {
-      for (const o of stack) {
-        if (index && isFloor(o, index)) continue;
-        if (index && isMultiPart(o, index)) multi.push(o);
-        else draw(ctx, o, s);
+    const multi: ObjectView[] = [];
+    each((o) => {
+      if (index && isFloor(o, index)) return;
+      if (index && isMultiPart(o, index)) multi.push(o);
+      else draw(ctx, o, s);
+    });
+    for (const o of multi) draw(ctx, o, s);
+  }
+
+  /** The focused map's left and top margins the view was last drawn with. */
+  let drawnMargin = { left: 0, top: 0 };
+
+  $effect(() => {
+    void loaded;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const s = zoom;
+    const M = margin;
+    const fullW = M.left + map.width + M.right;
+    const fullH = M.top + map.height + M.bottom;
+    canvas.width = fullW * s;
+    canvas.height = fullH * s;
+    // When neighbours appear or go, the focused map moves in the canvas;
+    // scroll by as much so it stays put on screen.
+    if (
+      scroller &&
+      (M.left !== drawnMargin.left || M.top !== drawnMargin.top)
+    ) {
+      scroller.scrollLeft += (M.left - drawnMargin.left) * s;
+      scroller.scrollTop += (M.top - drawnMargin.top) * s;
+    }
+    drawnMargin = { left: M.left, top: M.top };
+    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Neighbouring maps, each clipped to its own area, then dimmed.
+    const visible = (p: Placed) => {
+      const x0 = Math.max(p.ox, -M.left);
+      const y0 = Math.max(p.oy, -M.top);
+      const x1 = Math.min(p.ox + p.width, map.width + M.right);
+      const y1 = Math.min(p.oy + p.height, map.height + M.bottom);
+      return x1 > x0 && y1 > y0
+        ? {
+            x: (x0 + M.left) * s,
+            y: (y0 + M.top) * s,
+            w: (x1 - x0) * s,
+            h: (y1 - y0) * s,
+          }
+        : null;
+    };
+    for (const l of layers) {
+      ctx.save();
+      ctx.translate((M.left + l.ox) * s, (M.top + l.oy) * s);
+      ctx.beginPath();
+      ctx.rect(0, 0, l.width * s, l.height * s);
+      ctx.clip();
+      drawMap(ctx, l.map, l.stacks, l.grid, s, {
+        x0: -M.left - l.ox,
+        y0: -M.top - l.oy,
+        x1: map.width + M.right - l.ox,
+        y1: map.height + M.bottom - l.oy,
+      });
+      ctx.restore();
+    }
+    if (placed.length > 0) {
+      ctx.fillStyle = "rgba(0, 0, 0, 0.5)";
+      ctx.fillRect(0, 0, canvas.width, M.top * s);
+      ctx.fillRect(0, (M.top + map.height) * s, canvas.width, M.bottom * s);
+      ctx.fillRect(0, M.top * s, M.left * s, map.height * s);
+      ctx.fillRect(
+        (M.left + map.width) * s,
+        M.top * s,
+        M.right * s,
+        map.height * s,
+      );
+      // Tile paths that name maps that do not exist.
+      ctx.fillStyle = "rgba(255, 90, 74, 0.25)";
+      for (const p of placed) {
+        const v = !p.map && visible(p);
+        if (v) ctx.fillRect(v.x, v.y, v.w, v.h);
       }
     }
-    for (const o of multi) draw(ctx, o, s);
+
+    // The focused map, in its own coordinates.
+    ctx.save();
+    ctx.translate(M.left * s, M.top * s);
+    drawMap(ctx, map, stacks, smoothGrid, s, {
+      x0: 0,
+      y0: 0,
+      x1: map.width,
+      y1: map.height,
+    });
 
     const outline = (r: Rect, dashed: boolean) => {
       ctx.lineWidth = 2;
@@ -327,7 +612,7 @@
     };
     const links = JSON.parse(linksJson) as {
       here: Link[];
-      away: { x: number; y: number }[];
+      away: { x: number; y: number; path?: string }[];
     };
     // Exits: an arrow from each exit to where it leads on this map, and a
     // ring on exits that lead to other maps.
@@ -335,10 +620,14 @@
     ctx.fillStyle = "#4ad7ff";
     ctx.lineWidth = 2;
     for (const t of links.away) {
+      // Red for exits to maps that are not in the repository.
+      ctx.strokeStyle =
+        t.path && exists[t.path] === false ? "#ff5a4a" : "#4ad7ff";
       ctx.beginPath();
       ctx.arc((t.x + 0.5) * s, (t.y + 0.5) * s, s * 0.35, 0, 2 * Math.PI);
       ctx.stroke();
     }
+    ctx.strokeStyle = "#4ad7ff";
     for (const { from, to } of links.here) {
       const x0 = (from.x + 0.5) * s;
       const y0 = (from.y + 0.5) * s;
@@ -377,20 +666,51 @@
 
     if (selection) outline(selection, false);
     if (ghost) outline(ghost, true);
+    ctx.restore();
 
     if (s >= 16) {
       ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
-      for (let x = 0; x <= map.width; x++) {
+      for (let x = 0; x <= fullW; x++) {
         ctx.beginPath();
         ctx.moveTo(x * s + 0.5, 0);
         ctx.lineTo(x * s + 0.5, canvas.height);
         ctx.stroke();
       }
-      for (let y = 0; y <= map.height; y++) {
+      for (let y = 0; y <= fullH; y++) {
         ctx.beginPath();
         ctx.moveTo(0, y * s + 0.5);
         ctx.lineTo(canvas.width, y * s + 0.5);
         ctx.stroke();
+      }
+    }
+
+    if (placed.length > 0) {
+      // A bright frame round the focused map, and the neighbours' names.
+      const fx = M.left * s;
+      const fy = M.top * s;
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = "#000";
+      ctx.strokeRect(fx - 1, fy - 1, map.width * s + 2, map.height * s + 2);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#fff";
+      ctx.strokeRect(fx - 1, fy - 1, map.width * s + 2, map.height * s + 2);
+      ctx.lineWidth = 1;
+      ctx.font = "12px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      for (const p of placed) {
+        if (p.dir.length > 1) continue; // corners are too small to label
+        const v = visible(p);
+        if (!v) continue;
+        const name =
+          (p.path.split("/").at(-1) ?? p.path) + (p.map ? "" : " (missing)");
+        const w = ctx.measureText(name).width + 10;
+        const cx = v.x + v.w / 2;
+        const cy = v.y + v.h / 2;
+        ctx.fillStyle = "rgba(0, 0, 0, 0.75)";
+        ctx.fillRect(cx - w / 2, cy - 9, w, 18);
+        ctx.fillStyle = p.map ? "#fff" : "#ff8a7d";
+        ctx.fillText(name, cx, cy);
       }
     }
   });
@@ -398,9 +718,7 @@
   let pressed: { x: number; y: number; button: number } | null = null;
 
   function tileAt(e: MouseEvent): { x: number; y: number } | null {
-    const rect = (e.currentTarget as HTMLCanvasElement).getBoundingClientRect();
-    const x = Math.floor((e.clientX - rect.left) / zoom);
-    const y = Math.floor((e.clientY - rect.top) / zoom);
+    const { x, y } = pointAt(e);
     return x < 0 || y < 0 || x >= map.width || y >= map.height
       ? null
       : { x, y };
@@ -450,14 +768,16 @@
         pressed = { ...t, button };
       }
     }
-    const rect = (e.currentTarget as HTMLCanvasElement).getBoundingClientRect();
-    const x = Math.floor((e.clientX - rect.left) / zoom);
-    const y = Math.floor((e.clientY - rect.top) / zoom);
+    const { x, y } = pointAt(e);
     if (x < 0 || y < 0 || x >= map.width || y >= map.height) {
       if (hover) onhover?.(null);
       hover = null;
+      const nb = neighbourAt({ x, y });
+      if (nb?.p !== hoverNb?.p || nb?.x !== hoverNb?.x || nb?.y !== hoverNb?.y)
+        hoverNb = nb;
       return;
     }
+    hoverNb = null;
     if (hover?.x !== x || hover?.y !== y) {
       onhover?.({ x, y });
       hover = { x, y, stack: stacks[y * map.width + x] ?? [] };
@@ -486,6 +806,19 @@
     />
     {Math.round((zoom / 32) * 100)}%
   </label>
+  {#if tiled && path}
+    <label
+      title="Show the edges of the maps this one joins onto; double-click one to go there"
+    >
+      Neighbours
+      <select bind:value={depth}>
+        <option value={0}>Off</option>
+        <option value={4}>4 tiles</option>
+        <option value={8}>8 tiles</option>
+        <option value={16}>16 tiles</option>
+      </select>
+    </label>
+  {/if}
   {#if index}
     <label>
       <input type="checkbox" bind:checked={smoothing} /> Smooth floors
@@ -509,7 +842,15 @@
   <div class="scroll" bind:this={scroller}>
     <canvas
       bind:this={canvas}
-      style:cursor
+      style:cursor={hoverNb?.p.map && onfollow ? "pointer" : cursor}
+      title={hoverNb
+        ? `${hoverNb.p.path} (${hoverNb.x}, ${hoverNb.y})` +
+          (!hoverNb.p.map
+            ? ": no such map"
+            : onfollow
+              ? ": double-click to go there"
+              : "")
+        : undefined}
       onpointerdown={ondown}
       onpointermove={onmove}
       onpointerup={onup}
@@ -519,9 +860,13 @@
           hover = null;
           onhover?.(null);
         }
+        hoverNb = null;
       }}
       ondblclick={(e) => {
-        // Double-clicking an exit follows it.
+        // Double-clicking a neighbouring map goes there; double-clicking
+        // an exit follows it.
+        const nb = neighbourAt(pointAt(e));
+        if (nb) return enter(nb, e);
         if (onpointer) return;
         const t = tileAt(e);
         const exits = t ? exitsAt(t) : [];
@@ -565,7 +910,7 @@
                     </button>
                   {:else if exit.kind === "map"}
                     leads to
-                    {#if onfollow}
+                    {#if onfollow && exists[exit.path] !== false}
                       <button class="link" onclick={() => follow(exit)}>
                         {exit.path}{exit.x !== undefined
                           ? ` (${exit.x}, ${exit.y})`
@@ -573,6 +918,9 @@
                       </button>
                     {:else}
                       {exit.path}
+                    {/if}
+                    {#if exists[exit.path] === false}
+                      <span class="missing">(no such map)</span>
                     {/if}
                   {:else}
                     leads to {exit.target} (not a map in the repository)
@@ -587,6 +935,15 @@
             </li>
           {/each}
         </ol>
+      {:else if hoverNb}
+        <p>
+          {hoverNb.p.path}, tile {hoverNb.x}, {hoverNb.y}{hoverNb.p.map
+            ? ""
+            : ": no such map"}.
+        </p>
+        {#if hoverNb.p.map && onfollow}
+          <p class="muted">Double-click to go there.</p>
+        {/if}
       {:else}
         <p class="muted">
           Point at a tile to see what is on it (top first){onpointer
@@ -656,6 +1013,9 @@
   .exit {
     color: #1b8fb5;
     font-size: 12px;
+  }
+  .missing {
+    color: #d9483b;
   }
   .link {
     border: 0;

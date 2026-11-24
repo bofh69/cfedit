@@ -6,6 +6,7 @@
     discardCopy,
     rebaseCopy,
     restoreVersion,
+    startCopy,
     type RebaseConflict,
     saveCopy,
     type ArchIndex,
@@ -15,9 +16,16 @@
 
   let {
     id,
+    tile,
     index,
     onchange,
-  }: { id: number; index: ArchIndex | null; onchange: () => void } = $props();
+  }: {
+    id: number;
+    /** A tile to scroll to and point out on a map. */
+    tile?: { x: number; y: number };
+    index: ArchIndex | null;
+    onchange: () => void;
+  } = $props();
 
   let detail = $state<CopyDetail | null>(null);
   let text = $state("");
@@ -153,6 +161,23 @@
     });
   }
 
+  /**
+   * Goes to a neighbouring map: opens your copy of it, starting one from
+   * git if you have none. Unsaved edits here are saved first.
+   */
+  async function openMap(path: string, at?: { x: number; y: number }) {
+    if (dirty) {
+      if (!confirm(`Save your changes here and go to ${path}?`)) return;
+      await save();
+      if (dirty) return; // The save failed; its error is shown.
+    }
+    await run(async () => {
+      const { id: next } = await startCopy(path);
+      onchange();
+      go({ kind: "copy", id: next, tile: at });
+    });
+  }
+
   function onkeydown(e: KeyboardEvent) {
     if ((e.ctrlKey || e.metaKey) && e.key === "s") {
       e.preventDefault();
@@ -272,6 +297,9 @@
           {index}
           readonly={viewing !== null}
           active={mode === "map"}
+          path={detail.path}
+          focus={tile ?? null}
+          onopen={openMap}
           onchange={(t) => (text = t)}
         />
       {/key}

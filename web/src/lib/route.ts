@@ -13,39 +13,51 @@ export type Route =
       /** A tile to point out. */
       tile?: { x: number; y: number };
     }
-  | { kind: "copy"; id: number };
+  | { kind: "copy"; id: number; tile?: { x: number; y: number } };
 
 function int(s: string | undefined): number | undefined {
   if (s === undefined || !/^-?\d+$/.test(s)) return undefined;
   return Number.parseInt(s, 10);
 }
 
+function params(parts: string[]): Map<string, string> {
+  return new Map(
+    parts.map((p) => {
+      const i = p.indexOf("=");
+      return i < 0
+        ? [p, ""]
+        : [p.slice(0, i), decodeURIComponent(p.slice(i + 1))];
+    }),
+  );
+}
+
+function tileOf(ps: Map<string, string>): { x: number; y: number } | undefined {
+  const x = int(ps.get("x"));
+  const y = int(ps.get("y"));
+  return x !== undefined && y !== undefined ? { x, y } : undefined;
+}
+
 export function parseHash(hash: string): Route {
   const h = hash.replace(/^#/, "");
   if (h.startsWith("copy=")) {
-    const id = Number.parseInt(h.slice(5), 10);
-    return Number.isInteger(id) && id > 0
-      ? { kind: "copy", id }
-      : { kind: "none" };
+    const [first, ...rest] = h.slice(5).split("&");
+    const id = Number.parseInt(first ?? "", 10);
+    if (!Number.isInteger(id) || id <= 0) return { kind: "none" };
+    const r: Route = { kind: "copy", id };
+    const tile = tileOf(params(rest));
+    if (tile) r.tile = tile;
+    return r;
   }
   if (h.startsWith("file=")) {
     const [first, ...rest] = h.slice(5).split("&");
     const path = decodeURIComponent(first ?? "");
     if (!path) return { kind: "none" };
-    const params = new Map(
-      rest.map((p) => {
-        const i = p.indexOf("=");
-        return i < 0
-          ? [p, ""]
-          : [p.slice(0, i), decodeURIComponent(p.slice(i + 1))];
-      }),
-    );
+    const ps = params(rest);
     const r: Route = { kind: "file", path };
-    const at = params.get("at");
+    const at = ps.get("at");
     if (at && /^[0-9a-f]{4,64}$/i.test(at)) r.at = at;
-    const x = int(params.get("x"));
-    const y = int(params.get("y"));
-    if (x !== undefined && y !== undefined) r.tile = { x, y };
+    const tile = tileOf(ps);
+    if (tile) r.tile = tile;
     return r;
   }
   // Links from before routes had prefixes held just the path.
@@ -63,7 +75,7 @@ export function formatRoute(r: Route): string {
       return s;
     }
     case "copy":
-      return `#copy=${r.id}`;
+      return `#copy=${r.id}` + (r.tile ? `&x=${r.tile.x}&y=${r.tile.y}` : "");
   }
 }
 

@@ -33,6 +33,9 @@
     index,
     readonly = false,
     active = true,
+    path,
+    focus = null,
+    onopen,
     onchange,
   }: {
     text: string;
@@ -40,6 +43,12 @@
     readonly?: boolean;
     /** Whether the editor is visible; keyboard shortcuts only work then. */
     active?: boolean;
+    /** The map's path, for exits and neighbouring maps. */
+    path?: string;
+    /** A tile to scroll to and point out. */
+    focus?: { x: number; y: number } | null;
+    /** Called to go to another map, such as a neighbour. */
+    onopen?: (path: string, tile?: { x: number; y: number }) => void;
     /** Called with the new file text after each edit. */
     onchange?: (text: string) => void;
   } = $props();
@@ -515,6 +524,14 @@
         {ghost}
         inspector={false}
         settings="edit"
+        {path}
+        {focus}
+        onfollow={onopen &&
+          ((exit) =>
+            onopen(
+              exit.path,
+              exit.x !== undefined ? { x: exit.x, y: exit.y ?? 0 } : undefined,
+            ))}
         cursor={readonly || tool === "select"
           ? "default"
           : tool === "move"
