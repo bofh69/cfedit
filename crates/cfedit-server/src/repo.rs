@@ -208,7 +208,8 @@ impl Repository {
         Ok(result)
     }
 
-    /// All files at `commit`, as paths relative to the repository.
+    /// All files at `commit`, as paths relative to the repository. Dot files
+    /// and files in dot directories are left out.
     pub async fn list_tree(&self, commit: &str) -> Result<Vec<String>, GitError> {
         let out = self
             .git(&["ls-tree", "-r", "-z", "--name-only", commit])
@@ -217,6 +218,7 @@ impl Repository {
             .split(|b| *b == 0)
             .filter(|s| !s.is_empty())
             .map(|s| String::from_utf8_lossy(s).into_owned())
+            .filter(|p| !crate::paths::is_hidden(p))
             .collect())
     }
 

@@ -4,7 +4,7 @@
 //! repositories is readable, and copies belong to one built-in local user.
 
 use crate::archindex::{self, ArchIndex};
-use crate::paths::{valid_commit, valid_path};
+use crate::paths::{is_hidden, valid_commit, valid_path};
 use crate::repo::{GitError, Repository};
 use axum::{
     Json, Router,
@@ -81,6 +81,10 @@ pub fn bad_request(msg: &str) -> ApiError {
 pub fn resolve<'a>(state: &'a AppState, path: &'a str) -> ApiResult<(&'a Repository, &'a str)> {
     if !valid_path(path) {
         return Err(bad_request("invalid path"));
+    }
+    // Dot files are not shown to clients; answer as if they did not exist.
+    if is_hidden(path) {
+        return Err(ApiError(StatusCode::NOT_FOUND, "not found".into()));
     }
     let (mount, rest) = path
         .split_once('/')
@@ -160,7 +164,7 @@ async fn files(
     State(state): State<SharedState>,
     Query(q): Query<FilesQuery>,
 ) -> ApiResult<Json<FileList>> {
-    let limit = q.limit.unwrap_or(5000).min(20000);
+    let limit = q.limit.unwrap_or(5000).min(200_000);
     let prefix = q.prefix.unwrap_or_default();
     let needle = q.q.unwrap_or_default().to_lowercase();
     let mut files = Vec::new();

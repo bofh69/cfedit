@@ -209,6 +209,13 @@ async fn new_files_and_bad_requests() {
     assert_eq!(r.status, StatusCode::NOT_FOUND);
     let r = post_json(&app, "/api/v1/copies", json!({ "path": "maps/nope" })).await;
     assert_eq!(r.status, StatusCode::NOT_FOUND);
+    let r = post_json(
+        &app,
+        "/api/v1/copies",
+        json!({ "path": "maps/.gitignore", "new": true }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "no copies of dot files");
     let r = post_json(&app, "/api/v1/copies", json!({ "path": "maps/../x" })).await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST);
 }

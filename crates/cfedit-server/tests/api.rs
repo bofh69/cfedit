@@ -35,6 +35,10 @@ async fn setup() -> (tempfile::TempDir, axum::Router) {
     std::fs::create_dir(repo.join("test")).unwrap();
     std::fs::write(repo.join("test/small"), MAP).unwrap();
     std::fs::write(repo.join("README"), "hello\n").unwrap();
+    std::fs::write(repo.join(".gitignore"), "*.tmp\n").unwrap();
+    std::fs::create_dir(repo.join(".github")).unwrap();
+    std::fs::write(repo.join(".github/ci.yml"), "on: push\n").unwrap();
+    std::fs::write(repo.join("test/.hidden_map"), MAP).unwrap();
     git(repo, &["add", "."]);
     git(repo, &["commit", "-q", "-m", "Add test map"]);
     let config = Config::from_toml(&format!(
@@ -91,6 +95,24 @@ async fn history_lists_commits() {
     let v: serde_json::Value = serde_json::from_str(&body).unwrap();
     assert_eq!(v[0]["subject"], "Add test map");
     assert_eq!(v[0]["author"], "Test");
+}
+
+#[tokio::test]
+async fn hides_dot_files() {
+    let (_dir, app) = setup().await;
+    let (status, body) = get(&app, "/api/v1/files").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.contains("maps/README"), "{body}");
+    assert!(!body.contains(".git"), "{body}");
+    assert!(!body.contains(".hidden"), "{body}");
+    for uri in [
+        "/api/v1/content/maps/.gitignore",
+        "/api/v1/content/maps/.github/ci.yml",
+        "/api/v1/history/maps/.gitignore",
+        "/api/v1/map/maps/test/.hidden_map",
+    ] {
+        assert_eq!(get(&app, uri).await.0, StatusCode::NOT_FOUND, "{uri}");
+    }
 }
 
 #[tokio::test]

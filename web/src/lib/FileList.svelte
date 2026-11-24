@@ -18,7 +18,7 @@
   // Every folder starts collapsed.
   let expanded = $state.raw<ReadonlySet<string>>(new Set());
 
-  listFiles("", 20000)
+  listFiles("", 200_000)
     .then((list) => {
       tree = buildTree(list.files.map((f) => f.path));
       truncated = list.truncated;
