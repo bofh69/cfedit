@@ -34,7 +34,8 @@
   let shown = $state<Shown | null>(null);
   let history = $state<HistoryEntry[]>([]);
   let error = $state<string | null>(null);
-  let showSource = $state(false);
+  /** The tab below the file; kept while moving between files. */
+  let tab = $state<"history" | "source">("history");
   let starting = $state(false);
   /** The history entry being viewed, when looking at an old version. */
   const viewing = $derived(
@@ -62,13 +63,15 @@
   let shownKey = $state<string | null>(null);
   const key = $derived(`${path}@${at ?? ""}`);
   const loading = $derived(shownKey !== key);
+  /** Only maps have a Source tab: other text files are shown as text. */
+  const hasSource = $derived(!loading && shown?.kind === "map");
+  const shownTab = $derived(hasSource ? tab : "history");
 
   $effect(() => {
     const p = path;
     const commit = at;
     const k = key;
     error = null;
-    showSource = false;
     let cancelled = false;
     (async () => {
       try {
@@ -153,18 +156,34 @@
         tile: exit.x !== undefined ? { x: exit.x, y: exit.y ?? 0 } : undefined,
       })}
   />
-  <label class="source-toggle">
-    <input type="checkbox" bind:checked={showSource} /> Show source
-  </label>
-  {#if showSource}
-    <pre>{shown.text}</pre>
-  {/if}
 {:else}
   <pre>{shown.text}</pre>
 {/if}
 
-{#if history.length > 0}
-  <h3>History</h3>
+<div class="tabs" role="tablist">
+  <button
+    role="tab"
+    aria-selected={shownTab === "history"}
+    onclick={() => (tab = "history")}
+  >
+    History
+  </button>
+  {#if hasSource}
+    <button
+      role="tab"
+      aria-selected={shownTab === "source"}
+      onclick={() => (tab = "source")}
+    >
+      Source
+    </button>
+  {/if}
+</div>
+
+{#if shownTab === "source" && shown?.kind === "map"}
+  <pre>{shown.text}</pre>
+{:else if history.length === 0}
+  <p class="muted">No history yet.</p>
+{:else}
   <table>
     <tbody>
       {#each history as h, i (h.commit)}
@@ -215,9 +234,23 @@
     font-size: 16px;
     font-family: ui-monospace, monospace;
   }
-  h3 {
-    font-size: 14px;
-    margin-top: 24px;
+  .tabs {
+    display: flex;
+    gap: 4px;
+    margin: 16px 0 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  .tabs button {
+    border: 0;
+    background: none;
+    padding: 6px 14px;
+    border-bottom: 2px solid transparent;
+    cursor: pointer;
+    color: inherit;
+  }
+  .tabs button[aria-selected="true"] {
+    border-bottom-color: var(--accent);
+    font-weight: 600;
   }
   pre {
     background: var(--panel);
@@ -251,10 +284,6 @@
     color: var(--note-text);
     padding: 6px 10px;
     border-radius: 6px;
-  }
-  .source-toggle {
-    display: block;
-    margin-top: 12px;
   }
   .muted {
     color: var(--muted);
