@@ -59,8 +59,8 @@ async function request(url: string, init?: RequestInit): Promise<Response> {
   return res;
 }
 
-export async function listFiles(q: string): Promise<FileList> {
-  const params = new URLSearchParams({ q, limit: "2000" });
+export async function listFiles(q: string, limit = 2000): Promise<FileList> {
+  const params = new URLSearchParams({ q, limit: String(limit) });
   return (await request(`${BASE}/files?${params}`)).json() as Promise<FileList>;
 }
 

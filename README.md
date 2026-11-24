@@ -13,7 +13,7 @@ Milestone 1 (formats and git mirror) is done, and most of milestone 2 (private c
   - a read-only API over git working clones: file list and search, file content at a commit, per-file history, a parsed map view, and an index of arches, faces, animations and smoothing built from crossfire-arch;
   - fetching from upstream with fast-forward of the checked-out branch: on an interval, on a signed push webhook (GitHub, GitLab or SourceForge), or on request;
   - private copies stored in SQLite plus a content-addressed blob store: start a copy from the branch head or any older commit (or a new file), save numbered versions (with a check that stops two tabs overwriting each other), restore an old version, discard.
-- `web`: a Svelte 5 + TypeScript + Vite client with a file browser, a map view drawn with the real arch images (multi-tile objects and floor smoothing included), a tile inspector, file history, and a copy editor with:
+- `web`: a Svelte 5 + TypeScript + Vite client with a file tree (folders start collapsed; search shows matching files with their folders open), a map view drawn with the real arch images (multi-tile objects and floor smoothing included), a tile inspector, file history, and a copy editor with:
   - a visual map editor: select and inspect tiles, edit object attributes, delete objects, paint (drag paints every tile; a floor replaces the tile's floor), erase (or right-click), flood fill floors, pick an arch from the map (or Alt+click), an arch palette with search and recently used arches, map properties (name, size, region, difficulty), and undo/redo;
   - a text editor for any file;
   - versions with view and restore, and a warning when the file has changed in git since the copy started.
