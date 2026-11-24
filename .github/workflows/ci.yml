@@ -1,0 +1,66 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  schedule:
+    # Weekly, so the round-trip test catches upstream map/arch changes.
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    name: Rust (fmt, clippy, test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace
+
+  round-trip:
+    name: Round-trip upstream maps and arches
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Fetch crossfire-maps and crossfire-arch
+        run: |
+          git clone --depth 1 https://git.code.sf.net/p/crossfire/crossfire-maps "$RUNNER_TEMP/crossfire-maps"
+          git clone --depth 1 https://git.code.sf.net/p/crossfire/crossfire-arch "$RUNNER_TEMP/crossfire-arch"
+      - name: Parse and re-serialise every file
+        run: cargo test --release -p cf-formats --test round_trip -- --nocapture
+        env:
+          CF_MAPS_DIR: ${{ runner.temp }}/crossfire-maps
+          CF_ARCH_DIR: ${{ runner.temp }}/crossfire-arch
+
+  web:
+    name: Web client (format, check, test, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run format:check
+      - run: npm run check
+      - run: npm test
+      - run: npm run build
