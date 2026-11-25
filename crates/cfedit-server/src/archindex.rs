@@ -24,6 +24,10 @@ pub struct ArchInfo {
     pub animation: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub is_floor: bool,
+    /// Blocks the view (`blocksview 1`): walls, and the black `blocked`
+    /// squares round a map. Flood fill keeps such tiles apart from empty ones.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub blocksview: bool,
     /// Floor smoothing level; neighbours with a higher level blend onto
     /// this tile.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -45,7 +49,7 @@ pub struct ArchInfo {
 
 /// Bump when the serialised index changes shape, so clients holding an
 /// index for the same commit fetch the new one.
-pub const INDEX_FORMAT: u32 = 5;
+pub const INDEX_FORMAT: u32 = 6;
 
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct ArchIndex {
@@ -196,6 +200,7 @@ pub fn add_arches(text: &str, arches: &mut BTreeMap<String, ArchInfo>) -> Vec<St
                             face: o.attr("face").map(|f| f.trim().to_string()),
                             animation: o.attr("animation").map(|a| a.trim().to_string()),
                             is_floor: o.attr("is_floor").is_some_and(|v| v.trim() == "1"),
+                            blocksview: o.attr("blocksview").is_some_and(|v| v.trim() == "1"),
                             smoothlevel: Some(o.int_attr("smoothlevel", 0)).filter(|l| *l != 0),
                             bounds: None,
                             kind: Some(o.int_attr("type", 0)).filter(|t| *t != 0),
@@ -270,13 +275,14 @@ mod tests {
     fn multipart_bounds() {
         let mut arches = BTreeMap::new();
         add_arches(
-            "Object big\nface big.x11\nend\nMore\nObject big_2\nx -1\nend\nMore\nObject big_3\ny 1\nend\nObject floor\nis_floor 1\nsmoothlevel 30\nend\nObject exit\ntype 66\nhp -1\nsp -1\nend\n",
+            "Object big\nface big.x11\nend\nMore\nObject big_2\nx -1\nend\nMore\nObject big_3\ny 1\nend\nObject floor\nis_floor 1\nsmoothlevel 30\nend\nObject exit\ntype 66\nhp -1\nsp -1\nend\nObject wall\nblocksview 1\nend\n",
             &mut arches,
         );
         assert_eq!(arches["big"].face.as_deref(), Some("big.x11"));
         assert_eq!(arches["big"].bounds, Some([-1, 0, 0, 1]));
         assert!(!arches.contains_key("big_2"));
         assert!(arches["floor"].is_floor);
+        assert!(arches["wall"].blocksview);
         assert_eq!(arches["floor"].bounds, None);
         assert_eq!(arches["floor"].smoothlevel, Some(30));
         assert_eq!(arches["big"].smoothlevel, None);

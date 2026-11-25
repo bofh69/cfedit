@@ -37,6 +37,7 @@ const index: ArchIndex = {
     chest: {},
     wall: {},
     tower: { bounds: [-1, -1, 0, 0] },
+    blocked: { blocksview: true },
   },
   animations: {},
   smooth_faces: {},
@@ -158,6 +159,18 @@ describe("selections", () => {
     expect(archesAt(moved, 3, 2)).toEqual(["chest"]);
     expect(archesAt(moved, 3, 3)).toEqual(["wall"]);
     expect(moveIn(doc, r, 3, 0, 4, 4)).toBe(doc);
+  });
+
+  it("keeps covered floorless tiles apart from empty ones", () => {
+    // Two blocked squares at the left, empty tiles at the right.
+    let doc = paint(blank(4, 1), "blocked", 0, 0, index);
+    doc = paint(doc, "blocked", 1, 0, index);
+    const r = floodFill(doc, "grass", 0, 0, 4, 1, index, "floor");
+    expect(r.tiles).toBe(2);
+    expect(archesAt(r.doc, 2, 0)).toEqual([]);
+    const empty = floodFill(doc, "grass", 3, 0, 4, 1, index, "floor");
+    expect(empty.tiles).toBe(2);
+    expect(archesAt(empty.doc, 0, 0)).toEqual(["blocked"]);
   });
 
   it("trims empty edges first when a map shrinks", () => {

@@ -165,11 +165,19 @@ export function floodFill(
   // on the layer per tile, and the objects a fill would replace.
   const key = new Map<number, string>();
   const replaced = new Map<number, number[]>();
+  /**
+   * On the floor layer, what covers a tile that has no floor: walls and
+   * `blocked` squares, which keep it apart from empty tiles. Otherwise a
+   * fill on the black edge of a map spreads into every empty tile.
+   */
+  const cover = new Map<number, string>();
   for (const o of doc.objects()) {
     const { x: ox, y: oy } = o.view;
     if (ox < 0 || oy < 0 || ox >= width || oy >= height) continue;
     const k = oy * width + ox;
     const floor = index !== null && isFloor(o.view, index);
+    if (layer === "floor" && !floor && index?.arches[o.arch]?.blocksview)
+      cover.set(k, `${cover.get(k) ?? "#"}|${o.arch}`);
     if (layer === "floor" && floor) {
       key.set(k, o.arch);
       replaced.set(k, [...(replaced.get(k) ?? []), o.id]);
@@ -179,7 +187,7 @@ export function floodFill(
       replaced.set(k, [o.id]);
     }
   }
-  const keyOf = (k: number) => key.get(k) ?? "";
+  const keyOf = (k: number) => key.get(k) ?? cover.get(k) ?? "";
   if (keyOf(y * width + x) === arch) return { doc, tiles: 0 };
   const area = connected(keyOf, x, y, width, height);
   const remove = new Set<number>();

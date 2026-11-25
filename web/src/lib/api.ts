@@ -103,6 +103,8 @@ export interface ArchInfo {
   face?: string;
   animation?: string;
   is_floor?: boolean;
+  /** Blocks the view: walls, and the black `blocked` squares round maps. */
+  blocksview?: boolean;
   smoothlevel?: number;
   /** `[min_x, min_y, max_x, max_y]` part offsets for multi-part arches. */
   bounds?: [number, number, number, number];

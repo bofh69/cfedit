@@ -63,7 +63,7 @@
   import { objectType } from "./exits";
   import { shapeRemap, turnClip, turnTiles, type Turn } from "./transform";
   import { lineTiles } from "./tiles";
-  import { objectFace } from "./faces";
+  import { isFloor, objectFace } from "./faces";
   import { presetObject, type Brush } from "./brush";
   import {
     builtinShapes,
@@ -173,7 +173,7 @@
       id: "fill",
       label: "Fill",
       key: "f",
-      hint: "Fill the connected area that has the same object on the chosen layer: the floor, or the top object above it",
+      hint: "Fill the connected area that has the same object on the chosen layer: the floor, or the top object above it. Shift+F fills from the selected tile",
     },
     {
       id: "pick",
@@ -1266,6 +1266,16 @@
       index,
       fillLayer,
     );
+    // Filled under something that hides it, like the black `blocked`
+    // squares round a map: say so, or it looks as if nothing happened.
+    if (r.tiles > 0 && fillLayer === "floor" && index) {
+      const here = objectsAt(doc, x, y);
+      const cover = here.find(
+        (o) => !isFloor(o.view, index) && index.arches[o.arch]?.blocksview,
+      );
+      if (cover && !here.some((o) => isFloor(o.view, index)))
+        notice = `Filled ${r.tiles} tile${r.tiles === 1 ? "" : "s"} under the ${cover.arch} there, which still covers ${r.tiles === 1 ? "it" : "them"}. To show the floor, select them with the Wand (same arch) and delete them.`;
+    }
     if (b.kind === "arch" && r.tiles === 0) {
       const floor = index?.arches[b.arch]?.is_floor === true;
       if (fillLayer === "floor" && !floor)
@@ -1787,6 +1797,17 @@
       e.preventDefault();
       if (tool === "move" && !readonly) nudge(...ARROWS[e.key]!);
       else shiftSelection(...ARROWS[e.key]!);
+    } else if (!mod && !e.altKey && !readonly && e.shiftKey && e.key === "F") {
+      // Flood from the selected tile, without the mouse.
+      e.preventDefault();
+      if (!selection) {
+        notice = "Select the tile to fill from first.";
+        return;
+      }
+      const before = doc;
+      if (!before) return;
+      fillWithBrush(selection.x0, selection.y0);
+      commit(before);
     } else if (!mod && !e.altKey && !readonly) {
       const t = TOOLS.find((t) => t.key === e.key.toLowerCase());
       if (t) tool = t.id;
