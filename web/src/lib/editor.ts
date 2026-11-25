@@ -10,6 +10,34 @@ export function objectsAt(doc: MapDocument, x: number, y: number): MapObject[] {
   return doc.objects().filter((o) => o.view.x === x && o.view.y === y);
 }
 
+/**
+ * The objects that cover (x, y), bottom first: those whose head is there,
+ * and multi-part objects (a big face) with a part on that tile. Floors come
+ * first, as they are drawn; otherwise file order.
+ */
+export function objectsCovering(
+  doc: MapDocument,
+  x: number,
+  y: number,
+  index: ArchIndex | null,
+): MapObject[] {
+  const here = doc.objects().filter((o) => {
+    const { x: ox, y: oy } = o.view;
+    if (ox === x && oy === y) return true;
+    const b = index?.arches[o.arch]?.bounds;
+    return (
+      b !== undefined &&
+      x >= ox + b[0] &&
+      x <= ox + b[2] &&
+      y >= oy + b[1] &&
+      y <= oy + b[3]
+    );
+  });
+  if (!index) return here;
+  const floor = (o: MapObject) => (isFloor(o.view, index) ? 0 : 1);
+  return here.sort((a, b) => floor(a) - floor(b));
+}
+
 function archIsFloor(arch: string, index: ArchIndex | null): boolean {
   return index?.arches[arch]?.is_floor === true;
 }
@@ -386,7 +414,7 @@ export function moveIn(
     r.y1 + dy >= height
   )
     return doc;
-  const moving = objectsIn(doc, r).filter((o) => !only || only.has(o.id));
+  const moving = chosenIn(doc, r, only);
   const moved = moving.map((o) =>
     o.movedTo(o.view.x + dx, o.view.y + dy, doc.newline),
   );
@@ -400,11 +428,25 @@ export interface Clip {
   objects: { dx: number; dy: number; lines: readonly string[] }[];
 }
 
-export function copyIn(doc: MapDocument, r: Rect): Clip {
+/** The objects in the rectangle, or the objects in `only` (wherever they are). */
+function chosenIn(
+  doc: MapDocument,
+  r: Rect,
+  only?: ReadonlySet<number>,
+): MapObject[] {
+  return only ? doc.objects().filter((o) => only.has(o.id)) : objectsIn(doc, r);
+}
+
+/** Copies the objects in the rectangle, or only those in `only`. */
+export function copyIn(
+  doc: MapDocument,
+  r: Rect,
+  only?: ReadonlySet<number>,
+): Clip {
   return {
     width: r.x1 - r.x0 + 1,
     height: r.y1 - r.y0 + 1,
-    objects: objectsIn(doc, r).map((o) => ({
+    objects: chosenIn(doc, r, only).map((o) => ({
       dx: o.view.x - r.x0,
       dy: o.view.y - r.y0,
       lines: o.lines,

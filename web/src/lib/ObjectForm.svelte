@@ -21,7 +21,6 @@
     index,
     readonly = false,
     definition = false,
-    wide = false,
     onset,
   }: {
     object: MapObject;
@@ -32,8 +31,6 @@
      * file), which inherits nothing.
      */
     definition?: boolean;
-    /** Room to show each attribute's description under its label. */
-    wide?: boolean;
     /** Sets an attribute on the object, or removes it with `null`. */
     onset: (key: string, value: string | null) => void;
   } = $props();
@@ -149,10 +146,8 @@
   {@const v = value(r.key)}
   {@const mine = own.has(r.key)}
   <tr class:mine>
-    <th title={wide ? undefined : r.text}>
+    <th title={r.text}>
       <label for={`f-${r.key}`}>{r.label}</label>
-      {#if wide && r.text}<span class="desc">{r.text}</span>{/if}
-      {#if wide}<code class="key">{r.key}</code>{/if}
     </th>
     <td>
       {#if r.field.kind === "bool"}
@@ -231,7 +226,7 @@
   </tr>
 {/snippet}
 
-<div class:wide>
+<div>
   {#if !schema}
     <p class="muted small">Loading the attribute list…</p>
   {:else if def}
@@ -287,7 +282,7 @@
       </p>
     {/if}
     <p class="muted tiny">
-      {wide ? "" : "Hover over a label for what it does. "}From {schema.source}.
+      Hover over a label for what it does. From {schema.source}.
     </p>
   {/if}
 </div>
@@ -327,24 +322,6 @@
   }
   tr.mine th label {
     font-weight: 600;
-  }
-  .wide .form th {
-    width: 50%;
-    cursor: default;
-    padding-bottom: 6px;
-  }
-  .wide .form th label {
-    cursor: default;
-  }
-  .desc {
-    display: block;
-    font-size: 12px;
-    color: var(--muted);
-    white-space: pre-line;
-  }
-  .key {
-    font-size: 11px;
-    color: var(--muted);
   }
   .form td {
     padding: 1px 0;

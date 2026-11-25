@@ -262,7 +262,6 @@
             {index}
             {readonly}
             definition
-            wide
             onset={(k, v) => set(object, k, v)}
           />
         {:else}

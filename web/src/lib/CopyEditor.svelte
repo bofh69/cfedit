@@ -84,6 +84,27 @@
     };
   });
 
+  /** What the window title names: the map's or the arch's name. */
+  const titleName = $derived.by(() => {
+    if (!detail) return null;
+    const base = detail.path.split("/").at(-1) ?? detail.path;
+    if (isMap) {
+      const header = text.slice(0, text.search(/^end\r?$/m) >>> 0);
+      return /^name (.+?)\r?$/m.exec(header)?.[1]?.trim() || base;
+    }
+    if (formKind === "arch")
+      return /^Object (.+?)\r?$/m.exec(text)?.[1]?.trim() || base;
+    return base;
+  });
+
+  $effect(() => {
+    if (!titleName) return;
+    document.title = `cfedit - ${titleName}`;
+    return () => {
+      document.title = "cfedit";
+    };
+  });
+
   // Warn before leaving the page with unsaved edits.
   $effect(() => {
     if (!dirty) return;

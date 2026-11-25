@@ -34,6 +34,8 @@ def read(rel):
 
 
 def clean(text):
+    # CDATA wrappers, including one the docs open and never close.
+    text = re.sub(r"<!\[CDATA\[|\]\]>", " ", text)
     text = re.sub(r"@ref\s+\S+\s+\"([^\"]*)\"", r"\1", text)
     text = re.sub(r"@ref\s+(?:object|living)::(\w+)", r"\1", text)
     text = re.sub(r"@ref\s+(\S+)", r"\1", text)

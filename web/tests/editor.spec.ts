@@ -7,6 +7,7 @@ import {
   floodFill,
   moveIn,
   objectsAt,
+  objectsCovering,
   objectsIn,
   paint,
   pasteAt,
@@ -32,6 +33,7 @@ const index: ArchIndex = {
     stone: { is_floor: true },
     chest: {},
     wall: {},
+    tower: { bounds: [-1, -1, 0, 0] },
   },
   animations: {},
   smooth_faces: {},
@@ -153,6 +155,26 @@ describe("selections", () => {
     expect(archesAt(moved, 3, 2)).toEqual(["chest"]);
     expect(archesAt(moved, 3, 3)).toEqual(["wall"]);
     expect(moveIn(doc, r, 3, 0, 4, 4)).toBe(doc);
+  });
+
+  it("finds big objects on every tile they cover", () => {
+    let doc = paint(blank(3, 3), "grass", 0, 0, index);
+    doc = paint(doc, "tower", 1, 1, index);
+    const on = (x: number, y: number) =>
+      objectsCovering(doc, x, y, index).map((o) => o.arch);
+    expect(on(0, 0)).toEqual(["grass", "tower"]);
+    expect(on(1, 1)).toEqual(["tower"]);
+    expect(on(2, 2)).toEqual([]);
+  });
+
+  it("copies only the chosen objects when asked", () => {
+    let doc = paint(blank(2, 1), "grass", 0, 0, index);
+    doc = paint(doc, "chest", 0, 0, index);
+    const chest = objectsAt(doc, 0, 0).find((o) => o.arch === "chest")!;
+    const one = rectFrom({ x: 0, y: 0 }, { x: 0, y: 0 });
+    expect(copyIn(doc, one).objects.length).toBe(2);
+    const clip = copyIn(doc, one, new Set([chest.id]));
+    expect(clip.objects.map((o) => o.lines[0])).toEqual(["arch chest\n"]);
   });
 
   it("moves only the chosen objects when asked", () => {

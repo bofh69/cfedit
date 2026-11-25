@@ -37,7 +37,9 @@
     inRect,
     type FillLayer,
     moveIn,
+    place,
     objectsAt,
+    objectsCovering,
     objectsIn,
     paint,
     pasteAt,
@@ -128,7 +130,7 @@
       id: "wand",
       label: "Wand",
       key: "w",
-      hint: "Click to select the tiles that hold the same arch (or group, or type) as the top object there; Shift adds to the selection, Ctrl takes away",
+      hint: "Click to select the tiles that hold the same arch (or group, or type) as the top object there (a wall piece selects the whole wall); Shift adds to the selection, Ctrl takes away",
     },
     {
       id: "move",
@@ -334,6 +336,8 @@
   interface Step {
     doc: MapDocument;
     overlay: Overlay;
+    /** The selection then, so undoing a move puts it back too. */
+    selection: Rect | null;
   }
   let undo = $state.raw<Step[]>([]);
   let redo = $state.raw<Step[]>([]);
@@ -365,6 +369,14 @@
   let panelWidth = $state<number | undefined>(undefined);
   let hoverTile = $state<{ x: number; y: number } | null>(null);
   let notice = $state<string | null>(null);
+  /** A short message shown over the map that fades away by itself. */
+  let toast = $state<{ text: string; key: number } | null>(null);
+  let toastTimer: ReturnType<typeof setTimeout> | undefined;
+  function flash(text: string) {
+    clearTimeout(toastTimer);
+    toast = { text, key: (toast?.key ?? 0) + 1 };
+    toastTimer = setTimeout(() => (toast = null), 1600);
+  }
 
   // ── Content-type overlay ──────────────────────────────────────────
   // What content type each tile is painted with. It belongs to the copy
@@ -662,10 +674,11 @@
   let lastEmitted: string | null = null;
   let strokeStart: MapDocument | null = null;
   let strokeOverlay: Overlay = { cells: {} };
+  let strokeSelection: Rect | null = null;
 
   const view = $derived(doc?.view() ?? null);
   const stack = $derived(
-    doc && tile ? objectsAt(doc, tile.x, tile.y).reverse() : [],
+    doc && tile ? objectsCovering(doc, tile.x, tile.y, index).reverse() : [],
   );
   /** The inventory item being edited inside the selected object, by path. */
   let selectedPath = $state<number[]>([]);
@@ -746,14 +759,21 @@
    * Records the state before a finished edit for undo: the map, and the
    * painted content types when the edit changed those.
    */
-  function commit(before: MapDocument, overlayBefore: Overlay = overlay) {
+  function commit(
+    before: MapDocument,
+    overlayBefore: Overlay = overlay,
+    selectionBefore: Rect | null = selection,
+  ) {
     lastRoll = pendingRoll;
     pendingRoll = null;
     if (!doc || (doc === before && overlay === overlayBefore)) {
       lastRoll = null;
       return;
     }
-    undo = [...undo.slice(-199), { doc: before, overlay: overlayBefore }];
+    undo = [
+      ...undo.slice(-199),
+      { doc: before, overlay: overlayBefore, selection: selectionBefore },
+    ];
     redo = [];
     if (doc !== before) emit();
   }
@@ -762,6 +782,10 @@
   function restore(step: Step) {
     const changed = step.doc !== doc;
     doc = step.doc;
+    if (step.selection !== selection) {
+      selection = step.selection;
+      select(null);
+    }
     if (step.overlay !== overlay) overlayChanged(step.overlay);
     if (changed) emit();
   }
@@ -777,7 +801,7 @@
     lastRoll = null;
     const prev = undo.at(-1);
     if (!prev || !doc) return;
-    redo = [...redo, { doc, overlay }];
+    redo = [...redo, { doc, overlay, selection }];
     undo = undo.slice(0, -1);
     restore(prev);
   }
@@ -786,7 +810,7 @@
     lastRoll = null;
     const next = redo.at(-1);
     if (!next || !doc) return;
-    undo = [...undo, { doc, overlay }];
+    undo = [...undo, { doc, overlay, selection }];
     redo = redo.slice(0, -1);
     restore(next);
   }
@@ -804,6 +828,7 @@
     if (e.kind === "down") {
       strokeStart = doc;
       strokeOverlay = overlay;
+      strokeSelection = selection;
       staleNotice = notice;
       strokeRandom = rng((Math.random() * 2 ** 32) >>> 0);
     }
@@ -826,7 +851,7 @@
         selection = combine(baseSelection, rectFrom(anchor, anchor), selectOp);
         select(
           selectOp === "replace"
-            ? (objectsAt(doc, x, y).at(-1)?.id ?? null)
+            ? (objectsCovering(doc, x, y, index).at(-1)?.id ?? null)
             : null,
         );
         if (picking && !readonly) {
@@ -861,7 +886,7 @@
           ghost = null;
           anchor = null;
           drawTiles(tiles);
-          if (strokeStart) commit(strokeStart, strokeOverlay);
+          if (strokeStart) commit(strokeStart, strokeOverlay, strokeSelection);
           strokeStart = null;
         }
       }
@@ -903,7 +928,7 @@
         }
       }
       if (e.kind === "up" && strokeStart) {
-        commit(strokeStart, strokeOverlay);
+        commit(strokeStart, strokeOverlay, strokeSelection);
         strokeStart = null;
       }
       return;
@@ -931,7 +956,7 @@
       }
     }
     if (e.kind === "up" && strokeStart) {
-      commit(strokeStart, strokeOverlay);
+      commit(strokeStart, strokeOverlay, strokeSelection);
       strokeStart = null;
     }
   }
@@ -1071,6 +1096,51 @@
     emit();
   }
 
+  /**
+   * For a wall piece, the pieces a wall may continue with: its own group's
+   * and every other wall style's (not benches or tables, which are shape
+   * groups too). `null` when the arch is no wall piece.
+   */
+  function wallLine(arch: string): Set<string> | null {
+    const own = wallArches(arch);
+    if (!own) return null;
+    const out = new Set<string>(own);
+    for (const b of builtins)
+      if (/wall/i.test(b.family))
+        for (const p of b.group.slots) if (typeof p === "string") out.add(p);
+    for (const o of library.objects)
+      if (o.kind === "shape" && /wall/i.test(o.name))
+        for (const a of shapeArches(o.data as ShapeGroup, randomGroup))
+          out.add(a);
+    return out;
+  }
+
+  /** The pieces of the shape group (a wall) an arch is part of. */
+  function wallArches(arch: string): Set<string> | null {
+    for (const b of builtins) {
+      const s = shapeArches(b.group, randomGroup);
+      if (s.has(arch)) return s;
+    }
+    for (const o of library.objects) {
+      if (o.kind !== "shape") continue;
+      const s = shapeArches(o.data as ShapeGroup, randomGroup);
+      if (s.has(arch)) return s;
+    }
+    return null;
+  }
+
+  /** Doors, gates and windows: what sits in a wall's line. */
+  function inWall(o: MapObject): boolean {
+    const t = objectType(o.view, index);
+    return (
+      t === 20 || // locked door
+      t === 23 || // door
+      t === 26 || // timed gate
+      t === 91 || // gate
+      /window|door|gate|portcullis/i.test(o.arch)
+    );
+  }
+
   /** The groups an arch belongs to: its arches, for the wand. */
   function groupArches(arch: string): Set<string> | null {
     for (const b of builtins) {
@@ -1097,7 +1167,11 @@
       return;
     }
     let match: WandMatch = (o) => o.arch === target.arch;
-    if (wandMode === "group") {
+    // A wall piece selects the whole wall: round its corners and T pieces,
+    // across wall styles, and through the doors and windows set in it.
+    const wall = wandMode === "arch" ? wallLine(target.arch) : null;
+    if (wall) match = (o) => wall.has(o.arch) || inWall(o);
+    else if (wandMode === "group") {
       const arches = groupArches(target.arch);
       if (arches) match = (o) => arches.has(o.arch);
       else notice = `${target.arch} is in no group; selecting by arch.`;
@@ -1392,20 +1466,23 @@
 
   function copySelection(cut: boolean) {
     if (!doc || !selection) return;
-    clipboard = copyIn(doc, selection);
-    notice = `Copied ${clipboard.objects.length} object(s).`;
+    const only = movingOnly;
+    clipboard = copyIn(doc, selection, only);
+    const n = clipboard.objects.length;
+    flash(`${cut ? "Cut" : "Copied"} ${n} object${n === 1 ? "" : "s"}.`);
     if (cut) {
       const r = selection;
-      edit((d) => deleteIn(d, r));
+      edit((d) => (only ? d.remove(new Set(only)) : deleteIn(d, r)));
       select(null);
     }
   }
 
   function pasteClip() {
     if (!doc || !view || !clipboard) return;
-    const at =
-      hoverTile ??
-      (selection ? { x: selection.x0, y: selection.y0 } : { x: 0, y: 0 });
+    // At the selection; with none, at the tile under the pointer.
+    const at = selection
+      ? { x: selection.x0, y: selection.y0 }
+      : (hoverTile ?? { x: 0, y: 0 });
     const clip = clipboard;
     let result: ReturnType<typeof pasteAt> | null = null;
     edit((d) => {
@@ -1416,9 +1493,9 @@
       const r: ReturnType<typeof pasteAt> = result;
       selection = r.rect;
       select(null);
-      notice = r.skipped
-        ? `Pasted; ${r.skipped} object(s) fell outside the map and were left out.`
-        : null;
+      if (r.skipped)
+        notice = `Pasted; ${r.skipped} object(s) fell outside the map and were left out.`;
+      else flash(`Pasted ${clip.objects.length} object(s).`);
     }
   }
 
@@ -1441,22 +1518,57 @@
     select(null);
   }
 
+  /**
+   * Objects being moved with the arrow keys. They are lifted off the map
+   * (`base`) and put down again at each step, so passing over other
+   * objects does not overwrite them; only where they stop counts.
+   */
+  let floating: {
+    origin: MapDocument;
+    base: MapDocument;
+    objects: MapObject[];
+    rect: Rect;
+    /** The maps each step made, with how far the objects had moved. */
+    steps: Map<MapDocument, [number, number]>;
+  } | null = null;
+
   function nudge(dx: number, dy: number) {
     if (!doc || !view || !selection) return;
-    const r = selection;
-    const next = moveIn(
-      doc,
-      r,
-      dx,
-      dy,
-      view.width,
-      view.height,
-      index,
-      movingOnly,
-    );
-    if (next === doc) return;
+    // Carry on with the same objects while the map is one this move made
+    // (also after undoing some of its steps); anything else starts anew.
+    let f = floating;
+    if (!f || !f.steps.has(doc)) {
+      const only = movingOnly;
+      const objects = only
+        ? doc.objects().filter((o) => only.has(o.id))
+        : objectsIn(doc, selection);
+      if (objects.length === 0) return;
+      f = floating = {
+        origin: doc,
+        base: doc.remove(new Set(objects.map((o) => o.id))),
+        objects,
+        rect: selection,
+        steps: new Map([[doc, [0, 0]]]),
+      };
+    }
+    const [mx, my] = f.steps.get(doc)!;
+    const tx = mx + dx;
+    const ty = my + dy;
+    const r = shiftRect(f.rect, tx, ty);
+    if (r.x0 < 0 || r.y0 < 0 || r.x1 >= view.width || r.y1 >= view.height)
+      return;
+    const nl = doc.newline;
+    const next =
+      tx === 0 && ty === 0
+        ? f.origin
+        : place(
+            f.base,
+            f.objects.map((o) => o.movedTo(o.view.x + tx, o.view.y + ty, nl)),
+            index,
+          );
     edit(() => next);
-    selection = shiftRect(r, dx, dy);
+    f.steps.set(next, [tx, ty]);
+    selection = r;
   }
 
   /** Moves the selection itself (not what is in it) by (dx, dy). */
@@ -1475,7 +1587,7 @@
     // Like clicking the tile: its top object is chosen.
     select(
       next.x0 === next.x1 && next.y0 === next.y1 && !next.tiles
-        ? (objectsAt(doc, next.x0, next.y0).at(-1)?.id ?? null)
+        ? (objectsCovering(doc, next.x0, next.y0, index).at(-1)?.id ?? null)
         : null,
     );
   }
@@ -1827,6 +1939,11 @@
 
   <div class="layout">
     <div class="canvas">
+      {#if toast}
+        {#key toast.key}
+          <div class="toast" role="status">{toast.text}</div>
+        {/key}
+      {/if}
       <MapCanvas
         map={view}
         {index}
@@ -1894,7 +2011,7 @@
             <button
               onclick={pasteClip}
               disabled={!clipboard}
-              title="Ctrl+V: at the tile under the pointer, or the selection"
+              title="Ctrl+V: at the selection, or at the tile under the pointer when nothing is selected"
             >
               Paste
             </button>
@@ -2188,6 +2305,37 @@
   .canvas {
     flex: 1;
     min-width: 0;
+    position: relative;
+  }
+  /* Over the bottom of the map view, so nothing moves when it shows. */
+  .toast {
+    position: absolute;
+    bottom: 16px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 5;
+    padding: 6px 12px;
+    border-radius: 6px;
+    background: rgba(0, 0, 0, 0.75);
+    color: white;
+    font-size: 13px;
+    pointer-events: none;
+    white-space: nowrap;
+    animation: toast-fade 1.6s ease-in forwards;
+  }
+  @keyframes toast-fade {
+    0%,
+    55% {
+      opacity: 1;
+    }
+    100% {
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .toast {
+      animation: none;
+    }
   }
   aside {
     flex: none;
