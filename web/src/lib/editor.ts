@@ -596,3 +596,92 @@ export function reorderItem(
   const without = top.withItem(slot.path, null);
   return doc.replace(without.withAdded(parent, item, doc.newline, to));
 }
+
+// ── Resizing the map ────────────────────────────────────────────────
+
+/**
+ * Which columns (`axis` "x") or rows ("y") any object covers, counting
+ * every tile of a multi-part object.
+ */
+export function usedLines(
+  doc: MapDocument,
+  axis: "x" | "y",
+  size: number,
+  index: ArchIndex | null,
+): boolean[] {
+  const used = Array<boolean>(size).fill(false);
+  for (const o of doc.objects()) {
+    const b = index?.arches[o.arch]?.bounds;
+    const at = axis === "x" ? o.view.x : o.view.y;
+    const lo = at + (b ? (axis === "x" ? b[0] : b[1]) : 0);
+    const hi = at + (b ? (axis === "x" ? b[2] : b[3]) : 0);
+    for (let i = Math.max(0, lo); i <= Math.min(size - 1, hi); i++)
+      used[i] = true;
+  }
+  return used;
+}
+
+/**
+ * Where a map that loses `cut` columns (or rows) can start so that only
+ * empty ones go: the empty ones at the right (bottom) first, then at the
+ * left (top). `null` when the empty edges are not enough.
+ */
+export function trimStart(used: boolean[], cut: number): number | null {
+  let end = 0;
+  while (end < used.length && !used[used.length - 1 - end]) end++;
+  if (end >= cut) return 0;
+  let start = 0;
+  while (start < used.length && !used[start]) start++;
+  return end + start >= cut ? cut - end : null;
+}
+
+/**
+ * Crops the map to `width` × `height` tiles starting at (x0, y0): objects
+ * move by (-x0, -y0), those not wholly inside are removed, and the entry
+ * point moves with the map. Returns the map and how many objects went.
+ */
+export function cropMap(
+  doc: MapDocument,
+  x0: number,
+  y0: number,
+  width: number,
+  height: number,
+  index: ArchIndex | null,
+): { doc: MapDocument; removed: number } {
+  const nl = doc.newline;
+  const inside = (o: MapObject) => {
+    const b = index?.arches[o.arch]?.bounds ?? [0, 0, 0, 0];
+    const x = o.view.x - x0;
+    const y = o.view.y - y0;
+    return (
+      x + b[0] >= 0 && y + b[1] >= 0 && x + b[2] < width && y + b[3] < height
+    );
+  };
+  const header = doc.header();
+  let removed = 0;
+  // One pass over the file, so big maps stay quick.
+  const items = doc.items.flatMap((item) => {
+    if (typeof item === "string" || item === header) return [item];
+    if (!inside(item)) {
+      removed++;
+      return [];
+    }
+    return x0 || y0
+      ? [item.movedTo(item.view.x - x0, item.view.y - y0, nl)]
+      : [item];
+  });
+  let next = new MapDocument(items, nl)
+    .withHeaderAttr("width", String(width))
+    .withHeaderAttr("height", String(height));
+  const attrs = next.header()?.view.attrs ?? [];
+  for (const [key, shift, size] of [
+    ["enter_x", x0, width],
+    ["enter_y", y0, height],
+  ] as const) {
+    const v = attrs.find(([k]) => k === key)?.[1];
+    if (v === undefined || !/^-?\d+$/.test(v.trim()) || shift === 0) continue;
+    const moved = Math.max(0, Math.min(size - 1, Number(v) - shift));
+    next = next.withHeaderAttr(key, String(moved));
+  }
+  return { doc: next, removed };
+}

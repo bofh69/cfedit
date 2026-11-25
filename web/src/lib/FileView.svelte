@@ -134,6 +134,14 @@
       {at ? "Edit this version" : "Edit (start a private copy)"}
     </button>
   {/if}
+  {#if shown && !loading && shown.kind === "map"}
+    <span class="mapinfo">
+      <strong>{shown.map.name ?? "(unnamed map)"}</strong>
+      <span class="muted">
+        {shown.map.width} × {shown.map.height}, {shown.map.objects.length} objects
+      </span>
+    </span>
+  {/if}
 </div>
 
 {#if at}
@@ -162,6 +170,7 @@
     {path}
     commit={at}
     focus={tile ?? null}
+    heading={false}
     onfollow={(exit) =>
       go({
         kind: "file",
@@ -246,6 +255,11 @@
     align-items: center;
     gap: 16px;
     flex-wrap: wrap;
+  }
+  .mapinfo {
+    display: inline-flex;
+    gap: 8px;
+    align-items: baseline;
   }
   h2 {
     font-size: 16px;

@@ -61,6 +61,7 @@
     selection = null,
     ghost = null,
     inspector = true,
+    heading = true,
     cursor = "default",
     onhover,
     path,
@@ -81,6 +82,8 @@
     ghost?: Rect | null;
     /** Show the built-in tile list on hover. */
     inspector?: boolean;
+    /** Show the map's name and size above it (the page may show them). */
+    heading?: boolean;
     cursor?: string;
     /** Called with the tile under the pointer, or `null`. */
     onhover?: (tile: { x: number; y: number } | null) => void;
@@ -930,10 +933,12 @@
 </script>
 
 <div class="toolbar">
-  <strong>{map.name ?? "(unnamed map)"}</strong>
-  <span class="muted">
-    {map.width} × {map.height}, {map.objects.length} objects
-  </span>
+  {#if heading}
+    <strong>{map.name ?? "(unnamed map)"}</strong>
+    <span class="muted">
+      {map.width} × {map.height}, {map.objects.length} objects
+    </span>
+  {/if}
   <label title="Ctrl+wheel over the map also zooms">
     Zoom
     <input
@@ -1133,6 +1138,14 @@
     min-height: 240px;
     overflow: auto;
     border: 1px solid var(--border);
+    /* Hatched beyond the map's edge, so a map smaller than the view
+       shows where it ends. */
+    background-color: var(--panel);
+    background-image: repeating-linear-gradient(
+      45deg,
+      transparent 0 6px,
+      rgba(127, 127, 127, 0.25) 6px 7px
+    );
   }
   canvas {
     display: block;
@@ -1140,6 +1153,7 @@
     left: 0;
     top: 0;
     touch-action: none;
+    outline: 1px solid rgba(127, 127, 127, 0.6);
   }
   aside {
     width: 260px;

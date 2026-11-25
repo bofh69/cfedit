@@ -8,6 +8,9 @@ import {
   moveIn,
   objectsAt,
   objectsCovering,
+  cropMap,
+  trimStart,
+  usedLines,
   objectsIn,
   paint,
   pasteAt,
@@ -155,6 +158,27 @@ describe("selections", () => {
     expect(archesAt(moved, 3, 2)).toEqual(["chest"]);
     expect(archesAt(moved, 3, 3)).toEqual(["wall"]);
     expect(moveIn(doc, r, 3, 0, 4, 4)).toBe(doc);
+  });
+
+  it("trims empty edges first when a map shrinks", () => {
+    // Columns 0 and 4 empty: losing one takes the right; two take both.
+    expect(trimStart([false, true, true, true, false], 1)).toBe(0);
+    expect(trimStart([false, true, true, true, false], 2)).toBe(1);
+    expect(trimStart([false, true, true, true, false], 3)).toBeNull();
+    let doc = paint(blank(4, 2), "tower", 2, 1, index);
+    expect(usedLines(doc, "x", 4, index)).toEqual([false, true, true, false]);
+    expect(usedLines(doc, "y", 2, index)).toEqual([true, true]);
+  });
+
+  it("crops the map, moving what stays", () => {
+    let doc = paint(blank(4, 1), "grass", 0, 0, index);
+    doc = paint(doc, "chest", 3, 0, index);
+    doc = doc.withHeaderAttr("enter_x", "3");
+    const { doc: out, removed } = cropMap(doc, 1, 0, 3, 1, index);
+    expect(removed).toBe(1);
+    expect(out.view().width).toBe(3);
+    expect(archesAt(out, 2, 0)).toEqual(["chest"]);
+    expect(out.header()!.view.attrs).toContainEqual(["enter_x", "2"]);
   });
 
   it("finds big objects on every tile they cover", () => {

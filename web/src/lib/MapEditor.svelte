@@ -1,5 +1,6 @@
 <script lang="ts" module>
   import type { Clip } from "./editor";
+  import type { MapInfo } from "./api";
   /** Copied objects, shared by every map editor in the page. */
   let clipboard = $state.raw<Clip | null>(null);
 </script>
@@ -40,6 +41,9 @@
     place,
     objectsAt,
     objectsCovering,
+    cropMap,
+    trimStart,
+    usedLines,
     objectsIn,
     paint,
     pasteAt,
@@ -91,6 +95,7 @@
     focus = null,
     onopen,
     onchange,
+    oninfo,
   }: {
     text: string;
     index: ArchIndex | null;
@@ -107,6 +112,8 @@
     onopen?: (path: string, tile?: { x: number; y: number }) => void;
     /** Called with the new file text after each edit. */
     onchange?: (text: string) => void;
+    /** Called with the map's name, size and object count when they change. */
+    oninfo?: (info: MapInfo) => void;
   } = $props();
 
   type Tool =
@@ -677,6 +684,15 @@
   let strokeSelection: Rect | null = null;
 
   const view = $derived(doc?.view() ?? null);
+  $effect(() => {
+    if (view)
+      oninfo?.({
+        name: view.name,
+        width: view.width,
+        height: view.height,
+        objects: view.objects.length,
+      });
+  });
   const stack = $derived(
     doc && tile ? objectsCovering(doc, tile.x, tile.y, index).reverse() : [],
   );
@@ -1617,9 +1633,119 @@
     const v = value.trim();
     if ((key === "width" || key === "height") && !/^[1-9][0-9]{0,3}$/.test(v)) {
       notice = `${key} must be a whole number from 1 to 9999.`;
+      headerKey++;
       return;
     }
+    if ((key === "width" || key === "height") && doc && view) {
+      const axis = key === "width" ? "x" : "y";
+      const old = axis === "x" ? view.width : view.height;
+      const size = Number(v);
+      if (size < old) {
+        // Take away empty columns (rows) at the right (bottom), then at the
+        // left (top); ask where the map starts only when that is not enough.
+        const used = usedLines(doc, axis, old, index);
+        const start = trimStart(used, old - size);
+        if (start !== null) return crop(axis, size, start);
+        shrinking = {
+          axis,
+          size,
+          cut: old - size,
+          start: fewestLost(doc, axis, size, old - size),
+        };
+        return;
+      }
+    }
     edit((d) => d.withHeaderAttr(key, v === "" ? null : v));
+  }
+
+  // ── Shrinking the map ─────────────────────────────────────────────
+  /** Re-renders the map property fields, to undo a value typed there. */
+  let headerKey = $state(0);
+  /** A shrink that needs to know where the new map starts. */
+  let shrinking = $state<{
+    axis: "x" | "y";
+    size: number;
+    cut: number;
+    start: number;
+  } | null>(null);
+  let shrinkDialog: HTMLDialogElement | undefined = $state();
+  $effect(() => {
+    if (shrinking && shrinkDialog && !shrinkDialog.open)
+      shrinkDialog.showModal();
+  });
+
+  /** The start that removes the fewest objects. */
+  function fewestLost(
+    d: MapDocument,
+    axis: "x" | "y",
+    size: number,
+    cut: number,
+  ): number {
+    const v = d.view();
+    let best = 0;
+    let fewest = Infinity;
+    for (let s = 0; s <= cut; s++) {
+      const lost = cropMap(
+        d,
+        axis === "x" ? s : 0,
+        axis === "y" ? s : 0,
+        axis === "x" ? size : v.width,
+        axis === "y" ? size : v.height,
+        index,
+      ).removed;
+      if (lost < fewest) [best, fewest] = [s, lost];
+    }
+    return best;
+  }
+
+  /** The part of the map that stays, shown on the map while asking. */
+  const shrinkRect = $derived.by((): Rect | null => {
+    if (!shrinking || !view) return null;
+    const { axis, size, start } = shrinking;
+    return axis === "x"
+      ? { x0: start, y0: 0, x1: start + size - 1, y1: view.height - 1 }
+      : { x0: 0, y0: start, x1: view.width - 1, y1: start + size - 1 };
+  });
+  /** How many objects the asked-for shrink would remove. */
+  const shrinkLoss = $derived.by(() => {
+    if (!shrinking || !doc || !view) return 0;
+    const { axis, size, start } = shrinking;
+    return cropMap(
+      doc,
+      axis === "x" ? start : 0,
+      axis === "y" ? start : 0,
+      axis === "x" ? size : view.width,
+      axis === "y" ? size : view.height,
+      index,
+    ).removed;
+  });
+
+  function crop(axis: "x" | "y", size: number, start: number) {
+    edit((d) => {
+      const v = d.view();
+      return cropMap(
+        d,
+        axis === "x" ? start : 0,
+        axis === "y" ? start : 0,
+        axis === "x" ? size : v.width,
+        axis === "y" ? size : v.height,
+        index,
+      ).doc;
+    });
+    selection = null;
+    select(null);
+    if (start)
+      flash(
+        `Took away ${start} empty ${axis === "x" ? "column" : "row"}${start === 1 ? "" : "s"} at the ${axis === "x" ? "left" : "top"} too.`,
+      );
+  }
+
+  function closeShrink(apply: boolean) {
+    const s = shrinking;
+    shrinking = null;
+    shrinkDialog?.close();
+    if (apply && s) crop(s.axis, s.size, s.start);
+    else headerKey++;
   }
 
   function thumb(a: string): string | null {
@@ -1636,7 +1762,7 @@
   };
 
   function onkeydown(e: KeyboardEvent) {
-    if (!active) return;
+    if (!active || shrinking) return;
     const target = e.target as HTMLElement | null;
     if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
       return;
@@ -1784,6 +1910,56 @@
 {/snippet}
 
 <svelte:window {onkeydown} />
+
+{#if shrinking && view}
+  {@const cols = shrinking.axis === "x"}
+  {@const old = cols ? view.width : view.height}
+  {@const what = cols ? "column" : "row"}
+  <dialog
+    class="shrink"
+    bind:this={shrinkDialog}
+    onclose={() => shrinking && closeShrink(false)}
+    aria-labelledby="shrink-title"
+  >
+    <h2 id="shrink-title">
+      Make the map {cols ? "narrower" : "shorter"}
+    </h2>
+    <p>
+      The map has {old}
+      {what}s and gets {shrinking.size}. There are not {shrinking.cut} empty
+      {what}s at its edges, so some {what}s with objects on them go. Which
+      {what}s should stay? They are outlined on the map.
+    </p>
+    <label class="shrinkpick">
+      First {what} kept
+      <input
+        type="range"
+        min="0"
+        max={shrinking.cut}
+        bind:value={shrinking.start}
+      />
+      <input
+        type="number"
+        min="0"
+        max={shrinking.cut}
+        bind:value={shrinking.start}
+        aria-label={`First ${what} kept`}
+      />
+    </label>
+    <p class="muted">
+      Keeps {what}s {shrinking.start} to {shrinking.start + shrinking.size - 1};
+      {shrinkLoss} object{shrinkLoss === 1 ? "" : "s"} on the others will be removed.
+      The objects kept move with the map, and so does its entry point. Undo brings
+      everything back.
+    </p>
+    <div class="shrinkbuttons">
+      <button onclick={() => closeShrink(false)}>Cancel</button>
+      <button class="primary" onclick={() => closeShrink(true)}>
+        Shrink the map
+      </button>
+    </div>
+  </dialog>
+{/if}
 
 {#if parseError}
   <p class="error">
@@ -1952,10 +2128,11 @@
         {index}
         {onpointer}
         {selection}
-        ghost={ghost ?? stampGhost}
+        ghost={ghost ?? shrinkRect ?? stampGhost}
         overlay={overlayTiles}
         marks={failed}
         inspector={false}
+        heading={false}
         settings="edit"
         {path}
         {focus}
@@ -2224,19 +2401,21 @@
         <h3>Map</h3>
         <table class="attrs">
           <tbody>
-            {#each ["name", "width", "height", "region", "difficulty"] as key (key)}
-              <tr>
-                <th>{key}</th>
-                <td>
-                  <input
-                    value={header(key)}
-                    {readonly}
-                    aria-label={`Map ${key}`}
-                    onchange={(e) => setHeader(key, e.currentTarget.value)}
-                  />
-                </td>
-              </tr>
-            {/each}
+            {#key headerKey}
+              {#each ["name", "width", "height", "region", "difficulty"] as key (key)}
+                <tr>
+                  <th>{key}</th>
+                  <td>
+                    <input
+                      value={header(key)}
+                      {readonly}
+                      aria-label={`Map ${key}`}
+                      onchange={(e) => setHeader(key, e.currentTarget.value)}
+                    />
+                  </td>
+                </tr>
+              {/each}
+            {/key}
           </tbody>
         </table>
         {#if doc.header()}
@@ -2288,14 +2467,20 @@
   }
   .hint {
     margin: 6px 0;
+    height: 18px;
+    line-height: 18px;
     font-size: 12px;
     color: var(--muted);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  /* An empty inline block sits differently on the line, so it keeps a
+     fixed place whether or not it shows coordinates. */
   .coords {
     display: inline-block;
+    vertical-align: top;
+    height: 18px;
     min-width: 4.5em;
     font-family: ui-monospace, monospace;
     color: var(--text);
@@ -2367,6 +2552,37 @@
     background: var(--panel);
     border-radius: 6px;
     padding: 2px 8px;
+  }
+  dialog.shrink {
+    max-width: 440px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--panel);
+    color: inherit;
+  }
+  dialog.shrink::backdrop {
+    background: rgba(0, 0, 0, 0.2);
+  }
+  dialog.shrink h2 {
+    margin: 0 0 8px;
+    font-size: 16px;
+  }
+  .shrinkpick {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .shrinkpick input[type="range"] {
+    flex: 1;
+  }
+  .shrinkpick input[type="number"] {
+    width: 5em;
+  }
+  .shrinkbuttons {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 12px;
   }
   .stackfoot {
     display: flex;

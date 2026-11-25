@@ -14,6 +14,7 @@
     saveCopy,
     type ArchIndex,
     type CopyDetail,
+    type MapInfo,
   } from "./api";
   import { go } from "./route";
 
@@ -37,6 +38,8 @@
   let busy = $state(false);
   let error = $state<string | null>(null);
   let mode = $state<"map" | "text">("map");
+  /** The map's name and size, for the title row. */
+  let mapInfo = $state<MapInfo | null>(null);
   let conflict = $state<RebaseConflict | null>(null);
   let rebased = $state<string | null>(null);
   /** An older version being looked at, read-only. */
@@ -280,6 +283,14 @@
     <h2>{detail.path}</h2>
     <span class="badge">private copy</span>
     <a href={`#file=${encodeURIComponent(detail.path)}`}>view in git</a>
+    {#if isMap && mapInfo}
+      <span class="mapinfo">
+        <strong>{mapInfo.name ?? "(unnamed map)"}</strong>
+        <span class="muted">
+          {mapInfo.width} × {mapInfo.height}, {mapInfo.objects} objects
+        </span>
+      </span>
+    {/if}
   </div>
   <p class="muted">
     {#if detail.origin_commit}
@@ -385,6 +396,7 @@
           focus={tile ?? null}
           onopen={openMap}
           onchange={(t) => (text = t)}
+          oninfo={(i) => (mapInfo = i)}
         />
       {/key}
     </div>
@@ -492,6 +504,11 @@
   h3 {
     font-size: 14px;
     margin-top: 24px;
+  }
+  .mapinfo {
+    display: inline-flex;
+    gap: 8px;
+    align-items: baseline;
   }
   .badge {
     font-size: 12px;

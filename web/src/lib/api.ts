@@ -37,6 +37,14 @@ export interface MapView {
   objects: ObjectView[];
 }
 
+/** What the page title row says about a map. */
+export interface MapInfo {
+  name: string | null;
+  width: number;
+  height: number;
+  objects: number;
+}
+
 const BASE = "/api/v1";
 
 /** Encodes each path segment, keeping the slashes. */
