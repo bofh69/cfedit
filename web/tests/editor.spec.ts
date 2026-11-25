@@ -6,6 +6,7 @@ import {
   erase,
   floodFill,
   moveIn,
+  wallsOn,
   objectsAt,
   objectsCovering,
   cropMap,
@@ -178,6 +179,27 @@ describe("selections", () => {
     // Without stopping at walls, only the floor counts.
     const all = floodFill(doc, "stone", 1, 0, 6, 1, index, "floor", false);
     expect(all.tiles).toBe(4); // tiles 0 to 3
+  });
+
+  it("picks only the matching objects, up to the walls", () => {
+    // grass+blocked, grass+blocked, wall+blocked, grass+blocked
+    let doc = blank(4, 1);
+    for (let x = 0; x < 4; x++) {
+      doc = paint(doc, x === 2 ? "stone" : "grass", x, 0, index);
+      doc = paint(doc, "blocked", x, 0, index);
+    }
+    doc = paint(doc, "bwall", 2, 0, index);
+    const isBlocked = (o: { arch: string }) => o.arch === "blocked";
+    const walls = wallsOn(doc, 4, 1, index);
+    const r = wandSelect(doc, 0, 0, 4, 1, isBlocked, true, walls)!;
+    expect([r.x0, r.x1]).toEqual([0, 1]);
+    // Deleting the pick takes the blocked squares, not the grass.
+    const left = deleteIn(doc, r);
+    expect(archesAt(left, 0, 0)).toEqual(["grass"]);
+    expect(archesAt(left, 3, 0)).toEqual(["grass", "blocked"]);
+    // Without the walls as a bound, the wand goes on past them.
+    const all = wandSelect(doc, 0, 0, 4, 1, isBlocked, true)!;
+    expect([all.x0, all.x1]).toEqual([0, 3]);
   });
 
   it("trims empty edges first when a map shrinks", () => {

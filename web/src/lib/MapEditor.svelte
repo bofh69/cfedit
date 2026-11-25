@@ -41,6 +41,7 @@
     place,
     objectsAt,
     objectsCovering,
+    wallsOn,
     cropMap,
     trimStart,
     usedLines,
@@ -137,7 +138,7 @@
       id: "wand",
       label: "Wand",
       key: "w",
-      hint: "Click to select the tiles that hold the same arch (or group, or type) as the top object there (a wall piece selects the whole wall); Shift adds to the selection, Ctrl takes away",
+      hint: "Click to select the objects like the top one there: the same arch (or group, or type), up to the walls; a wall piece selects the whole wall. Only those objects are deleted, copied or moved. Shift adds to the selection, Ctrl takes away",
     },
     {
       id: "move",
@@ -187,7 +188,10 @@
   let parseError = $state<string | null>(null);
   let tool = $state<Tool>("select");
   let fillLayer = $state<FillLayer>("floor");
-  /** Floor fills stop at walls; off, they only look at the floor layer. */
+  /**
+   * Floor fills and the wand stop at walls; off, fills only look at the
+   * floor layer and the wand only at what it matches.
+   */
   let stopAtWalls = $state(true);
   let brush = $state<Brush | null>(null);
   /** How the selected object's attributes are shown; kept per browser. */
@@ -1209,6 +1213,11 @@
       view.height,
       match,
       wandContiguous,
+      // Like a fill, the area ends at walls (unless walls are the match);
+      // the black `blocked` squares do not end it.
+      wall || !stopAtWalls
+        ? undefined
+        : wallsOn(doc, view.width, view.height, index),
     );
     selection = combine(selection, r, op);
     select(null);
@@ -2017,6 +2026,13 @@
         >
           <input type="checkbox" bind:checked={wandContiguous} /> Connected
         </label>
+        {#if wandContiguous}
+          <label
+            title="Walls bound the area, as for a fill. The black blocked squares never do."
+          >
+            <input type="checkbox" bind:checked={stopAtWalls} /> Stop at walls
+          </label>
+        {/if}
       {/if}
       {#if tool === "fill"}
         <label title="Which objects the fill replaces">
@@ -2145,13 +2161,28 @@
       </label>
     </div>
   {/if}
-  {#if notice}<p class="warn">{notice}</p>{/if}
 
   <div class="layout">
     <div class="canvas">
+      <!-- Messages float over the bottom of the map, so nothing moves. -->
+      {#if notice}
+        <div class="notice" role="status">
+          <span>{notice}</span>
+          <button
+            class="link"
+            title="Dismiss"
+            aria-label="Dismiss"
+            onclick={() => (notice = null)}
+          >
+            ✕
+          </button>
+        </div>
+      {/if}
       {#if toast}
         {#key toast.key}
-          <div class="toast" role="status">{toast.text}</div>
+          <div class="toast" class:raised={notice} role="status">
+            {toast.text}
+          </div>
         {/key}
       {/if}
       <MapCanvas
@@ -2526,6 +2557,29 @@
     min-width: 0;
     position: relative;
   }
+  .notice {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    z-index: 6;
+    display: flex;
+    gap: 8px;
+    align-items: flex-start;
+    padding: 6px 10px;
+    border-radius: 6px;
+    border: 1px solid #b9770e;
+    background: var(--panel);
+    color: var(--text);
+    font-size: 13px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+  }
+  .notice span {
+    flex: 1;
+  }
+  .toast.raised {
+    bottom: 72px;
+  }
   /* Over the bottom of the map view, so nothing moves when it shows. */
   .toast {
     position: absolute;
@@ -2675,10 +2729,6 @@
   }
   .error {
     color: #c0392b;
-  }
-  .warn {
-    color: #b9770e;
-    margin: 4px 0;
   }
   @media (max-width: 900px) {
     .layout {

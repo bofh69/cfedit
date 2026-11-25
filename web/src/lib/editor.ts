@@ -147,6 +147,29 @@ function connected(
  *
  * Returns the new document and the number of tiles changed.
  */
+/**
+ * The walls on each tile (`y * width + x`): what blocks the view, apart
+ * from floors and the black `blocked` squares round a map, which fills and
+ * the wand go under. Tiles without walls are left out.
+ */
+export function wallsOn(
+  doc: MapDocument,
+  width: number,
+  height: number,
+  index: ArchIndex | null,
+): Map<number, string> {
+  const walls = new Map<number, string>();
+  for (const o of doc.objects()) {
+    const { x, y } = o.view;
+    if (x < 0 || y < 0 || x >= width || y >= height) continue;
+    if (o.arch === "blocked" || !index?.arches[o.arch]?.blocksview) continue;
+    if (isFloor(o.view, index)) continue;
+    const k = y * width + x;
+    walls.set(k, `${walls.get(k) ?? ""}|${o.arch}`);
+  }
+  return walls;
+}
+
 export function floodFill(
   doc: MapDocument,
   arch: string | (() => string | undefined),
@@ -166,25 +189,17 @@ export function floodFill(
   // on the layer per tile, and the objects a fill would replace.
   const key = new Map<number, string>();
   const replaced = new Map<number, number[]>();
-  /**
-   * On the floor layer, the walls on each tile (what blocks the view, but
-   * not the black `blocked` squares round a map, which fills go under). A
-   * fill stops where they start, whatever floor is under them.
-   */
-  const walls = new Map<number, string>();
+  // On the floor layer a fill stops where walls start, whatever floor
+  // is under them.
+  const walls =
+    stopAtWalls && layer === "floor"
+      ? wallsOn(doc, width, height, index)
+      : new Map<number, string>();
   for (const o of doc.objects()) {
     const { x: ox, y: oy } = o.view;
     if (ox < 0 || oy < 0 || ox >= width || oy >= height) continue;
     const k = oy * width + ox;
     const floor = index !== null && isFloor(o.view, index);
-    if (
-      stopAtWalls &&
-      layer === "floor" &&
-      !floor &&
-      o.arch !== "blocked" &&
-      index?.arches[o.arch]?.blocksview
-    )
-      walls.set(k, `${walls.get(k) ?? ""}|${o.arch}`);
     if (layer === "floor" && floor) {
       key.set(k, o.arch);
       replaced.set(k, [...(replaced.get(k) ?? []), o.id]);
@@ -263,6 +278,11 @@ export interface Rect {
   x1: number;
   y1: number;
   tiles?: ReadonlySet<string>;
+  /**
+   * With this, only these objects on the tiles are selected (what the
+   * magic wand matched), not everything on them.
+   */
+  objects?: ReadonlySet<number>;
 }
 
 const key = (x: number, y: number) => `${x},${y}`;
@@ -309,6 +329,8 @@ export function shiftRect(r: Rect, dx: number, dy: number): Rect {
         return key(x + dx, y + dy);
       }),
     );
+  // The objects keep their ids when they move.
+  if (r.objects) moved.objects = r.objects;
   return moved;
 }
 
@@ -327,7 +349,14 @@ export function combine(
   const b = tilesOf(next);
   if (op === "add") for (const t of b) a.add(t);
   else for (const t of b) a.delete(t);
-  return rectOfTiles(a);
+  const out = rectOfTiles(a);
+  if (!out) return out;
+  // Chosen objects stay chosen: added wand picks join, and a subtraction
+  // keeps the rest; adding whole tiles to a pick selects whole tiles.
+  if (op === "subtract" && current.objects) out.objects = current.objects;
+  else if (op === "add" && current.objects && next.objects)
+    out.objects = new Set([...current.objects, ...next.objects]);
+  return out;
 }
 
 /** What the magic wand compares: an object on a tile matches or not. */
@@ -346,15 +375,34 @@ export function wandSelect(
   height: number,
   match: WandMatch,
   contiguous: boolean,
+  /**
+   * What bounds the area, per tile (`y * width + x`): the wand does not
+   * cross into tiles whose value differs from the start tile's (walls).
+   */
+  bound?: ReadonlyMap<number, string>,
 ): Rect | null {
   const hit = new Set<string>();
+  const ids = new Map<string, number[]>();
   for (const o of doc.objects()) {
     const { x: ox, y: oy } = o.view;
     if (ox < 0 || oy < 0 || ox >= width || oy >= height) continue;
-    if (match(o)) hit.add(key(ox, oy));
+    if (match(o)) {
+      const k = key(ox, oy);
+      hit.add(k);
+      ids.set(k, [...(ids.get(k) ?? []), o.id]);
+    }
   }
   if (!hit.has(key(x, y))) return null;
-  if (!contiguous) return rectOfTiles(hit);
+  /** The tiles, with just the matching objects on them selected. */
+  const picked = (tiles: Set<string>): Rect | null => {
+    const r = rectOfTiles(tiles);
+    if (r) r.objects = new Set([...tiles].flatMap((t) => ids.get(t) ?? []));
+    return r;
+  };
+  if (!contiguous) return picked(hit);
+  const start = bound?.get(y * width + x) ?? "";
+  const within = (nx: number, ny: number) =>
+    (bound?.get(ny * width + nx) ?? "") === start;
   const seen = new Set([key(x, y)]);
   const queue: [number, number][] = [[x, y]];
   while (queue.length) {
@@ -366,13 +414,13 @@ export function wandSelect(
       [cx, cy - 1],
     ] as const) {
       const k = key(nx, ny);
-      if (hit.has(k) && !seen.has(k)) {
+      if (hit.has(k) && !seen.has(k) && within(nx, ny)) {
         seen.add(k);
         queue.push([nx, ny]);
       }
     }
   }
-  return rectOfTiles(seen);
+  return picked(seen);
 }
 
 /** The rectangle spanned by two tiles, in any order. */
@@ -400,7 +448,12 @@ export function inRect(r: Rect, x: number, y: number): boolean {
 
 /** Objects whose (head) tile is inside the rectangle, in file order. */
 export function objectsIn(doc: MapDocument, r: Rect): MapObject[] {
-  return doc.objects().filter((o) => inRect(r, o.view.x, o.view.y));
+  return doc
+    .objects()
+    .filter(
+      (o) =>
+        inRect(r, o.view.x, o.view.y) && (!r.objects || r.objects.has(o.id)),
+    );
 }
 
 /** Removes every object in the rectangle. */
