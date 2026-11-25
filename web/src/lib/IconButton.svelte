@@ -11,6 +11,7 @@
     shortcut,
     hint,
     active,
+    expanded,
     disabled = false,
     onclick,
   }: {
@@ -21,6 +22,8 @@
     hint?: string;
     /** For tools: whether this one is chosen (`aria-pressed`). */
     active?: boolean;
+    /** For menu buttons: whether the menu is open (`aria-expanded`). */
+    expanded?: boolean;
     disabled?: boolean;
     onclick: () => void;
   } = $props();
@@ -34,6 +37,8 @@
     class:active
     aria-label={label}
     aria-pressed={active}
+    aria-expanded={expanded}
+    aria-haspopup={expanded === undefined ? undefined : "true"}
     aria-describedby={id}
     {disabled}
     {onclick}

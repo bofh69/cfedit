@@ -1,0 +1,134 @@
+<script lang="ts">
+  // A button that opens the map view's settings: zoom, floor smoothing,
+  // exits and neighbouring maps.
+  import IconButton from "./IconButton.svelte";
+  import {
+    viewSettings,
+    ZOOM_MAX,
+    ZOOM_MIN,
+    type ViewKind,
+  } from "./viewsettings.svelte";
+
+  let {
+    kind,
+    neighbours = false,
+    arches = true,
+  }: {
+    /** The viewer's or the editor's settings. */
+    kind: ViewKind;
+    /** Offer the neighbouring maps (for maps that join onto others). */
+    neighbours?: boolean;
+    /** Arch images are shown, so smoothing and exits apply. */
+    arches?: boolean;
+  } = $props();
+
+  // svelte-ignore state_referenced_locally
+  const vs = viewSettings(kind);
+  let open = $state(false);
+  let root: HTMLElement | undefined = $state();
+  const id = `view-${Math.random().toString(36).slice(2, 8)}`;
+
+  // Close on a click elsewhere or Escape.
+  $effect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => {
+      if (root && !root.contains(e.target as Node)) open = false;
+    };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        open = false;
+        e.stopPropagation();
+      }
+    };
+    window.addEventListener("pointerdown", away, true);
+    window.addEventListener("keydown", esc, true);
+    return () => {
+      window.removeEventListener("pointerdown", away, true);
+      window.removeEventListener("keydown", esc, true);
+    };
+  });
+</script>
+
+<span class="menu" bind:this={root}>
+  <IconButton
+    icon="view"
+    label="View"
+    hint="Zoom, floor smoothing, exits and neighbouring maps"
+    expanded={open}
+    onclick={() => (open = !open)}
+  />
+  {#if open}
+    <div class="panel" {id} role="group" aria-label="View settings">
+      <label title="Ctrl+wheel over the map also zooms">
+        <span>Zoom</span>
+        <input
+          type="range"
+          min={ZOOM_MIN}
+          max={ZOOM_MAX}
+          step="8"
+          bind:value={vs.zoom}
+        />
+        <span class="pct">{Math.round((vs.zoom / 32) * 100)}%</span>
+      </label>
+      {#if arches}
+        <label>
+          <input type="checkbox" bind:checked={vs.smoothing} /> Smooth floors
+        </label>
+        <label
+          title="Arrows show where exits lead on this map; rings mark exits to other maps"
+        >
+          <input type="checkbox" bind:checked={vs.showExits} /> Show exits
+        </label>
+      {/if}
+      {#if neighbours}
+        <label
+          title="Show the edges of the maps this one joins onto; double-click one to go there"
+        >
+          <span>Neighbours</span>
+          <select bind:value={vs.depth}>
+            <option value={0}>Off</option>
+            <option value={4}>4 tiles</option>
+            <option value={8}>8 tiles</option>
+            <option value={16}>16 tiles</option>
+          </select>
+        </label>
+      {/if}
+    </div>
+  {/if}
+</span>
+
+<style>
+  .menu {
+    position: relative;
+    display: inline-flex;
+  }
+  .panel {
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    z-index: 25;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 220px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--panel);
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+    font-size: 13px;
+  }
+  label {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    white-space: nowrap;
+  }
+  input[type="range"] {
+    flex: 1;
+  }
+  .pct {
+    min-width: 3em;
+    text-align: right;
+  }
+</style>

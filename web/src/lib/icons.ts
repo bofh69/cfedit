@@ -14,6 +14,7 @@ export const ICONS = {
   pick: "M14.5 4.5a2.1 2.1 0 013 3L16 9l1 1-1.5 1.5-5-5L12 5l1 1zM11.5 8.5L5 15v4h4l6.5-6.5",
   undo: "M9 14L4 9l5-5M4 9h11a5 5 0 010 10h-3",
   redo: "M15 14l5-5-5-5M20 9H9a5 5 0 000 10h3",
+  view: "M4 6h9M17 6h3M15 4v4M4 12h3M11 12h9M9 10v4M4 18h11M19 18h1M17 16v4",
 } as const;
 
 export type IconName = keyof typeof ICONS;

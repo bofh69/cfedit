@@ -11,6 +11,8 @@
   import ObjectForm from "./ObjectForm.svelte";
   import MapCanvas from "./MapCanvas.svelte";
   import Splitter from "./Splitter.svelte";
+  import ViewMenu from "./ViewMenu.svelte";
+  import { isTiled } from "./neighbours";
   import { copyOverlay, faceUrl, saveCopyOverlay, type ArchIndex } from "./api";
   import {
     buildProblem,
@@ -2099,6 +2101,13 @@
         disabled={redo.length === 0}
         onclick={redoStep}
       />
+      {#if view}
+        <ViewMenu
+          kind="edit"
+          neighbours={!!path && isTiled(view)}
+          arches={!!index}
+        />
+      {/if}
       {#if lastRoll}
         <button
           onclick={reroll}
@@ -2229,6 +2238,7 @@
         marks={failed}
         inspector={false}
         heading={false}
+        controls={false}
         settings="edit"
         {path}
         {focus}

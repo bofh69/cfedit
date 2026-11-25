@@ -1,6 +1,4 @@
 <script lang="ts" module>
-  /** The zoom of each kind of view, kept while moving between maps. */
-  const lastZoom = { view: 32, edit: 32 };
   /**
    * Set when moving to a neighbouring map: the tile moved to and where it
    * was in the view, so the new map can be scrolled to keep it there.
@@ -16,6 +14,8 @@
 
 <script lang="ts">
   import { tick, untrack } from "svelte";
+  import ViewMenu from "./ViewMenu.svelte";
+  import { viewSettings, ZOOM_MAX, ZOOM_MIN } from "./viewsettings.svelte";
   import {
     faceUrl,
     type ArchIndex,
@@ -62,6 +62,7 @@
     ghost = null,
     inspector = true,
     heading = true,
+    controls = true,
     cursor = "default",
     onhover,
     path,
@@ -84,6 +85,8 @@
     inspector?: boolean;
     /** Show the map's name and size above it (the page may show them). */
     heading?: boolean;
+    /** Show the view menu above the map (the page may show it elsewhere). */
+    controls?: boolean;
     cursor?: string;
     /** Called with the tile under the pointer, or `null`. */
     onhover?: (tile: { x: number; y: number } | null) => void;
@@ -106,13 +109,9 @@
     marks?: { x: number; y: number }[];
   } = $props();
 
-  const ZOOM_MIN = 8;
-  const ZOOM_MAX = 64;
+  // Zoom, smoothing, exits and neighbours, shared with the view menu.
   // svelte-ignore state_referenced_locally
-  let zoom = $state(lastZoom[settings]);
-  $effect(() => {
-    lastZoom[settings] = zoom;
-  });
+  const vs = viewSettings(settings);
   let scroller: HTMLDivElement | undefined = $state();
   /** The element as big as the whole drawing, which the view scrolls over. */
   let area: HTMLDivElement | undefined = $state();
@@ -127,50 +126,7 @@
    * while the pointer moves away, so its links can be clicked.
    */
   let pinned = $state<{ x: number; y: number } | null>(null);
-  // Remembered per browser, separately for the viewer and the editor.
-  // svelte-ignore state_referenced_locally
-  const exitsKey = `cfedit.${settings}.showExits`;
-  let showExits = $state(loadFlag(exitsKey));
-  $effect(() => saveFlag(exitsKey, showExits));
 
-  // How many tiles of the neighbouring maps to show; 0 hides them.
-  // svelte-ignore state_referenced_locally
-  const depthKey = `cfedit.${settings}.neighbours`;
-  let depth = $state(loadNumber(depthKey, 8));
-  $effect(() => saveNumber(depthKey, depth));
-
-  function loadNumber(key: string, fallback: number): number {
-    try {
-      const v = localStorage.getItem(key);
-      return v !== null && /^\d+$/.test(v) ? Number(v) : fallback;
-    } catch {
-      return fallback;
-    }
-  }
-
-  function saveNumber(key: string, value: number) {
-    try {
-      localStorage.setItem(key, String(value));
-    } catch {
-      // Not remembered; fine.
-    }
-  }
-
-  function loadFlag(key: string): boolean {
-    try {
-      return localStorage.getItem(key) === "1";
-    } catch {
-      return false; // Storage can be blocked.
-    }
-  }
-
-  function saveFlag(key: string, value: boolean) {
-    try {
-      localStorage.setItem(key, value ? "1" : "0");
-    } catch {
-      // Not remembered; fine.
-    }
-  }
   let hover = $state<{ x: number; y: number; stack: ObjectView[] } | null>(
     null,
   );
@@ -207,7 +163,7 @@
         else away.push(t);
       }
     };
-    if (showExits) {
+    if (vs.showExits) {
       for (let y = 0; y < map.height; y++)
         for (let x = 0; x < map.width; x++) add({ x, y });
     } else if (active) add(active);
@@ -239,7 +195,7 @@
   );
   $effect(() => {
     void tileKey;
-    if (depth === 0 || !path || !tiled) {
+    if (vs.depth === 0 || !path || !tiled) {
       neighbours = [];
       return;
     }
@@ -255,8 +211,8 @@
       live = false;
     };
   });
-  const placed = $derived(depth > 0 ? place(map, neighbours) : []);
-  const margin = $derived(margins(placed, depth));
+  const placed = $derived(vs.depth > 0 ? place(map, neighbours) : []);
+  const margin = $derived(margins(placed, vs.depth));
   const layers = $derived(
     placed.flatMap((p) => {
       if (!p.map) return [];
@@ -272,8 +228,8 @@
     if (!area) return { x: -1, y: -1 };
     const rect = area.getBoundingClientRect();
     return {
-      x: Math.floor((e.clientX - rect.left) / zoom) - margin.left,
-      y: Math.floor((e.clientY - rect.top) / zoom) - margin.top,
+      x: Math.floor((e.clientX - rect.left) / vs.zoom) - margin.left,
+      y: Math.floor((e.clientY - rect.top) / vs.zoom) - margin.top,
     };
   }
 
@@ -315,7 +271,7 @@
     py: number | null;
   } | null>(null);
   const settled = $derived(
-    depth === 0 || !path || !tiled || neighboursFor === tileKey,
+    vs.depth === 0 || !path || !tiled || neighboursFor === tileKey,
   );
 
   // Point out the focused tile: pin it and scroll it into the middle, or
@@ -339,8 +295,8 @@
   /** Scrolls so the middle of tile `t` is at (px, py) in the view. */
   function scrollTileTo(t: { x: number; y: number }, px: number, py: number) {
     if (!scroller) return;
-    scroller.scrollLeft = (margin.left + t.x + 0.5) * zoom - px;
-    scroller.scrollTop = (margin.top + t.y + 0.5) * zoom - py;
+    scroller.scrollLeft = (margin.left + t.x + 0.5) * vs.zoom - px;
+    scroller.scrollTop = (margin.top + t.y + 0.5) * vs.zoom - py;
   }
 
   function centreOn(t: { x: number; y: number }) {
@@ -382,14 +338,14 @@
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
       const step = e.deltaY < 0 ? 8 : -8;
-      const next = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom + step));
-      if (next === zoom) return;
+      const next = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, vs.zoom + step));
+      if (next === vs.zoom) return;
       const box = el.getBoundingClientRect();
       const px = e.clientX - box.left;
       const py = e.clientY - box.top;
-      const mx = (el.scrollLeft + px) / zoom;
-      const my = (el.scrollTop + py) / zoom;
-      zoom = next;
+      const mx = (el.scrollLeft + px) / vs.zoom;
+      const my = (el.scrollTop + py) / vs.zoom;
+      vs.zoom = next;
       // Once the drawing area has its new size.
       void tick().then(() => {
         el.scrollLeft = mx * next - px;
@@ -400,7 +356,6 @@
     return () => el.removeEventListener("wheel", onwheel);
   });
   const lost = $derived(outOfBounds(map));
-  let smoothing = $state(true);
 
   // Each tile's floor is the topmost floor object on it.
   function gridOf(m: MapView, st: ObjectView[][]): SmoothGrid | null {
@@ -497,7 +452,7 @@
           for (const o of st[y * m.width + x] ?? []) f(o);
     };
     each((o) => index && isFloor(o, index) && draw(ctx, o, s));
-    if (smoothing && index && cache && grid) {
+    if (vs.smoothing && index && cache && grid) {
       const ts = index.tile_size;
       for (let y = y0; y < y1; y++) {
         for (let x = x0; x < x1; x++) {
@@ -578,7 +533,7 @@
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    const s = zoom;
+    const s = vs.zoom;
     const M = margin;
     const fullW = M.left + map.width + M.right;
     const fullH = M.top + map.height + M.bottom;
@@ -932,53 +887,24 @@
   }
 </script>
 
-<div class="toolbar">
-  {#if heading}
-    <strong>{map.name ?? "(unnamed map)"}</strong>
-    <span class="muted">
-      {map.width} × {map.height}, {map.objects.length} objects
-    </span>
-  {/if}
-  <label title="Ctrl+wheel over the map also zooms">
-    Zoom
-    <input
-      type="range"
-      min={ZOOM_MIN}
-      max={ZOOM_MAX}
-      step="8"
-      bind:value={zoom}
-    />
-    {Math.round((zoom / 32) * 100)}%
-  </label>
-  {#if tiled && path}
-    <label
-      title="Show the edges of the maps this one joins onto; double-click one to go there"
-    >
-      Neighbours
-      <select bind:value={depth}>
-        <option value={0}>Off</option>
-        <option value={4}>4 tiles</option>
-        <option value={8}>8 tiles</option>
-        <option value={16}>16 tiles</option>
-      </select>
-    </label>
-  {/if}
-  {#if index}
-    <label>
-      <input type="checkbox" bind:checked={smoothing} /> Smooth floors
-    </label>
-    <label
-      title="Arrows show where exits lead on this map; rings mark exits to other maps"
-    >
-      <input type="checkbox" bind:checked={showExits} /> Show exits
-    </label>
-  {/if}
-  {#if !index}
-    <span class="muted">
-      No arch repository configured: showing coloured squares.
-    </span>
-  {/if}
-</div>
+{#if heading || controls || !index}
+  <div class="toolbar">
+    {#if heading}
+      <strong>{map.name ?? "(unnamed map)"}</strong>
+      <span class="muted">
+        {map.width} × {map.height}, {map.objects.length} objects
+      </span>
+    {/if}
+    {#if controls}
+      <ViewMenu kind={settings} neighbours={tiled && !!path} arches={!!index} />
+    {/if}
+    {#if !index}
+      <span class="muted">
+        No arch repository configured: showing coloured squares.
+      </span>
+    {/if}
+  </div>
+{/if}
 {#if lost.length > 0}
   <p class="warn">{lost.length} object(s) lie outside the map.</p>
 {/if}
@@ -996,8 +922,8 @@
     <div
       class="area"
       bind:this={area}
-      style:width="{(margin.left + map.width + margin.right) * zoom}px"
-      style:height="{(margin.top + map.height + margin.bottom) * zoom}px"
+      style:width="{(margin.left + map.width + margin.right) * vs.zoom}px"
+      style:height="{(margin.top + map.height + margin.bottom) * vs.zoom}px"
     >
       <canvas
         bind:this={canvas}
