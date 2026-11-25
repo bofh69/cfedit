@@ -116,9 +116,18 @@
     };
   });
 
-  const own = $derived(new Map(object.view.attrs));
-  const inherited = $derived(new Map(arch?.attrs ?? []));
-  const value = (k: string) => own.get(k) ?? inherited.get(k);
+  // The server reads keys without regard to case (`Wis` and `wis` are the
+  // same), so they are looked up in lower case.
+  const lower = (attrs: [string, string][]) =>
+    new Map(attrs.map(([k, v]) => [k.toLowerCase(), v]));
+  const own = $derived(lower(object.view.attrs));
+  const inherited = $derived(lower(arch?.attrs ?? []));
+  /** How the object spells each key it has, to change it in place. */
+  const spelling = $derived(
+    new Map(object.view.attrs.map(([k]) => [k.toLowerCase(), k])),
+  );
+  const value = (k: string) =>
+    own.get(k.toLowerCase()) ?? inherited.get(k.toLowerCase());
 
   const typeNumber = $derived.by(() => {
     const t = own.get("type") ?? inherited.get("type");
@@ -145,7 +154,7 @@
           !q || k.toLowerCase().includes(q) || label.toLowerCase().includes(q),
       )
       .map(([key, label, t]) => ({
-        key,
+        key: key.toLowerCase(),
         label,
         text: schema!.texts[t] ?? "",
         field: schema!.fields[key] ?? { kind: "string" },
@@ -166,15 +175,24 @@
   const unlisted = $derived.by((): Row[] => {
     if (!def || !schema) return [];
     const q = query.trim().toLowerCase();
+    const listed = new Set(def.attrs.map(([a]) => a.toLowerCase()));
     return object.view.attrs
-      .filter(([k]) => !def.attrs.some(([a]) => a === k) && k !== "type")
+      .filter(([k]) => !listed.has(k.toLowerCase()) && k !== "type")
       .filter(([k]) => !q || k.toLowerCase().includes(q))
-      .map(([key]) => ({
-        key,
-        label: key,
-        text: `Not described for ${def.name.toLowerCase()} objects.`,
-        field: schema!.fields[key] ?? { kind: "string" },
-      }));
+      .map(([key]) => {
+        const field = schema!.fields[key.toLowerCase()] ?? {
+          kind: "string" as const,
+        };
+        return {
+          key: key.toLowerCase(),
+          label: key,
+          text:
+            field.about !== undefined
+              ? (schema!.texts[field.about] ?? "")
+              : `Not described for ${def.name.toLowerCase()} objects.`,
+          field,
+        };
+      });
   });
 
   /** Sets a value; the arch's own value removes the override instead. */
@@ -182,7 +200,7 @@
     error = null;
     if (v !== null && inherited.get(key) === v) v = null;
     if (v === null && !own.has(key)) return;
-    onset(key, v);
+    onset(spelling.get(key) ?? key, v);
   }
 
   function setText(r: Row, raw: string) {

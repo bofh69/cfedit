@@ -12,7 +12,8 @@ It reads:
   spell paths.
 
 The output is JSON:
-  fields: key -> {kind, bits?}   kind is int, float, string, bool, move or bits
+  fields: key -> {kind, bits?, about?}   kind is int, float, string, bool,
+          move or bits; about describes the key (from the server headers)
   types:  [{page, name, type, when?, desc, attrs: [[key, label, text]]}]
   texts:  descriptions, referred to by index so repeated ones are stored once
 """
@@ -47,6 +48,7 @@ def clean(text):
 loader = read("common/loader.l")
 fields = {}
 flag_keys = {}
+targets = {}
 lines = loader.splitlines()
 for i, line in enumerate(lines):
     m = re.match(r"^\^(\w+)\{S\}\s*(.*)$", line)
@@ -75,6 +77,13 @@ for i, line in enumerate(lines):
     else:
         kind = "string"
     fields[key] = {"kind": kind}
+    # What the key sets, to describe keys the type pages leave out.
+    if flag:
+        targets[key] = ("flag", flag.group(1))
+    elif t := re.search(r"op->stats\.(\w+)", body):
+        targets[key] = ("living", t.group(1))
+    elif t := re.search(r"op->(\w+)", body):
+        targets[key] = ("object", t.group(1))
 
 # Field names in the type pages that differ from their keys.
 FIELD_KEYS = {"Str": "str", "Dex": "dex", "Con": "con", "Wis": "wis",
@@ -172,6 +181,53 @@ for name in sorted(os.listdir(tdir)):
         entry["when"] = when
     types.append(entry)
 
+# ── Descriptions for every key, from the server's own comments ───────
+# The type pages leave out some keys on purpose (Gridarta edits them
+# elsewhere, or they define the type, like `alive`), yet arch files set
+# them. Their doc comments describe them well enough for a tooltip.
+
+
+def member_comments(header, struct):
+    """Field name -> its `/**< … */` comment, in one struct."""
+    text = read(header)
+    start = text.find(f"struct {struct}")
+    if start < 0:
+        start = text.find(f"typedef struct {struct}")
+    body = text[start:text.find("\n}", start)]
+    out = {}
+    for line in body.splitlines():
+        m = re.search(r"\b(\w+)\s*(?:\[[^]]*\])?;\s*/\*\*<\s*(.*?)\s*\*/", line)
+        if m:
+            out[m.group(1)] = clean(m.group(2))
+    return out
+
+
+object_docs = member_comments("include/object.h", "obj")
+living_docs = member_comments("include/living.h", "liv")
+# The seven stats share one line in living.h, without a comment.
+living_docs.update({"Str": "Strength.", "Dex": "Dexterity.",
+                    "Con": "Constitution.", "Wis": "Wisdom.",
+                    "Cha": "Charisma.", "Int": "Intelligence.",
+                    "Pow": "Power."})
+flag_docs = {
+    m.group(1): clean(m.group(2))
+    for m in re.finditer(r"#define\s+(FLAG_\w+)\s+\d+\s*/\*\*<\s*(.*?)\s*\*/",
+                         read("include/define.h"))
+}
+for key, (kind, name) in targets.items():
+    doc = {"flag": flag_docs, "living": living_docs,
+           "object": object_docs}[kind].get(name)
+    if doc and key in fields:
+        fields[key]["about"] = text_id(doc)
+
+# The body slots: `body_arm 2` on a creature, `body_arm -1` on an item.
+for m in re.finditer(r'\{\s*"(body_\w+)",\s*"([^"]*)"',
+                     read("common/item.cpp")):
+    key, where = m.groups()
+    fields[key] = {"kind": "int", "about": text_id(
+        f"Slots {where.replace('your', 'its')}: on a creature, how many it "
+        f"has; on an item, a negative number is how many it takes up.")}
+
 used = {a[0] for t in types for a in t["attrs"]}
 try:
     commit = subprocess.run(["git", "-C", root, "rev-parse", "--short", "HEAD"],
@@ -180,7 +236,8 @@ except OSError:
     commit = ""
 json.dump({
     "source": f"crossfire-server {commit}".strip(),
-    "fields": {k: v for k, v in sorted(fields.items()) if k in used},
+    "fields": {k: v for k, v in sorted(fields.items())
+               if k in used or "about" in v},
     "types": types,
     "texts": texts,
 }, sys.stdout, ensure_ascii=False, separators=(",", ":"))

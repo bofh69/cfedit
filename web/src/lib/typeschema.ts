@@ -9,6 +9,11 @@ export interface FieldInfo {
   kind: FieldKind;
   /** For `bits`: each bit's value and name. */
   bits?: [number, string][];
+  /**
+   * What the key does, from the server's source (an index into `texts`),
+   * for keys a type's page does not describe.
+   */
+  about?: number;
 }
 
 export interface TypeDef {

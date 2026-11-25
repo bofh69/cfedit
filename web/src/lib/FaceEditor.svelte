@@ -55,6 +55,9 @@
     try {
       file = FaceFile.parse(t);
       parseError = null;
+      // What is shown now; text coming back to an earlier emit (redo)
+      // must still be parsed.
+      lastEmitted = t;
     } catch (e) {
       file = null;
       parseError = (e as Error).message;
@@ -130,9 +133,9 @@
     replace(at, withFrames(a, next, file!.newline));
   }
 
-  function remove(at: number, b: FaceBlock | AnimationBlock) {
+  function remove(at: number) {
     if (!file || readonly) return;
-    if (!confirm(`Remove the ${b.kind} ${b.name} from this file?`)) return;
+    // Undo brings it back, so no question first.
     emit(file.remove(at));
   }
 
@@ -309,7 +312,7 @@
           <button
             class="link remove"
             title="Remove this face"
-            onclick={() => remove(at, f)}
+            onclick={() => remove(at)}
           >
             ✕
           </button>
@@ -436,7 +439,7 @@
           <button
             class="link remove"
             title="Remove this animation"
-            onclick={() => remove(at, a)}
+            onclick={() => remove(at)}
           >
             ✕
           </button>

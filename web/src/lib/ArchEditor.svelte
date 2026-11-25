@@ -40,6 +40,9 @@
     try {
       doc = MapDocument.parseArch(t);
       parseError = null;
+      // What is shown now; text coming back to an earlier emit (redo)
+      // must still be parsed.
+      lastEmitted = t;
     } catch (e) {
       doc = null;
       parseError = (e as Error).message;

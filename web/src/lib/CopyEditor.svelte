@@ -1,6 +1,7 @@
 <script lang="ts">
   import ArchEditor from "./ArchEditor.svelte";
   import FaceEditor from "./FaceEditor.svelte";
+  import IconButton from "./IconButton.svelte";
   import MapEditor from "./MapEditor.svelte";
   import {
     copyDetail,
@@ -71,6 +72,8 @@
     viewing = null;
     detail = d;
     text = saved = t;
+    formUndo = [];
+    formRedo = [];
     loadedId = want;
   }
 
@@ -209,10 +212,59 @@
     });
   }
 
+  // ── Undo for the arch and face forms ─────────────────────────────
+  // Each change a form makes is a step; the map editor keeps its own.
+  let formUndo = $state.raw<string[]>([]);
+  let formRedo = $state.raw<string[]>([]);
+  const formShown = $derived(
+    formKind !== null && !isMap && mode === "map" && viewing === null,
+  );
+
+  function formChange(t: string) {
+    if (t === text) return;
+    formUndo = [...formUndo.slice(-199), text];
+    formRedo = [];
+    text = t;
+  }
+
+  function formUndoStep() {
+    const prev = formUndo.at(-1);
+    if (prev === undefined) return;
+    formRedo = [...formRedo, text];
+    formUndo = formUndo.slice(0, -1);
+    text = prev;
+  }
+
+  function formRedoStep() {
+    const next = formRedo.at(-1);
+    if (next === undefined) return;
+    formUndo = [...formUndo, text];
+    formRedo = formRedo.slice(0, -1);
+    text = next;
+  }
+
   function onkeydown(e: KeyboardEvent) {
-    if ((e.ctrlKey || e.metaKey) && e.key === "s") {
+    const mod = e.ctrlKey || e.metaKey;
+    if (mod && e.key === "s") {
       e.preventDefault();
       void save();
+      return;
+    }
+    // Fields keep their own undo while typing in them.
+    const target = e.target as HTMLElement | null;
+    if (
+      !formShown ||
+      !mod ||
+      (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
+    )
+      return;
+    const key = e.key.toLowerCase();
+    if (key === "z" && !e.shiftKey) {
+      e.preventDefault();
+      formUndoStep();
+    } else if ((key === "z" && e.shiftKey) || key === "y") {
+      e.preventDefault();
+      formRedoStep();
     }
   }
 </script>
@@ -337,6 +389,26 @@
       {/key}
     </div>
   {/if}
+  {#if formShown}
+    <div class="formbar">
+      <IconButton
+        icon="undo"
+        label="Undo"
+        shortcut="Ctrl+Z"
+        hint="Undo the last change made in the form"
+        disabled={formUndo.length === 0}
+        onclick={formUndoStep}
+      />
+      <IconButton
+        icon="redo"
+        label="Redo"
+        shortcut="Ctrl+Y"
+        hint="Redo what was undone"
+        disabled={formRedo.length === 0}
+        onclick={formRedoStep}
+      />
+    </div>
+  {/if}
   {#if formKind && !isMap && mode === "map"}
     {#if formKind === "arch"}
       <ArchEditor
@@ -344,14 +416,14 @@
         path={detail.path}
         {index}
         readonly={viewing !== null}
-        onchange={(t) => (text = t)}
+        onchange={formChange}
       />
     {:else}
       <FaceEditor
         text={viewing ? viewing.text : text}
         {index}
         readonly={viewing !== null}
-        onchange={(t) => (text = t)}
+        onchange={formChange}
       />
     {/if}
   {/if}
@@ -468,6 +540,11 @@
   }
   tr.current {
     font-weight: 600;
+  }
+  .formbar {
+    display: flex;
+    gap: 4px;
+    margin: 0 0 8px;
   }
   .modes {
     display: flex;
