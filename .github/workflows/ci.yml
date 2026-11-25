@@ -38,8 +38,10 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Fetch crossfire-maps and crossfire-arch
         run: |
-          git clone --depth 1 https://git.code.sf.net/p/crossfire/crossfire-maps "$RUNNER_TEMP/crossfire-maps"
-          git clone --depth 1 https://git.code.sf.net/p/crossfire/crossfire-arch "$RUNNER_TEMP/crossfire-arch"
+          # The GitHub forks of the SourceForge repositories, which are
+          # quicker and steadier to clone from here.
+          git clone --depth 1 https://github.com/bofh69/crossfire-maps "$RUNNER_TEMP/crossfire-maps"
+          git clone --depth 1 https://github.com/bofh69/crossfire-arch "$RUNNER_TEMP/crossfire-arch"
       - name: Parse and re-serialise every file
         run: cargo test --release -p cf-formats --test round_trip -- --nocapture
         env:

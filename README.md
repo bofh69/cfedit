@@ -34,7 +34,7 @@ Not there yet: OIDC and export; users and permissions, reviews and commits, and 
 
 ## Running it
 
-You need Rust (stable), Node.js 22 and git, plus git clones of [crossfire-maps](https://sourceforge.net/p/crossfire/crossfire-maps/) and [crossfire-arch](https://sourceforge.net/p/crossfire/crossfire-arch/). By default they are expected next to this repository (`../crossfire-maps`, `../crossfire-arch`).
+You need Rust (stable), Node.js 22 and git, plus git clones of crossfire-maps and crossfire-arch: from SourceForge ([crossfire-maps](https://sourceforge.net/p/crossfire/crossfire-maps/), [crossfire-arch](https://sourceforge.net/p/crossfire/crossfire-arch/)), or the GitHub forks [bofh69/crossfire-maps](https://github.com/bofh69/crossfire-maps) and [bofh69/crossfire-arch](https://github.com/bofh69/crossfire-arch), which CI and `--clone` use. By default they are expected next to this repository (`../crossfire-maps`, `../crossfire-arch`).
 
 ```bash
 scripts/run-local.sh

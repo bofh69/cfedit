@@ -45,7 +45,8 @@ check_repo() {
     fi
     if [[ $clone == 1 ]]; then
         echo "==> Cloning $name into $dir"
-        git clone --depth 1 "https://git.code.sf.net/p/crossfire/$name" "$dir"
+        # The GitHub forks of the SourceForge repositories.
+        git clone --depth 1 "https://github.com/bofh69/$name" "$dir"
     else
         echo "error: no git clone of $name at $dir" >&2
         echo "       set the path with ${3}=..., or run with --clone" >&2
