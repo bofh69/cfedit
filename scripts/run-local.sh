@@ -77,27 +77,33 @@ if [[ "${RELEASE:-0}" == 1 ]]; then
     profile_flag=(--release)
     bin="target/release/cfedit-server"
 fi
-cargo build -p cfedit-server "${profile_flag[@]}"
+# (The guard keeps an empty array working under `set -u` in old bash.)
+cargo build -p cfedit-server ${profile_flag[@]+"${profile_flag[@]}"}
 
 # The config and the data (database, saved copies) live under target/ so
 # they are never committed. `cargo clean` deletes the data too.
 config="target/run-local.toml"
+# A TOML string: backslashes and quotes in paths escaped.
+toml() {
+    local s="${1//\\/\\\\}"
+    printf '"%s"' "${s//\"/\\\"}"
+}
 {
-    echo "listen = \"127.0.0.1:$port\""
-    echo "data_dir = \"$root/target/run-local-data\""
+    echo "listen = $(toml "127.0.0.1:$port")"
+    echo "data_dir = $(toml "$root/target/run-local-data")"
     if [[ $dev == 0 ]]; then
-        echo "web_dir = \"$root/web/dist\""
+        echo "web_dir = $(toml "$root/web/dist")"
     fi
     echo
     echo "[[repository]]"
-    echo "name = \"crossfire-maps\""
-    echo "path = \"$maps\""
-    echo "mount = \"maps\""
+    echo 'name = "crossfire-maps"'
+    echo "path = $(toml "$maps")"
+    echo 'mount = "maps"'
     echo
     echo "[[repository]]"
-    echo "name = \"crossfire-arch\""
-    echo "path = \"$arch\""
-    echo "mount = \"arch\""
+    echo 'name = "crossfire-arch"'
+    echo "path = $(toml "$arch")"
+    echo 'mount = "arch"'
     echo "arches = true"
 } > "$config"
 
@@ -111,6 +117,12 @@ fi
 "$bin" "$config" &
 server=$!
 trap 'kill "$server" 2>/dev/null || true' EXIT INT TERM
+# Stop here if the server did not start (the port is taken, say).
+sleep 1
+if ! kill -0 "$server" 2>/dev/null; then
+    echo "error: cfedit-server did not start; see the messages above" >&2
+    exit 1
+fi
 echo "==> API on http://127.0.0.1:$port/, client on http://127.0.0.1:5173/ (Ctrl-C to stop)"
 cd web
 CFEDIT_API="http://127.0.0.1:$port" npx vite --host 127.0.0.1 --port 5173 --strictPort

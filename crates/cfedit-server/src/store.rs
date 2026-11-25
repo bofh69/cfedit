@@ -58,10 +58,20 @@ impl Store {
         }
         let dir = path.parent().expect("blob paths have a parent");
         tokio::fs::create_dir_all(dir).await?;
-        // Write then rename, so a crash never leaves a partial blob.
-        let tmp = dir.join(format!(".{}.tmp{}", &sha[2..], std::process::id()));
+        // Write then rename, so a crash never leaves a partial blob. Each
+        // write has its own temporary name: two saves of the same content
+        // at once must not share one.
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let tmp = dir.join(format!(".{}.tmp{}-{n}", &sha[2..], std::process::id()));
         tokio::fs::write(&tmp, bytes).await?;
-        tokio::fs::rename(&tmp, &path).await?;
+        if let Err(e) = tokio::fs::rename(&tmp, &path).await {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            // Another write of the same content got there first: fine.
+            if !tokio::fs::try_exists(&path).await? {
+                return Err(e.into());
+            }
+        }
         Ok(sha)
     }
 

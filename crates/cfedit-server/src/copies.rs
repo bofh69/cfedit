@@ -64,12 +64,7 @@ async fn set_overlay(
     body: Bytes,
 ) -> ApiResult<StatusCode> {
     let copy = load_copy(&state, id).await?;
-    if copy.state != "open" {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            "the copy is not open for editing",
-        ));
-    }
+    require_open(&copy)?;
     if body.len() > MAX_OVERLAY {
         return Err(ApiError::new(
             StatusCode::PAYLOAD_TOO_LARGE,
@@ -265,15 +260,49 @@ async fn create(
         ));
     }
 
-    let id: i64 = sqlx::query_scalar(
+    // The copy and its first version go in together: a copy without a
+    // version would block this path for good. Two requests at once meet
+    // the one-open-copy-per-path index; the loser gets the same 409.
+    let sha = state.store.put_blob(&content).await?;
+    let mut tx = state.store.pool.begin().await?;
+    let inserted: Result<i64, sqlx::Error> = sqlx::query_scalar(
         "INSERT INTO copy (owner_id, path, origin_commit) VALUES (?, ?, ?) RETURNING id",
     )
     .bind(LOCAL_USER)
     .bind(&req.path)
     .bind(&origin)
-    .fetch_one(&state.store.pool)
+    .fetch_one(&mut *tx)
+    .await;
+    let id = match inserted {
+        Err(sqlx::Error::Database(e)) if e.is_unique_violation() => {
+            drop(tx);
+            let id: Option<i64> = sqlx::query_scalar(
+                "SELECT id FROM copy WHERE owner_id = ? AND path = ? AND state != 'committed'",
+            )
+            .bind(LOCAL_USER)
+            .bind(&req.path)
+            .fetch_optional(&state.store.pool)
+            .await?;
+            return Ok((
+                StatusCode::CONFLICT,
+                Json(serde_json::json!({ "error": "you already have a copy of this file", "copy_id": id })),
+            )
+                .into_response());
+        }
+        r => r?,
+    };
+    sqlx::query(
+        "INSERT INTO copy_version (copy_id, number, blob_sha256, size, message)
+         VALUES (?, 1, ?, ?, ?)",
+    )
+    .bind(id)
+    .bind(&sha)
+    .bind(content.len() as i64)
+    .bind(&message)
+    .execute(&mut *tx)
     .await?;
-    add_version(&state, id, 1, &content, &message, "start").await?;
+    tx.commit().await?;
+    state.metrics.version_saved("start");
     Ok((StatusCode::CREATED, Json(load_copy(&state, id).await?)).into_response())
 }
 
@@ -353,17 +382,21 @@ async fn discard(State(state): State<SharedState>, Path(id): Path<i64>) -> ApiRe
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Refuses changes to a copy that is no longer open (submitted or done).
+fn require_open(copy: &CopyInfo) -> ApiResult<()> {
+    if copy.state != "open" {
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "the copy is not open for editing",
+        ));
+    }
+    Ok(())
+}
+
 fn bytes_response(bytes: Vec<u8>, path: &str) -> Response {
-    let mime = if path.ends_with(".png") {
-        "image/png"
-    } else if std::str::from_utf8(&bytes).is_ok() {
-        "text/plain; charset=utf-8"
-    } else {
-        "application/octet-stream"
-    };
     (
         [
-            (header::CONTENT_TYPE, mime),
+            (header::CONTENT_TYPE, crate::api::content_type(path, &bytes)),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
             (header::CACHE_CONTROL, "no-store"),
         ],
@@ -441,12 +474,7 @@ async fn save(
     body: Bytes,
 ) -> ApiResult<Response> {
     let copy = load_copy(&state, id).await?;
-    if copy.state != "open" {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            "the copy is not open for editing",
-        ));
-    }
+    require_open(&copy)?;
     let current = copy.current.as_ref().map_or(0, |v| v.number);
     let expected = headers
         .get(header::IF_MATCH)
@@ -497,12 +525,7 @@ async fn restore(
     Json(req): Json<RestoreRequest>,
 ) -> ApiResult<Response> {
     let (copy, bytes) = version_bytes(&state, id, Some(req.version)).await?;
-    if copy.state != "open" {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            "the copy is not open for editing",
-        ));
-    }
+    require_open(&copy)?;
     let current = copy.current.as_ref().map_or(0, |v| v.number);
     if req.version == current {
         return Err(ApiError::new(
@@ -535,12 +558,7 @@ struct RebaseResult {
 /// branch head. Refuses, changing nothing, when the changes conflict.
 async fn rebase(State(state): State<SharedState>, Path(id): Path<i64>) -> ApiResult<Response> {
     let (copy, ours) = version_bytes(&state, id, None).await?;
-    if copy.state != "open" {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            "the copy is not open for editing",
-        ));
-    }
+    require_open(&copy)?;
     let (repo, rel) = resolve(&state, &copy.path)?;
     let head = repo.head().await?;
     let Some(origin) = copy.origin_commit.clone() else {

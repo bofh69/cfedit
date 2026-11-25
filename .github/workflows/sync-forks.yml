@@ -34,10 +34,16 @@ jobs:
         env:
           KEY: ${{ secrets[matrix.secret] }}
         run: |
+          if [ -z "$KEY" ]; then
+            echo "::error::secret ${{ matrix.secret }} is not set"
+            exit 1
+          fi
           mkdir -p ~/.ssh
           printf '%s\n' "$KEY" > ~/.ssh/sync
           chmod 600 ~/.ssh/sync
-          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts
+          # GitHub's published host key (api.github.com/meta), pinned rather
+          # than trusted on first sight, since this pushes with a write key.
+          echo "github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl" >> ~/.ssh/known_hosts
       - name: Fetch the fork, then what is new on SourceForge
         env:
           GIT_SSH_COMMAND: ssh -i ~/.ssh/sync -o IdentitiesOnly=yes
@@ -48,6 +54,10 @@ jobs:
           for i in 1 2 3; do
             git fetch --quiet "https://git.code.sf.net/p/crossfire/crossfire-${{ matrix.repo }}" \
               '+refs/heads/*:refs/remotes/sf/*' && break
+            if [ "$i" = 3 ]; then
+              echo "::error::could not fetch from SourceForge"
+              exit 1
+            fi
             echo "fetch failed, retrying in 60 s"; sleep 60
           done
           git for-each-ref --format='%(refname:strip=3)' refs/remotes/sf/ > ../branches

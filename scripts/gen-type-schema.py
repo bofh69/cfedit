@@ -228,6 +228,10 @@ for m in re.finditer(r'\{\s*"(body_\w+)",\s*"([^"]*)"',
         f"Slots {where.replace('your', 'its')}: on a creature, how many it "
         f"has; on an item, a negative number is how many it takes up.")}
 
+# A wrong checkout path would otherwise write an empty schema.
+if not types or not fields:
+    sys.exit(f"no type pages or loader keys found under {root}")
+
 used = {a[0] for t in types for a in t["attrs"]}
 try:
     commit = subprocess.run(["git", "-C", root, "rev-parse", "--short", "HEAD"],

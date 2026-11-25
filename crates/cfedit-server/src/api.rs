@@ -49,7 +49,57 @@ pub fn router(state: SharedState) -> Router {
             state.clone(),
             crate::metrics::track,
         ))
+        // A saved file of MAX_SIZE, escaped in JSON, plus a message.
+        .layer(axum::extract::DefaultBodyLimit::max(
+            crate::copies::MAX_SIZE * 2 + 64 * 1024,
+        ))
+        .layer(axum::middleware::from_fn(json_errors))
         .with_state(state)
+}
+
+/// Gives axum's own error responses (bad JSON, a bad path or query value,
+/// a body over the limit) the same `{"error": "..."}` shape as ours.
+async fn json_errors(req: axum::extract::Request, next: axum::middleware::Next) -> Response {
+    let res = next.run(req).await;
+    let status = res.status();
+    let is_json = res
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .is_some_and(|v| v.as_bytes().starts_with(b"application/json"));
+    if !(status.is_client_error() || status.is_server_error()) || is_json {
+        return res;
+    }
+    let body = axum::body::to_bytes(res.into_body(), 64 * 1024)
+        .await
+        .unwrap_or_default();
+    let text = String::from_utf8_lossy(&body).trim().to_string();
+    let message = if text.is_empty() {
+        status.canonical_reason().unwrap_or("error").to_lowercase()
+    } else {
+        text
+    };
+    (status, Json(serde_json::json!({ "error": message }))).into_response()
+}
+
+/// The media type to serve a file from git or a copy as.
+pub fn content_type(path: &str, bytes: &[u8]) -> &'static str {
+    if path.ends_with(".png") {
+        "image/png"
+    } else if std::str::from_utf8(bytes).is_ok() {
+        "text/plain; charset=utf-8"
+    } else {
+        "application/octet-stream"
+    }
+}
+
+/// The repository arches are read from; [`arch_index`] has checked there
+/// is one.
+fn arch_repo(state: &AppState) -> &crate::repo::Repository {
+    state
+        .repositories
+        .iter()
+        .find(|r| r.arches)
+        .expect("checked in arch_index")
 }
 
 /// An error response with a JSON body `{"error": "..."}`.
@@ -203,16 +253,9 @@ async fn content(
 ) -> ApiResult<Response> {
     let (repo, rel) = resolve(&state, &path)?;
     let bytes = repo.content(rel, q.commit()?).await?;
-    let mime = if rel.ends_with(".png") {
-        "image/png"
-    } else if std::str::from_utf8(&bytes).is_ok() {
-        "text/plain; charset=utf-8"
-    } else {
-        "application/octet-stream"
-    };
     Ok((
         [
-            (header::CONTENT_TYPE, mime),
+            (header::CONTENT_TYPE, content_type(rel, &bytes)),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         ],
         bytes,
@@ -287,30 +330,42 @@ async fn arch_index(state: &AppState) -> ApiResult<Arc<ArchIndex>> {
         .cloned()
         .collect();
     let contents = repo.read_many(&head, &wanted).await?;
-    let mut index = ArchIndex {
-        commit: head,
-        tile_size: 32,
-        faces: archindex::faces_from_files(&files),
-        ..Default::default()
-    };
-    for (path, bytes) in wanted.iter().zip(contents) {
-        let Some(text) = bytes.and_then(|b| String::from_utf8(b).ok()) else {
-            continue;
+    // Parsing every arch and face file is CPU work; keep it off the async
+    // workers.
+    let index = tokio::task::spawn_blocking(move || {
+        let mut index = ArchIndex {
+            commit: head,
+            tile_size: 32,
+            faces: archindex::faces_from_files(&files),
+            ..Default::default()
         };
-        if path.ends_with(".arc") {
-            for name in archindex::add_arches(&text, &mut index.arches) {
-                index.sources.insert(name, path.clone());
+        for (path, bytes) in wanted.iter().zip(contents) {
+            let Some(text) = bytes.and_then(|b| String::from_utf8(b).ok()) else {
+                continue;
+            };
+            if path.ends_with(".arc") {
+                for name in archindex::add_arches(&text, &mut index.arches) {
+                    index.sources.insert(name, path.clone());
+                }
+            } else {
+                archindex::add_face_file(
+                    path,
+                    &text,
+                    &mut index.animations,
+                    &mut index.smooth_faces,
+                    &mut index.frames,
+                );
             }
-        } else {
-            archindex::add_face_file(
-                path,
-                &text,
-                &mut index.animations,
-                &mut index.smooth_faces,
-                &mut index.frames,
-            );
         }
-    }
+        index
+    })
+    .await
+    .map_err(|e| {
+        ApiError(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("arch index: {e}"),
+        )
+    })?;
     tracing::info!(
         "arch index for {}: {} arches, {} faces, {} animations in {:?}",
         index.commit,
@@ -397,11 +452,7 @@ async fn arch_detail(
         .sources
         .get(&name)
         .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "no such arch".into()))?;
-    let repo = state
-        .repositories
-        .iter()
-        .find(|r| r.arches)
-        .expect("checked in arch_index");
+    let repo = arch_repo(&state);
     let bytes = repo.content(source, Some(&index.commit)).await?;
     let text = String::from_utf8_lossy(&bytes);
     let doc = cf_formats::parse_as(&text, cf_formats::FileKind::Arch)
@@ -463,11 +514,7 @@ async fn face(
         .faces
         .get(&face)
         .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "no such face".into()))?;
-    let repo = state
-        .repositories
-        .iter()
-        .find(|r| r.arches)
-        .expect("checked in arch_index");
+    let repo = arch_repo(&state);
     let bytes = repo.content(path, Some(&index.commit)).await?;
     let cache = if q.v.as_deref() == Some(index.commit.as_str()) {
         "public, max-age=31536000, immutable"

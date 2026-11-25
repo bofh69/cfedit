@@ -99,6 +99,21 @@ async fn rejects_bad_objects() {
     }
     let r = get(&app, "/api/v1/editor-objects?kind=spell").await;
     assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    // axum's own rejections answer in the same JSON shape.
+    for r in [
+        send(
+            &app,
+            "POST",
+            "/api/v1/editor-objects",
+            &[("content-type", "application/json")],
+            "{not json",
+        )
+        .await,
+        get(&app, "/api/v1/editor-objects/abc").await,
+    ] {
+        assert!(r.status.is_client_error(), "{}", r.body);
+        assert!(r.json()["error"].is_string(), "{}", r.body);
+    }
 }
 
 #[tokio::test]

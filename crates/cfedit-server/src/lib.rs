@@ -41,6 +41,21 @@ pub async fn app(config: &config::Config) -> anyhow::Result<Router> {
             });
         }
     }
+    // Deleted editor objects can be restored for a day, then go for good.
+    {
+        let pool = store.pool.clone();
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(std::time::Duration::from_secs(3600));
+            loop {
+                tick.tick().await;
+                match objects::purge_deleted(&pool).await {
+                    Ok(0) => {}
+                    Ok(n) => tracing::info!("purged {n} deleted editor object(s)"),
+                    Err(e) => tracing::warn!("purging deleted editor objects: {e}"),
+                }
+            }
+        });
+    }
     let state = Arc::new(api::AppState {
         repositories,
         arch_index: Default::default(),

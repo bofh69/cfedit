@@ -238,7 +238,7 @@ async fn remove(State(state): State<SharedState>, Path(id): Path<i64>) -> ApiRes
         ));
     }
     // Only marked, so it can be restored; objects marked over a day ago
-    // are purged now.
+    // are purged now (and hourly).
     sqlx::query(
         "UPDATE editor_object SET deleted_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') \
          WHERE id = ? AND owner_id = ?",
@@ -247,13 +247,20 @@ async fn remove(State(state): State<SharedState>, Path(id): Path<i64>) -> ApiRes
     .bind(LOCAL_USER)
     .execute(&state.store.pool)
     .await?;
-    sqlx::query(
+    purge_deleted(&state.store.pool).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Removes for good the editor objects deleted over a day ago (a deletion
+/// can be undone until then). Run at start-up, hourly, and on each delete.
+pub async fn purge_deleted(pool: &sqlx::SqlitePool) -> Result<u64, sqlx::Error> {
+    let done = sqlx::query(
         "DELETE FROM editor_object WHERE deleted_at IS NOT NULL \
          AND deleted_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 day')",
     )
-    .execute(&state.store.pool)
+    .execute(pool)
     .await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(done.rows_affected())
 }
 
 /// Undoes a deletion: the object comes back with its id and data.
@@ -276,4 +283,41 @@ async fn restore(
         ));
     }
     Ok(Json(load(&state, id).await?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn purges_only_objects_deleted_over_a_day_ago() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::store::Store::open(dir.path()).await.unwrap();
+        // When each was deleted, as an SQLite date offset from now.
+        for (name, deleted) in [
+            ("kept", None),
+            ("recent", Some("-1 hour")),
+            ("old", Some("-2 days")),
+        ] {
+            sqlx::query(
+                "INSERT INTO editor_object (owner_id, kind, name, data, deleted_at) \
+                 VALUES (?, 'random', ?, '{}', \
+                 CASE WHEN ? IS NULL THEN NULL \
+                 ELSE strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?) END)",
+            )
+            .bind(LOCAL_USER)
+            .bind(name)
+            .bind(deleted)
+            .bind(deleted)
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        }
+        assert_eq!(purge_deleted(&store.pool).await.unwrap(), 1);
+        let left: Vec<String> = sqlx::query_scalar("SELECT name FROM editor_object ORDER BY name")
+            .fetch_all(&store.pool)
+            .await
+            .unwrap();
+        assert_eq!(left, ["kept", "recent"]);
+    }
 }

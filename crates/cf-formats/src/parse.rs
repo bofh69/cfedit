@@ -33,6 +33,11 @@ fn object_head(line: &str) -> Option<(Keyword, String)> {
     (!name.is_empty()).then(|| (keyword, name.to_string()))
 }
 
+/// How deeply inventories may nest. Real maps go a few levels deep; the
+/// limit keeps a crafted file from overflowing the stack (the parser, and
+/// everything that walks the objects, recurses once per level).
+pub const MAX_DEPTH: usize = 64;
+
 struct Parser<'a> {
     lines: Vec<&'a str>,
     pos: usize,
@@ -46,9 +51,21 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// Parses an object whose head line is at `self.pos`.
-    fn object(&mut self, keyword: Keyword, name: String) -> Result<Object, ParseError> {
+    /// Parses an object whose head line is at `self.pos`, `depth` levels
+    /// inside other objects.
+    fn object(
+        &mut self,
+        keyword: Keyword,
+        name: String,
+        depth: usize,
+    ) -> Result<Object, ParseError> {
         let start = self.pos;
+        if depth > MAX_DEPTH {
+            return Err(self.error(
+                start + 1,
+                format!("objects nested more than {MAX_DEPTH} deep"),
+            ));
+        }
         let head = self.lines[self.pos].to_string();
         self.pos += 1;
         let mut body = Vec::new();
@@ -70,7 +87,7 @@ impl<'a> Parser<'a> {
                 if kw == Keyword::Object {
                     return Err(self.error(self.pos + 1, "`Object` inside an object"));
                 }
-                body.push(Field::Inventory(self.object(kw, inv_name)?));
+                body.push(Field::Inventory(self.object(kw, inv_name, depth + 1)?));
                 continue;
             }
             if let Some(&(key, end_key)) = BLOCKS.iter().find(|(k, _)| *k == trimmed) {
@@ -149,7 +166,7 @@ pub fn parse_as(text: &str, kind: FileKind) -> Result<Document, ParseError> {
         let raw = p.lines[p.pos];
         let line = content(raw);
         if let Some((kw, name)) = object_head(line) {
-            items.push(Item::Object(p.object(kw, name)?));
+            items.push(Item::Object(p.object(kw, name, 0)?));
         } else if line.trim() == "More" {
             items.push(Item::More(raw.to_string()));
             p.pos += 1;
@@ -167,6 +184,25 @@ pub fn parse_as(text: &str, kind: FileKind) -> Result<Document, ParseError> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn deep_nesting_is_an_error_not_a_crash() {
+        let depth = 100_000;
+        let text = format!(
+            "arch map\nend\n{}{}",
+            "arch a\n".repeat(depth),
+            "end\n".repeat(depth)
+        );
+        let err = super::parse(&text).unwrap_err();
+        assert!(err.message.contains("nested"), "{err}");
+        // A few levels, as in real maps, are fine.
+        let ok = format!(
+            "arch map\nend\n{}{}",
+            "arch a\n".repeat(5),
+            "end\n".repeat(5)
+        );
+        assert!(super::parse(&ok).is_ok());
+    }
+
     use super::*;
 
     const MAP: &str = "arch map\nname Test\nwidth 2\nheight 2\nmsg\nhello\n\nworld\nendmsg\nend\narch floor\nend\narch chest\nx 1\ny 1\narch sword\nend\nend\n";

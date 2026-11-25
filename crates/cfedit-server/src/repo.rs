@@ -9,6 +9,25 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::process::Command;
 
+/// The longest a git command may run; a fetch that hangs on the network
+/// would otherwise hold the update lock for good.
+const GIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(300);
+
+/// A git command that never waits for a password, reports in English
+/// (errors are recognised by their text), treats paths as literal paths
+/// (not `:(glob)` or `*` patterns) and is killed if its caller gives up.
+fn git_command() -> Command {
+    let mut cmd = Command::new("git");
+    cmd.env("LC_ALL", "C")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_LITERAL_PATHSPECS", "1")
+        .kill_on_drop(true);
+    if std::env::var_os("GIT_SSH_COMMAND").is_none() {
+        cmd.env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes");
+    }
+    cmd
+}
+
 #[derive(Debug, Clone)]
 pub struct Repository {
     pub name: String,
@@ -131,12 +150,10 @@ impl Repository {
     }
 
     async fn git(&self, args: &[&str]) -> Result<Vec<u8>, GitError> {
-        let out = Command::new("git")
-            .arg("-C")
-            .arg(&self.path)
-            .args(args)
-            .output()
+        let run = git_command().arg("-C").arg(&self.path).args(args).output();
+        let out = tokio::time::timeout(GIT_TIMEOUT, run)
             .await
+            .map_err(|_| GitError::Failed(format!("git {} timed out", args.join(" "))))?
             .map_err(|e| GitError::Failed(format!("running git: {e}")))?;
         if out.status.success() {
             Ok(out.stdout)
@@ -194,7 +211,7 @@ impl Repository {
         for (name, bytes) in [("ours", ours), ("base", base), ("theirs", theirs)] {
             tokio::fs::write(path(name), bytes).await.map_err(failed)?;
         }
-        let out = Command::new("git")
+        let out = git_command()
             .args([
                 "merge-file",
                 "-p",
@@ -237,7 +254,7 @@ impl Repository {
         use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
         let failed = |e: std::io::Error| GitError::Failed(format!("git cat-file: {e}"));
-        let mut child = Command::new("git")
+        let mut child = git_command()
             .arg("-C")
             .arg(&self.path)
             .args(["cat-file", "--batch"])
