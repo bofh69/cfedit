@@ -20,6 +20,7 @@
     library,
     loadLibrary,
     randomGroup,
+    restoreObject,
     saveObject,
   } from "./library.svelte";
 
@@ -350,7 +351,25 @@
     };
   }
 
-  function closed(savedId?: number) {
+  /** Objects deleted here, most recent last, so the deletion can be undone. */
+  let deleted = $state<{ id: number; name: string }[]>([]);
+  let undoError = $state<string | null>(null);
+
+  async function undoDelete() {
+    const last = deleted.at(-1);
+    if (!last) return;
+    undoError = null;
+    try {
+      await restoreObject(last.id);
+      deleted = deleted.slice(0, -1);
+    } catch (e) {
+      undoError = (e as Error).message;
+      deleted = deleted.slice(0, -1);
+    }
+  }
+
+  function closed(savedId?: number, gone?: { id: number; name: string }) {
+    if (gone) deleted = [...deleted.slice(-19), gone];
     const was = editing;
     editing = null;
     // Draw with what was just made.
@@ -388,6 +407,33 @@
     </button>
   </li>
 {/snippet}
+
+{#if deleted.length || undoError}
+  <p class="undone" role="status">
+    {#if deleted.length}
+      Deleted “{deleted.at(-1)?.name}”.
+      <button class="link" onclick={undoDelete}>Undo</button>
+      <button
+        class="link"
+        title="Dismiss"
+        aria-label="Dismiss"
+        onclick={() => (deleted = [])}
+      >
+        ✕
+      </button>
+    {:else}
+      Could not undo: {undoError}
+      <button
+        class="link"
+        title="Dismiss"
+        aria-label="Dismiss"
+        onclick={() => (undoError = null)}
+      >
+        ✕
+      </button>
+    {/if}
+  </p>
+{/if}
 
 <div class="tabs" role="tablist">
   <button
@@ -721,6 +767,14 @@
 {/if}
 
 <style>
+  .undone {
+    margin: 0 0 6px;
+    padding: 4px 8px;
+    border-radius: 4px;
+    background: var(--note-bg);
+    color: var(--note-text);
+    font-size: 12px;
+  }
   /* The tabs wrap onto a second row when the panel is too narrow. */
   .tabs {
     display: flex;

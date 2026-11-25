@@ -13,7 +13,7 @@ use axum::{
     Json, Router,
     extract::{Path, Query, State},
     http::StatusCode,
-    routing::{get, put},
+    routing::{get, post, put},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
@@ -27,6 +27,7 @@ pub fn router() -> Router<SharedState> {
     Router::new()
         .route("/editor-objects", get(list).post(create))
         .route("/editor-objects/{id}", put(update).get(show).delete(remove))
+        .route("/editor-objects/{id}/restore", post(restore))
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -99,6 +100,7 @@ async fn list(
          o.shared, o.data, o.version, o.created_at, o.updated_at \
          FROM editor_object o JOIN user u ON u.id = o.owner_id \
          WHERE (o.owner_id = ? OR o.shared = 1) AND (? IS NULL OR o.kind = ?) \
+         AND o.deleted_at IS NULL \
          ORDER BY o.kind, o.name COLLATE NOCASE, o.id",
     )
     .bind(LOCAL_USER)
@@ -119,7 +121,7 @@ async fn load(state: &SharedState, id: i64) -> ApiResult<EditorObject> {
         "SELECT o.id, o.owner_id, u.display_name AS owner, o.kind, o.name, \
          o.shared, o.data, o.version, o.created_at, o.updated_at \
          FROM editor_object o JOIN user u ON u.id = o.owner_id \
-         WHERE o.id = ? AND (o.owner_id = ? OR o.shared = 1)",
+         WHERE o.id = ? AND (o.owner_id = ? OR o.shared = 1) AND o.deleted_at IS NULL",
     )
     .bind(id)
     .bind(LOCAL_USER)
@@ -208,7 +210,7 @@ async fn update(
     let done = sqlx::query(
         "UPDATE editor_object SET name = ?, shared = ?, data = ?, version = version + 1, \
          updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') \
-         WHERE id = ? AND owner_id = ? AND version = ?",
+         WHERE id = ? AND owner_id = ? AND version = ? AND deleted_at IS NULL",
     )
     .bind(u.name.trim())
     .bind(u.shared)
@@ -235,10 +237,43 @@ async fn remove(State(state): State<SharedState>, Path(id): Path<i64>) -> ApiRes
             "only the owner can delete this",
         ));
     }
-    sqlx::query("DELETE FROM editor_object WHERE id = ? AND owner_id = ?")
-        .bind(id)
-        .bind(LOCAL_USER)
-        .execute(&state.store.pool)
-        .await?;
+    // Only marked, so it can be restored; objects marked over a day ago
+    // are purged now.
+    sqlx::query(
+        "UPDATE editor_object SET deleted_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') \
+         WHERE id = ? AND owner_id = ?",
+    )
+    .bind(id)
+    .bind(LOCAL_USER)
+    .execute(&state.store.pool)
+    .await?;
+    sqlx::query(
+        "DELETE FROM editor_object WHERE deleted_at IS NOT NULL \
+         AND deleted_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 day')",
+    )
+    .execute(&state.store.pool)
+    .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Undoes a deletion: the object comes back with its id and data.
+async fn restore(
+    State(state): State<SharedState>,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<EditorObject>> {
+    let done = sqlx::query(
+        "UPDATE editor_object SET deleted_at = NULL \
+         WHERE id = ? AND owner_id = ? AND deleted_at IS NOT NULL",
+    )
+    .bind(id)
+    .bind(LOCAL_USER)
+    .execute(&state.store.pool)
+    .await?;
+    if done.rows_affected() == 0 {
+        return Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "nothing deleted to restore",
+        ));
+    }
+    Ok(Json(load(&state, id).await?))
 }

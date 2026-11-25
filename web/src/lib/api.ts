@@ -339,6 +339,13 @@ export async function deleteEditorObject(id: number): Promise<void> {
   await request(`${BASE}/editor-objects/${id}`, { method: "DELETE" });
 }
 
+/** Undoes a deletion: the object comes back with its id. */
+export async function restoreEditorObject(id: number): Promise<EditorObject> {
+  return (
+    await request(`${BASE}/editor-objects/${id}/restore`, { method: "POST" })
+  ).json() as Promise<EditorObject>;
+}
+
 export interface ArchDetail {
   name: string;
   /** The arch's own attributes, which map objects inherit. */

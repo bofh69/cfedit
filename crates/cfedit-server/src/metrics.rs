@@ -219,11 +219,13 @@ pub async fn render(state: &SharedState) -> Response {
     for (s, n) in copies {
         let _ = writeln!(out, "cfedit_copies{{state=\"{}\"}} {n}", label(&s));
     }
-    let objects: Vec<(String, i64)> =
-        sqlx::query_as("SELECT kind, COUNT(*) FROM editor_object GROUP BY kind ORDER BY kind")
-            .fetch_all(pool)
-            .await
-            .unwrap_or_default();
+    let objects: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT kind, COUNT(*) FROM editor_object WHERE deleted_at IS NULL \
+             GROUP BY kind ORDER BY kind",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap_or_default();
     head(
         &mut out,
         "cfedit_editor_objects",

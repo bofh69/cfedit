@@ -1,4 +1,5 @@
-//! Editor objects: create, list, change with a version check, delete.
+//! Editor objects: create, list, change with a version check, delete and
+//! restore.
 
 mod common;
 use axum::http::StatusCode;
@@ -70,6 +71,19 @@ async fn creates_lists_changes_and_deletes() {
     let r = send(&app, "DELETE", &uri, &[], axum::body::Body::empty()).await;
     assert_eq!(r.status, StatusCode::NO_CONTENT);
     assert_eq!(get(&app, &uri).await.status, StatusCode::NOT_FOUND);
+    let all = get(&app, "/api/v1/editor-objects").await.json();
+    assert_eq!(all.as_array().unwrap().len(), 0);
+
+    // Undoing the deletion brings it back with its id and data.
+    let restore = format!("{uri}/restore");
+    let r = post_json(&app, &restore, json!({})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.json()["id"], id);
+    assert_eq!(r.json()["name"], "Grass 2");
+    assert_eq!(get(&app, &uri).await.status, StatusCode::OK);
+    // Only a deleted object can be restored.
+    let r = post_json(&app, &restore, json!({})).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

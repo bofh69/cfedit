@@ -4,6 +4,7 @@
 import {
   createEditorObject,
   deleteEditorObject,
+  restoreEditorObject,
   listEditorObjects,
   updateEditorObject,
   type EditorObject,
@@ -79,4 +80,15 @@ export async function saveObject(o: {
 export async function removeObject(id: number): Promise<void> {
   await deleteEditorObject(id);
   library.objects = library.objects.filter((o) => o.id !== id);
+}
+
+/** Brings back a deleted object (with its id, so references still work). */
+export async function restoreObject(id: number): Promise<EditorObject> {
+  const back = await restoreEditorObject(id);
+  library.objects = [...library.objects.filter((o) => o.id !== id), back].sort(
+    (a, b) =>
+      a.kind.localeCompare(b.kind) ||
+      a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
+  );
+  return back;
 }

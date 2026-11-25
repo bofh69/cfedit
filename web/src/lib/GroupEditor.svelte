@@ -2,6 +2,7 @@
   // Edits a random group, a shape group or a content type, or the name and
   // sharing of a prefab, palette or example, in a dialog.
   import type { ArchIndex } from "./api";
+  import IconButton from "./IconButton.svelte";
   import { archThumb } from "./brush";
   import {
     builtinShapes,
@@ -41,7 +42,7 @@
     editing: Editing;
     index: ArchIndex | null;
     /** Called when done, with the saved object's id if one was saved. */
-    onclose: (savedId?: number) => void;
+    onclose: (savedId?: number, deleted?: { id: number; name: string }) => void;
   } = $props();
 
   // A working copy; nothing changes until Save.
@@ -61,6 +62,7 @@
       ? normaliseShape($state.snapshot(editing.data) as ShapeGroup)
       : { slots: Array<Piece | null>(16).fill(null), joins: [] },
   );
+  // svelte-ignore state_referenced_locally
   let joinsText = $state((shape.joins ?? []).join(" "));
   // svelte-ignore state_referenced_locally
   let content = $state<ContentType>({
@@ -137,6 +139,92 @@
   });
   let error = $state<string | null>(null);
   let busy = $state(false);
+
+  // ── Undo inside the dialog ──────────────────────────────────────────
+  // Every change to the working copy is a step; quick changes in a row
+  // (typing a name) make one step.
+  const snapshot = () =>
+    JSON.stringify({ name, shared, random, shape, joinsText, content });
+  let past = $state.raw<string[]>([]);
+  let future = $state.raw<string[]>([]);
+  let current = "";
+  let lastChange = 0;
+  let restoring = false;
+
+  $effect(() => {
+    const now = snapshot();
+    if (current === "") {
+      current = now;
+      return;
+    }
+    if (now === current) return;
+    if (restoring) restoring = false;
+    else {
+      const t = Date.now();
+      if (t - lastChange > 700 || past.length === 0)
+        past = [...past.slice(-199), current];
+      lastChange = t;
+      future = [];
+    }
+    current = now;
+  });
+
+  function apply(state: string) {
+    const v = JSON.parse(state) as {
+      name: string;
+      shared: boolean;
+      random: RandomGroup;
+      shape: ShapeGroup;
+      joinsText: string;
+      content: ContentType;
+    };
+    restoring = true;
+    lastChange = 0;
+    name = v.name;
+    shared = v.shared;
+    random = v.random;
+    shape = v.shape;
+    joinsText = v.joinsText;
+    content = v.content;
+  }
+
+  function undoStep() {
+    const prev = past.at(-1);
+    if (prev === undefined) return;
+    future = [...future, current];
+    past = past.slice(0, -1);
+    apply(prev);
+  }
+
+  function redoStep() {
+    const next = future.at(-1);
+    if (next === undefined) return;
+    past = [...past, current];
+    future = future.slice(0, -1);
+    apply(next);
+  }
+
+  function onkeydown(e: KeyboardEvent) {
+    if (!(e.ctrlKey || e.metaKey)) return;
+    // Text fields keep their own undo while typing in them.
+    const t = e.target as HTMLElement | null;
+    if (
+      t?.tagName === "TEXTAREA" ||
+      (t?.tagName === "INPUT" &&
+        !["checkbox", "radio", "range", "color"].includes(
+          (t as HTMLInputElement).type,
+        ))
+    )
+      return;
+    const key = e.key.toLowerCase();
+    if (key === "z" && !e.shiftKey) {
+      e.preventDefault();
+      undoStep();
+    } else if ((key === "z" && e.shiftKey) || key === "y") {
+      e.preventDefault();
+      redoStep();
+    }
+  }
   let dialog: HTMLDialogElement | undefined = $state();
 
   $effect(() => {
@@ -234,12 +322,13 @@
 
   async function remove() {
     if (editing.id === undefined) return;
-    if (!confirm(`Delete “${editing.name}”? This cannot be undone.`)) return;
+    // No question first: the panel offers to undo the deletion.
+    const id = editing.id;
     busy = true;
     try {
-      await removeObject(editing.id);
+      await removeObject(id);
+      onclose(undefined, { id, name: editing.name });
       dialog?.close();
-      onclose();
     } catch (e) {
       error = (e as Error).message;
     } finally {
@@ -263,7 +352,7 @@
   {#each archNames as a (a)}<option value={a}></option>{/each}
 </datalist>
 
-<dialog bind:this={dialog} onclose={() => onclose()}>
+<dialog bind:this={dialog} onclose={() => onclose()} {onkeydown}>
   <form method="dialog" onsubmit={(e) => e.preventDefault()}>
     <h2>{editing.id === undefined ? `New ${title.toLowerCase()}` : title}</h2>
     {#if !canSave}
@@ -552,6 +641,22 @@
           Delete
         </button>
       {/if}
+      <IconButton
+        icon="undo"
+        label="Undo"
+        shortcut="Ctrl+Z"
+        hint="Undo the last change in this dialog"
+        disabled={past.length === 0}
+        onclick={undoStep}
+      />
+      <IconButton
+        icon="redo"
+        label="Redo"
+        shortcut="Ctrl+Y"
+        hint="Redo what was undone"
+        disabled={future.length === 0}
+        onclick={redoStep}
+      />
       <span class="grow"></span>
       <button
         type="button"
