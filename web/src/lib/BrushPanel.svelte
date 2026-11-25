@@ -87,6 +87,12 @@
   let removing = $state(false);
   let busy = $state(false);
   let paletteError = $state<string | null>(null);
+  /** The palette as it was before an item was removed, to undo that. */
+  let removedItem = $state<{
+    palette: number;
+    items: Brush[];
+    title: string;
+  } | null>(null);
   const palettes = $derived(
     library.objects.filter((o) => o.kind === "palette"),
   );
@@ -401,6 +407,7 @@
     <button
       class="edit"
       title={o.mine ? "Edit" : "Make your own copy"}
+      aria-label={o.mine ? `Edit ${o.name}` : `Make your own copy of ${o.name}`}
       onclick={() => edit(o)}
     >
       {o.mine ? "✎" : "⧉"}
@@ -435,38 +442,21 @@
   </p>
 {/if}
 
-<div class="tabs" role="tablist">
-  <button
-    role="tab"
-    aria-selected={tab === "arches"}
-    onclick={() => (tab = "arches")}
-  >
+<div class="tabs" role="group" aria-label="Brushes">
+  <button aria-pressed={tab === "arches"} onclick={() => (tab = "arches")}>
     Arches
   </button>
-  <button
-    role="tab"
-    aria-selected={tab === "groups"}
-    onclick={() => (tab = "groups")}
-  >
+  <button aria-pressed={tab === "groups"} onclick={() => (tab = "groups")}>
     Groups
   </button>
-  <button
-    role="tab"
-    aria-selected={tab === "prefabs"}
-    onclick={() => (tab = "prefabs")}
-  >
+  <button aria-pressed={tab === "prefabs"} onclick={() => (tab = "prefabs")}>
     Prefabs
   </button>
-  <button
-    role="tab"
-    aria-selected={tab === "palettes"}
-    onclick={() => (tab = "palettes")}
-  >
+  <button aria-pressed={tab === "palettes"} onclick={() => (tab = "palettes")}>
     Palettes
   </button>
   <button
-    role="tab"
-    aria-selected={tab === "types"}
+    aria-pressed={tab === "types"}
     onclick={() => (tab = "types")}
     title="Content types, to paint on the map and generate"
   >
@@ -508,6 +498,9 @@
         <button
           class="edit"
           title={o.mine ? "Edit" : "Make your own copy"}
+          aria-label={o.mine
+            ? `Edit ${o.name}`
+            : `Make your own copy of ${o.name}`}
           onclick={() => edit(o)}
         >
           {o.mine ? "✎" : "⧉"}
@@ -562,6 +555,9 @@
           <button
             class="edit"
             title={o.mine ? "Rename, share or delete" : "Make your own copy"}
+            aria-label={o.mine
+              ? `Edit ${o.name}`
+              : `Make your own copy of ${o.name}`}
             onclick={() => edit(o)}
           >
             {o.mine ? "✎" : "⧉"}
@@ -597,6 +593,9 @@
         title={current.own.mine
           ? "Rename, share or delete"
           : "Make your own copy"}
+        aria-label={current.own.mine
+          ? `Edit ${current.own.name}`
+          : `Make your own copy of ${current.own.name}`}
         onclick={() => current?.own && edit(current.own)}
       >
         {current.own.mine ? "✎" : "⧉"}
@@ -633,6 +632,30 @@
   </div>
   {#if pickmapError}<p class="error">Pickmaps: {pickmapError}</p>{/if}
   {#if paletteError}<p class="error">{paletteError}</p>{/if}
+  {#if removedItem && removedItem.palette === current?.own?.id}
+    <p class="undone" role="status">
+      Removed {removedItem.title}.
+      <button
+        class="link"
+        disabled={busy}
+        onclick={() => {
+          const r = removedItem;
+          removedItem = null;
+          if (r) void setItems(r.items);
+        }}
+      >
+        Undo
+      </button>
+      <button
+        class="link"
+        title="Dismiss"
+        aria-label="Dismiss"
+        onclick={() => (removedItem = null)}
+      >
+        ✕
+      </button>
+    </p>
+  {/if}
   {#if current}
     {#if current.items.length === 0}
       <p class="muted small">
@@ -649,10 +672,18 @@
           title={removing && current.own?.mine
             ? `Remove ${itemTitle(item)}`
             : itemTitle(item)}
+          aria-label={removing && current.own?.mine
+            ? `Remove ${itemTitle(item)}`
+            : itemTitle(item)}
           onclick={() => {
-            if (removing && current?.own?.mine)
+            if (removing && current?.own?.mine) {
+              removedItem = {
+                palette: current.own.id,
+                items: [...current.items],
+                title: itemTitle(item),
+              };
               void setItems(current.items.filter((_, j) => j !== i));
-            else onchoose(item);
+            } else onchoose(item);
           }}
         >
           {#if src}<img {src} alt="" loading="lazy" />{:else}<span
@@ -793,7 +824,7 @@
     cursor: pointer;
     color: inherit;
   }
-  .tabs button[aria-selected="true"] {
+  .tabs button[aria-pressed="true"] {
     border-bottom-color: var(--accent);
     font-weight: 600;
   }

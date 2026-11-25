@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import ArchEditor from "./ArchEditor.svelte";
   import FaceEditor from "./FaceEditor.svelte";
   import IconButton from "./IconButton.svelte";
@@ -16,7 +17,8 @@
     type CopyDetail,
     type MapInfo,
   } from "./api";
-  import { go } from "./route";
+  import { go, guardLeaving } from "./route";
+  import { inDialog, inField } from "./keys";
 
   let {
     id,
@@ -75,8 +77,11 @@
     viewing = null;
     detail = d;
     text = saved = t;
-    formUndo = [];
-    formRedo = [];
+    // Undo in the forms goes on across saves and restores of one copy.
+    if (loadedId !== want) {
+      formUndo = [];
+      formRedo = [];
+    }
     loadedId = want;
   }
 
@@ -111,6 +116,18 @@
     };
   });
 
+  // Ask before going to another file or copy with unsaved edits.
+  $effect(() => {
+    if (!dirty || !detail) return;
+    const path = detail.path;
+    guardLeaving(() =>
+      confirm(
+        `You have unsaved changes to ${path}. Leave without saving them?`,
+      ),
+    );
+    return () => guardLeaving(null);
+  });
+
   // Warn before leaving the page with unsaved edits.
   $effect(() => {
     if (!dirty) return;
@@ -134,10 +151,13 @@
   function save() {
     if (!detail?.current || !dirty || busy) return;
     const current = detail.current.number;
+    // What is sent; edits made while the save is on its way stay.
+    const sent = text;
     return run(async () => {
-      await saveCopy(id, current, text, message);
+      await saveCopy(id, current, sent, message);
       message = "";
-      await load();
+      saved = sent;
+      detail = await copyDetail(id);
       onchange();
     });
   }
@@ -250,16 +270,15 @@
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key === "s") {
       e.preventDefault();
-      void save();
+      // A field being edited takes its value on blur; finish it first,
+      // so the save has it.
+      const field = document.activeElement;
+      if (field instanceof HTMLElement && field !== document.body) field.blur();
+      void tick().then(save);
       return;
     }
     // Fields keep their own undo while typing in them.
-    const target = e.target as HTMLElement | null;
-    if (
-      !formShown ||
-      !mod ||
-      (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
-    )
+    if (!formShown || !mod || e.defaultPrevented || inField(e) || inDialog(e))
       return;
     const key = e.key.toLowerCase();
     if (key === "z" && !e.shiftKey) {
@@ -328,7 +347,15 @@
   {/if}
   {#if rebased}
     <p class="ok">
-      {rebased} <button class="link" onclick={() => (rebased = null)}>✕</button>
+      {rebased}
+      <button
+        class="link"
+        title="Dismiss"
+        aria-label="Dismiss"
+        onclick={() => (rebased = null)}
+      >
+        ✕
+      </button>
     </p>
   {/if}
 
@@ -364,42 +391,44 @@
   {/if}
 
   {#if isMap || formKind}
-    <div class="modes" role="tablist">
-      <button
-        role="tab"
-        aria-selected={mode === "map"}
-        onclick={() => (mode = "map")}
-      >
+    <div class="modes" role="group" aria-label="Edit as">
+      <button aria-pressed={mode === "map"} onclick={() => (mode = "map")}>
         {isMap ? "Map" : "Form"}
       </button>
-      <button
-        role="tab"
-        aria-selected={mode === "text"}
-        onclick={() => (mode = "text")}
-      >
+      <button aria-pressed={mode === "text"} onclick={() => (mode = "text")}>
         Text
       </button>
     </div>
   {/if}
 
   {#if isMap}
-    <!-- Kept mounted while hidden so its undo history survives tab switches. -->
-    <div hidden={mode !== "map"}>
-      {#key viewing?.number}
+    <!-- Kept mounted while hidden (behind the Text tab, or while an old
+         version is shown) so its undo history survives. -->
+    <div hidden={mode !== "map" || viewing !== null}>
+      <MapEditor
+        {text}
+        {index}
+        active={mode === "map" && viewing === null}
+        path={detail.path}
+        copyId={detail.id}
+        focus={tile ?? null}
+        onopen={openMap}
+        onchange={(t) => (text = t)}
+        oninfo={(i) => (mapInfo = i)}
+      />
+    </div>
+    {#if viewing && mode === "map"}
+      {#key viewing.number}
         <MapEditor
-          text={viewing ? viewing.text : text}
+          text={viewing.text}
           {index}
-          readonly={viewing !== null}
-          active={mode === "map"}
+          readonly
+          active
           path={detail.path}
-          copyId={detail.id}
-          focus={tile ?? null}
           onopen={openMap}
-          onchange={(t) => (text = t)}
-          oninfo={(i) => (mapInfo = i)}
         />
       {/key}
-    </div>
+    {/if}
   {/if}
   {#if formShown}
     <div class="formbar">
@@ -575,7 +604,7 @@
     padding: 6px 14px;
     border-bottom: 2px solid transparent;
   }
-  .modes button[aria-selected="true"] {
+  .modes button[aria-pressed="true"] {
     border-bottom-color: var(--accent);
     font-weight: 600;
   }

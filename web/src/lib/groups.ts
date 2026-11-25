@@ -211,7 +211,7 @@ function rejoin(
     const arch = choose(want, ctx);
     if (arch) changes.push(obj.withArch(arch, doc.newline));
   }
-  return changes.reduce((d, o) => d.replace(o), doc);
+  return doc.replaceMany(changes);
 }
 
 const around = (k: number, width: number, height: number): number[] => {
@@ -307,12 +307,13 @@ export function retile(
   // count as joined; then give each the right piece.
   const placeholder = choose(pieceFor(g, 0), ctx);
   if (!placeholder) return { doc, tiles: 0 };
-  let next = doc;
+  const swapped: MapObject[] = [];
   for (const k of targets) {
     const obj = at.get(k)!.findLast((o) => any.has(o.arch))!;
     if (!pieces.has(obj.arch))
-      next = next.replace(obj.withArch(placeholder, doc.newline));
+      swapped.push(obj.withArch(placeholder, doc.newline));
   }
+  let next = doc.replaceMany(swapped);
   next = rejoin(
     next,
     g,

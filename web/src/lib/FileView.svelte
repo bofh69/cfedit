@@ -8,6 +8,7 @@
     fileText,
     mapView,
     startCopy,
+    listCopies,
     type ArchIndex,
     type HistoryEntry,
     type MapView,
@@ -108,16 +109,27 @@
     };
   });
 
-  /** Starts (or reopens) a private copy, at `commit` or the branch head. */
+  /** Your open copy of this file, if you have one. */
+  let myCopy = $state<number | null>(null);
+  $effect(() => {
+    const p = path;
+    myCopy = null;
+    let live = true;
+    listCopies()
+      .then((cs) => {
+        if (live) myCopy = cs.find((c) => c.path === p)?.id ?? null;
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  });
+
+  /** Starts a private copy, at `commit` or the branch head. */
   async function edit(commit?: string) {
     starting = true;
     try {
-      const { id, existing } = await startCopy(path, commit);
-      if (existing && commit) {
-        alert(
-          "You already have a copy of this file. Finish or discard it before starting another.",
-        );
-      }
+      const { id } = await startCopy(path, commit);
       go({ kind: "copy", id });
     } catch (e) {
       error = (e as Error).message;
@@ -129,7 +141,14 @@
 
 <div class="title">
   <h2>{path}</h2>
-  {#if shown && !loading && shown.kind !== "image"}
+  {#if myCopy !== null}
+    <button
+      class="primary"
+      onclick={() => myCopy !== null && go({ kind: "copy", id: myCopy })}
+    >
+      Open my copy
+    </button>
+  {:else if shown && !loading && shown.kind !== "image"}
     <button class="primary" disabled={starting} onclick={() => edit(at)}>
       {at ? "Edit this version" : "Edit (start a private copy)"}
     </button>
@@ -159,45 +178,51 @@
 
 {#if error}
   <p class="error">{error}</p>
-{:else if !shown || loading}
+{:else if !shown}
   <p class="muted">Loading…</p>
-{:else if shown.kind === "image"}
-  <img src={contentUrl(path, at)} alt={path} />
-{:else if shown.kind === "map"}
-  <MapCanvas
-    map={shown.map}
-    {index}
-    {path}
-    commit={at}
-    focus={tile ?? null}
-    heading={false}
-    onfollow={(exit) =>
-      go({
-        kind: "file",
-        path: exit.path,
-        tile: exit.x !== undefined ? { x: exit.x, y: exit.y ?? 0 } : undefined,
-      })}
-  />
-{:else if shown.kind === "arch"}
-  <ArchEditor text={shown.text} {index} {path} readonly />
-{:else if shown.kind === "face"}
-  <FaceEditor text={shown.text} {index} readonly />
 {:else}
-  <pre>{shown.text}</pre>
+  <!-- While the next file loads, the last one stays (dimmed), so the page
+     does not jump; a note floats over it. -->
+  <div class="shown" class:stale={loading} aria-busy={loading}>
+    {#if loading}<p class="loading" role="status">Loading…</p>{/if}
+    {#if shown.kind === "image"}
+      <img src={contentUrl(path, at)} alt={path} />
+    {:else if shown.kind === "map"}
+      <MapCanvas
+        map={shown.map}
+        {index}
+        {path}
+        commit={at}
+        focus={tile ?? null}
+        heading={false}
+        onfollow={(exit) =>
+          go({
+            kind: "file",
+            path: exit.path,
+            tile:
+              exit.x !== undefined ? { x: exit.x, y: exit.y ?? 0 } : undefined,
+          })}
+      />
+    {:else if shown.kind === "arch"}
+      <ArchEditor text={shown.text} {index} {path} readonly />
+    {:else if shown.kind === "face"}
+      <FaceEditor text={shown.text} {index} readonly />
+    {:else}
+      <pre>{shown.text}</pre>
+    {/if}
+  </div>
 {/if}
 
-<div class="tabs" role="tablist">
+<div class="tabs" role="group" aria-label="Below the file">
   <button
-    role="tab"
-    aria-selected={shownTab === "history"}
+    aria-pressed={shownTab === "history"}
     onclick={() => (tab = "history")}
   >
     History
   </button>
   {#if hasSource}
     <button
-      role="tab"
-      aria-selected={shownTab === "source"}
+      aria-pressed={shownTab === "source"}
       onclick={() => (tab = "source")}
     >
       Source
@@ -234,9 +259,14 @@
               </a>
             {/if}
             {#if i > 0 && shown && shown.kind !== "image"}
+              <!-- One open copy per file: finish or discard it before
+                   starting one at another version. -->
               <button
                 class="link"
-                disabled={starting}
+                disabled={starting || myCopy !== null}
+                title={myCopy !== null
+                  ? "You have a copy of this file already; finish or discard it first"
+                  : undefined}
                 onclick={() => edit(h.commit)}
               >
                 Edit this version
@@ -250,6 +280,24 @@
 {/if}
 
 <style>
+  .shown {
+    position: relative;
+  }
+  .shown.stale > :not(.loading) {
+    opacity: 0.5;
+    pointer-events: none;
+  }
+  .loading {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    z-index: 5;
+    margin: 0;
+    padding: 4px 10px;
+    border-radius: 6px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+  }
   .title {
     display: flex;
     align-items: center;
@@ -279,7 +327,7 @@
     cursor: pointer;
     color: inherit;
   }
-  .tabs button[aria-selected="true"] {
+  .tabs button[aria-pressed="true"] {
     border-bottom-color: var(--accent);
     font-weight: 600;
   }

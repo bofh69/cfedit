@@ -136,20 +136,6 @@ function connected(
 }
 
 /**
- * Fills the connected area (4-way) around tile (x, y) with `arch`.
- *
- * - `floor`: the area has the same floor as (x, y), or no floor; its floors
- *   are replaced. Only floor arches can be used.
- * - `top`: the area has the same top object (not counting floors) as
- *   (x, y), or none; that object is replaced, or the arch is added on
- *   empty tiles. Floor arches cannot be used.
- *
- * `arch` can also be a function that picks the arch for each tile (from a
- * random group); the caller then chooses a layer that suits its arches.
- *
- * Returns the new document and the number of tiles changed.
- */
-/**
  * The walls on each tile (`y * width + x`): what blocks the view, apart
  * from floors and the black `blocked` squares round a map, which fills and
  * the wand go under. Tiles without walls are left out.
@@ -172,6 +158,20 @@ export function wallsOn(
   return walls;
 }
 
+/**
+ * Fills the connected area (4-way) around tile (x, y) with `arch`.
+ *
+ * - `floor`: the area has the same floor as (x, y), or no floor; its floors
+ *   are replaced. Only floor arches can be used.
+ * - `top`: the area has the same top object (not counting floors) as
+ *   (x, y), or none; that object is replaced, or the arch is added on
+ *   empty tiles. Floor arches cannot be used.
+ *
+ * `arch` can also be a function that picks the arch for each tile (from a
+ * random group); the caller then chooses a layer that suits its arches.
+ *
+ * Returns the new document and the number of tiles changed.
+ */
 export function floodFill(
   doc: MapDocument,
   arch: string | (() => string | undefined),
@@ -281,13 +281,13 @@ export function place(
   const newFloors = objects.filter(
     (o) => floor(o) && tiles.has(`${o.view.x},${o.view.y}`),
   );
-  const others = objects.filter((o) => !newFloors.includes(o));
+  const isNewFloor = new Set(newFloors);
+  const others = objects.filter((o) => !isNewFloor.has(o));
   return doc
     .remove(new Set(onTiles.map((o) => o.id)))
     .add([...newFloors, ...keep, ...others]);
 }
 
-/** A rectangle of tiles, corners included. */
 /**
  * A rectangle of tiles, `x0..x1` by `y0..y1` inclusive. With `tiles`, only
  * those tiles (`"x,y"`) inside it count: the shape of a magic-wand
@@ -462,7 +462,9 @@ export function emptyTiles(
     const b = index?.arches[o.arch]?.bounds ?? [0, 0, 0, 0];
     for (let ty = o.view.y + b[1]; ty <= o.view.y + b[3]; ty++)
       for (let tx = o.view.x + b[0]; tx <= o.view.x + b[2]; tx++)
-        used.add(ty * width + tx);
+        // Parts off the map must not wrap onto another row.
+        if (tx >= 0 && ty >= 0 && tx < width && ty < height)
+          used.add(ty * width + tx);
   }
   if (used.has(y * width + x)) return null;
   const free = (k: number) => (used.has(k) ? "used" : "");
@@ -808,4 +810,45 @@ export function cropMap(
     next = next.withHeaderAttr(key, String(moved));
   }
   return { doc: next, removed };
+}
+
+/**
+ * How many objects shrinking the map along `axis` from `old` to `size`
+ * columns (rows) would remove, for each first column (row) kept, 0 to
+ * `old - size`: what [`cropMap`] would remove, counted in one pass.
+ */
+export function cropLosses(
+  doc: MapDocument,
+  axis: "x" | "y",
+  old: number,
+  size: number,
+  other: number,
+  index: ArchIndex | null,
+): number[] {
+  const cut = old - size;
+  const kept = Array<number>(cut + 2).fill(0);
+  let total = 0;
+  for (const o of doc.objects()) {
+    total++;
+    const b = index?.arches[o.arch]?.bounds ?? [0, 0, 0, 0];
+    const [at, lo0, hi0, across, alo, ahi] =
+      axis === "x"
+        ? [o.view.x, b[0], b[2], o.view.y, b[1], b[3]]
+        : [o.view.y, b[1], b[3], o.view.x, b[0], b[2]];
+    // Off the map the other way: removed whatever the start.
+    if (across + alo < 0 || across + ahi >= other) continue;
+    // Kept for starts s with s <= lo and hi - s < size.
+    const from = Math.max(0, at + hi0 - size + 1);
+    const to = Math.min(cut, at + lo0);
+    if (from > to) continue;
+    kept[from]!++;
+    kept[to + 1]!--;
+  }
+  const out: number[] = [];
+  let running = 0;
+  for (let s = 0; s <= cut; s++) {
+    running += kept[s]!;
+    out.push(total - running);
+  }
+  return out;
 }

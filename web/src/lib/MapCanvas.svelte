@@ -375,6 +375,10 @@
   const smoothGrid = $derived(gridOf(map, stacks));
 
   let frame = 0;
+  // A redraw still waiting when the view goes away is dropped.
+  $effect(() => () => {
+    if (frame) cancelAnimationFrame(frame);
+  });
   const cache = $derived(
     index
       ? new FaceCache(index, () => {

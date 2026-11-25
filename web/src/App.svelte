@@ -4,7 +4,13 @@
   import FileList from "./lib/FileList.svelte";
   import FileView from "./lib/FileView.svelte";
   import { archIndex, type ArchIndex } from "./lib/api";
-  import { go, parseHash, type Route } from "./lib/route";
+  import {
+    formatRoute,
+    go,
+    mayLeave,
+    parseHash,
+    type Route,
+  } from "./lib/route";
 
   let route = $state<Route>(parseHash(location.hash));
   let tab = $state<"files" | "copies">(
@@ -84,7 +90,13 @@
 
   $effect(() => {
     const onhash = () => {
-      route = parseHash(location.hash);
+      const next = parseHash(location.hash);
+      if (!mayLeave(route, next)) {
+        // Stay: put the address back without moving again.
+        history.replaceState(null, "", formatRoute(route));
+        return;
+      }
+      route = next;
       if (route.kind === "copy") tab = "copies";
     };
     window.addEventListener("hashchange", onhash);
@@ -98,19 +110,11 @@
     <span class="muted">single-user preview</span>
   </header>
   <nav>
-    <div class="tabs" role="tablist">
-      <button
-        role="tab"
-        aria-selected={tab === "files"}
-        onclick={() => (tab = "files")}
-      >
+    <div class="tabs" role="group" aria-label="Side panel">
+      <button aria-pressed={tab === "files"} onclick={() => (tab = "files")}>
         Files
       </button>
-      <button
-        role="tab"
-        aria-selected={tab === "copies"}
-        onclick={() => (tab = "copies")}
-      >
+      <button aria-pressed={tab === "copies"} onclick={() => (tab = "copies")}>
         My copies
       </button>
     </div>
@@ -220,7 +224,7 @@
     cursor: pointer;
     border-bottom: 2px solid transparent;
   }
-  .tabs button[aria-selected="true"] {
+  .tabs button[aria-pressed="true"] {
     border-bottom-color: var(--accent);
     font-weight: 600;
   }

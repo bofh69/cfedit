@@ -19,14 +19,16 @@ function start(): Worker | null {
     waiting.get(e.data.id)?.resolve(e.data.outcome);
     waiting.delete(e.data.id);
   };
-  worker.onerror = (e) => {
-    // The worker is gone: fail everything waiting, start afresh next time.
-    for (const w of waiting.values())
-      w.reject(new Error(e.message || "the solver failed"));
+  // The worker is gone, or sent what could not be read: fail everything
+  // waiting (so Generate does not hang), start afresh next time.
+  const fail = (message: string) => {
+    for (const w of waiting.values()) w.reject(new Error(message));
     waiting.clear();
     worker?.terminate();
     worker = null;
   };
+  worker.onerror = (e) => fail(e.message || "the solver failed");
+  worker.onmessageerror = () => fail("the solver's answer could not be read");
   return worker;
 }
 

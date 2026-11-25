@@ -82,3 +82,21 @@ export function formatRoute(r: Route): string {
 export function go(r: Route): void {
   location.hash = formatRoute(r);
 }
+
+/**
+ * Asked before the page moves to another file or copy; `false` keeps the
+ * page as it is (unsaved edits, say). One guard at a time.
+ */
+let leaveGuard: (() => boolean) | null = null;
+
+export function guardLeaving(guard: (() => boolean) | null): void {
+  leaveGuard = guard;
+}
+
+/** Whether the page may move from `from` to `to`. */
+export function mayLeave(from: Route, to: Route): boolean {
+  // The same copy (pointing out another tile) is not leaving it.
+  if (from.kind === "copy" && to.kind === "copy" && from.id === to.id)
+    return true;
+  return !leaveGuard || leaveGuard();
+}

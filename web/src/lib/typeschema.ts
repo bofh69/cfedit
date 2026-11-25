@@ -39,9 +39,12 @@ export interface TypeSchema {
 let loading: Promise<TypeSchema> | null = null;
 
 export function loadSchema(): Promise<TypeSchema> {
-  loading ??= import("./typeschema.json").then(
-    (m) => m.default as unknown as TypeSchema,
-  );
+  loading ??= import("./typeschema.json")
+    .then((m) => m.default as unknown as TypeSchema)
+    .catch((e: unknown) => {
+      loading = null; // Try again next time.
+      throw e;
+    });
   return loading;
 }
 

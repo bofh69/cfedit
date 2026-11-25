@@ -11,6 +11,7 @@ import {
   objectsAt,
   objectsCovering,
   cropMap,
+  cropLosses,
   trimStart,
   usedLines,
   objectsIn,
@@ -238,6 +239,16 @@ describe("selections", () => {
     let doc = paint(blank(4, 2), "tower", 2, 1, index);
     expect(usedLines(doc, "x", 4, index)).toEqual([false, true, true, false]);
     expect(usedLines(doc, "y", 2, index)).toEqual([true, true]);
+  });
+
+  it("counts what each shrink start would remove, like cropMap", () => {
+    let doc = blank(5, 2);
+    doc = paint(doc, "grass", 0, 0, index);
+    doc = paint(doc, "chest", 4, 1, index);
+    doc = paint(doc, "tower", 2, 1, index); // covers 1..2 x 0..1
+    const losses = cropLosses(doc, "x", 5, 3, 2, index);
+    const crop = (s: number) => cropMap(doc, s, 0, 3, 2, index).removed;
+    expect(losses).toEqual([0, 1, 2].map(crop));
   });
 
   it("crops the map, moving what stays", () => {

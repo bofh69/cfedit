@@ -8,6 +8,9 @@
 
 import type { MapView, ObjectView } from "./api";
 
+/** What an attribute name may be: letters, digits and `_`. */
+export const ATTR_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
 export class MapParseError extends Error {
   readonly line: number;
 
@@ -541,9 +544,16 @@ export class MapDocument {
   }
 
   replace(object: MapObject): MapDocument {
+    return this.replaceMany([object]);
+  }
+
+  /** Replaces many objects (matched by id) in one pass over the file. */
+  replaceMany(objects: readonly MapObject[]): MapDocument {
+    if (objects.length === 0) return this;
+    const byId = new Map(objects.map((o) => [o.id, o]));
     return new MapDocument(
       this.items.map((i) =>
-        typeof i !== "string" && i.id === object.id ? object : i,
+        typeof i !== "string" ? (byId.get(i.id) ?? i) : i,
       ),
       this.newline,
     );
@@ -562,11 +572,20 @@ export class MapDocument {
   }
 }
 
+/** How deeply inventories may nest, as on the server (`cf-formats`). */
+export const MAX_DEPTH = 64;
+
 function parseObject(
   lines: readonly string[],
   start: number,
   name: string,
+  depth = 0,
 ): number {
+  if (depth > MAX_DEPTH)
+    throw new MapParseError(
+      start + 1,
+      `objects nested more than ${MAX_DEPTH} deep`,
+    );
   let i = start + 1;
   while (i < lines.length) {
     const line = content(lines[i]!);
@@ -576,7 +595,7 @@ function parseObject(
     if (head) {
       if (head.keyword === "Object")
         throw new MapParseError(i + 1, "`Object` inside an object");
-      i = parseObject(lines, i, head.name);
+      i = parseObject(lines, i, head.name, depth + 1);
       continue;
     }
     const endKey = BLOCKS[trimmed];

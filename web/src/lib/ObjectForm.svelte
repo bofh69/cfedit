@@ -54,7 +54,12 @@
   let error = $state<string | null>(null);
 
   let faces = $state.raw<FaceIndex | null>(null);
-  void loadSchema().then((s) => (schema = s));
+  let schemaError = $state<string | null>(null);
+  void loadSchema().then(
+    (s) => (schema = s),
+    (e: Error) =>
+      (schemaError = `Could not load the attribute list: ${e.message}`),
+  );
   void faceIndex().then((f) => (faces = f));
 
   const dirOf = (path: string) => path.split("/").slice(0, -1).join("/");
@@ -103,8 +108,10 @@
     if (kind === "arch") return index?.arches[v]?.face;
     return undefined;
   }
+  // Only a new arch needs a new fetch; every edit makes a new object.
+  const archName = $derived(object.arch);
   $effect(() => {
-    const name = object.arch;
+    const name = archName;
     arch = null;
     if (definition) return;
     let live = true;
@@ -321,6 +328,9 @@
           title={inherited.has(r.key)
             ? `Use the arch's value (${inherited.get(r.key)})`
             : "Remove"}
+          aria-label={inherited.has(r.key)
+            ? `Use the arch's ${r.label}`
+            : `Remove ${r.label}`}
           onclick={() => set(r.key, null)}
         >
           ✕
@@ -331,7 +341,9 @@
 {/snippet}
 
 <div>
-  {#if !schema}
+  {#if schemaError}
+    <p class="error small" role="alert">{schemaError} Use Raw instead.</p>
+  {:else if !schema}
     <p class="muted small">Loading the attribute list…</p>
   {:else if def}
     <details class="about">

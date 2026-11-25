@@ -3,6 +3,7 @@
   // sharing of a prefab, palette or example, in a dialog.
   import type { ArchIndex } from "./api";
   import IconButton from "./IconButton.svelte";
+  import { inField } from "./keys";
   import { archThumb } from "./brush";
   import {
     builtinShapes,
@@ -170,6 +171,8 @@
   });
 
   function apply(state: string) {
+    // The same state: no change for the effect to see, so nothing to mark.
+    if (state === current) return;
     const v = JSON.parse(state) as {
       name: string;
       shared: boolean;
@@ -186,6 +189,14 @@
     shape = v.shape;
     joinsText = v.joinsText;
     content = v.content;
+  }
+
+  /** Whether closing without saving may go ahead: no changes, or confirmed. */
+  function mayDiscard(): boolean {
+    return (
+      past.length === 0 ||
+      confirm(`Discard your changes to “${editing.name || "this"}”?`)
+    );
   }
 
   function undoStep() {
@@ -207,21 +218,15 @@
   function onkeydown(e: KeyboardEvent) {
     if (!(e.ctrlKey || e.metaKey)) return;
     // Text fields keep their own undo while typing in them.
-    const t = e.target as HTMLElement | null;
-    if (
-      t?.tagName === "TEXTAREA" ||
-      (t?.tagName === "INPUT" &&
-        !["checkbox", "radio", "range", "color"].includes(
-          (t as HTMLInputElement).type,
-        ))
-    )
-      return;
+    if (inField(e)) return;
     const key = e.key.toLowerCase();
     if (key === "z" && !e.shiftKey) {
       e.preventDefault();
+      e.stopPropagation();
       undoStep();
     } else if ((key === "z" && e.shiftKey) || key === "y") {
       e.preventDefault();
+      e.stopPropagation();
       redoStep();
     }
   }
@@ -352,7 +357,15 @@
   {#each archNames as a (a)}<option value={a}></option>{/each}
 </datalist>
 
-<dialog bind:this={dialog} onclose={() => onclose()} {onkeydown}>
+<dialog
+  bind:this={dialog}
+  onclose={() => onclose()}
+  oncancel={(e) => {
+    // Escape: ask first when there are changes.
+    if (!mayDiscard()) e.preventDefault();
+  }}
+  {onkeydown}
+>
   <form method="dialog" onsubmit={(e) => e.preventDefault()}>
     <h2>{editing.id === undefined ? `New ${title.toLowerCase()}` : title}</h2>
     {#if !canSave}
@@ -409,6 +422,7 @@
                   type="button"
                   class="link"
                   title="Remove"
+                  aria-label={`Remove ${e.arch || `entry ${i + 1}`}`}
                   onclick={() =>
                     (random.entries = random.entries.filter((_, j) => j !== i))}
                 >
@@ -661,7 +675,7 @@
       <button
         type="button"
         onclick={() => {
-          dialog?.close();
+          if (mayDiscard()) dialog?.close();
         }}
       >
         Cancel

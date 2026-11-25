@@ -38,7 +38,6 @@
     aria-label={label}
     aria-pressed={active}
     aria-expanded={expanded}
-    aria-haspopup={expanded === undefined ? undefined : "true"}
     aria-describedby={id}
     {disabled}
     {onclick}

@@ -312,6 +312,7 @@
           <button
             class="link remove"
             title="Remove this face"
+            aria-label={`Remove the face ${f.name}`}
             onclick={() => remove(at)}
           >
             ✕
@@ -439,6 +440,7 @@
           <button
             class="link remove"
             title="Remove this animation"
+            aria-label={`Remove the animation ${a.name}`}
             onclick={() => remove(at)}
           >
             ✕

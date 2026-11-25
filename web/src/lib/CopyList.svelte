@@ -10,12 +10,18 @@
 
   $effect(() => {
     void refresh;
+    // A slower, older request must not overwrite a newer list.
+    let live = true;
     listCopies()
       .then((c) => {
+        if (!live) return;
         copies = c;
         error = null;
       })
-      .catch((e: Error) => (error = e.message));
+      .catch((e: Error) => live && (error = e.message));
+    return () => {
+      live = false;
+    };
   });
 </script>
 

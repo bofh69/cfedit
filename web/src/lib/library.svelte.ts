@@ -51,6 +51,14 @@ export function randomGroup(id: number): RandomGroup | undefined {
 }
 
 /** Saves an object: creates it without an id, else changes it. */
+/** The library's order: by kind, then by name (ignoring case). */
+function byKindAndName(a: EditorObject, b: EditorObject): number {
+  return (
+    a.kind.localeCompare(b.kind) ||
+    a.name.localeCompare(b.name, undefined, { sensitivity: "base" })
+  );
+}
+
 export async function saveObject(o: {
   id?: number;
   kind: EditorObjectKind;
@@ -69,11 +77,7 @@ export async function saveObject(o: {
           version: o.version ?? 0,
         });
   const rest = library.objects.filter((x) => x.id !== saved.id);
-  library.objects = [...rest, saved].sort(
-    (a, b) =>
-      a.kind.localeCompare(b.kind) ||
-      a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
-  );
+  library.objects = [...rest, saved].sort(byKindAndName);
   return saved;
 }
 
@@ -86,9 +90,7 @@ export async function removeObject(id: number): Promise<void> {
 export async function restoreObject(id: number): Promise<EditorObject> {
   const back = await restoreEditorObject(id);
   library.objects = [...library.objects.filter((o) => o.id !== id), back].sort(
-    (a, b) =>
-      a.kind.localeCompare(b.kind) ||
-      a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
+    byKindAndName,
   );
   return back;
 }

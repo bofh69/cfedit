@@ -3,6 +3,7 @@
   // animation or an arch. A dropdown offers the ones in the same folder;
   // "Other…" types any name (with suggestions from all of them). A value
   // that names nothing known is marked.
+  import { tick } from "svelte";
   import FacePreview from "./FacePreview.svelte";
   import type { ArchIndex } from "./api";
 
@@ -62,6 +63,8 @@
   function choose(v: string) {
     if (v === OTHER) {
       typing = true;
+      // The dropdown is swapped for a text field: carry focus over to it.
+      void tick().then(() => document.getElementById(id)?.focus());
       return;
     }
     onchange(v === "" ? null : v);
@@ -92,7 +95,11 @@
         type="button"
         class="link"
         title={`Choose from the ${what}s in this folder`}
-        onclick={() => (typing = false)}
+        aria-label={`Choose from the ${what}s in this folder`}
+        onclick={() => {
+          typing = false;
+          void tick().then(() => document.getElementById(id)?.focus());
+        }}
       >
         ▾
       </button>

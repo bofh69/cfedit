@@ -11,6 +11,7 @@
   import ObjectForm from "./ObjectForm.svelte";
   import MapCanvas from "./MapCanvas.svelte";
   import Splitter from "./Splitter.svelte";
+  import { inDialog, inField } from "./keys";
   import ViewMenu from "./ViewMenu.svelte";
   import { isTiled } from "./neighbours";
   import { copyOverlay, faceUrl, saveCopyOverlay, type ArchIndex } from "./api";
@@ -46,6 +47,7 @@
     emptyTiles,
     wallsOn,
     cropMap,
+    cropLosses,
     trimStart,
     usedLines,
     objectsIn,
@@ -86,7 +88,7 @@
     randomGroup,
     saveObject,
   } from "./library.svelte";
-  import { MapDocument, MapObject } from "./mapdoc";
+  import { ATTR_NAME, MapDocument, MapObject } from "./mapdoc";
   import type { TileEvent } from "./tiles";
 
   let {
@@ -760,6 +762,8 @@
     if (b.kind === "arch") return choose(b.arch);
     brush = b;
     prefabTurns = [];
+    // Re-roll redraws with the brush it was drawn with, not a new one.
+    lastRoll = null;
     if (tool === "pick" || tool === "select" || tool === "erase")
       tool = "paint";
   }
@@ -767,6 +771,7 @@
   function choose(a: string) {
     brush = { kind: "arch", arch: a };
     prefabTurns = [];
+    lastRoll = null;
     recent = [a, ...recent.filter((r) => r !== a)].slice(0, 16);
     try {
       localStorage.setItem("cfedit.recentArches", JSON.stringify(recent));
@@ -1512,7 +1517,10 @@
   function moveItem(delta: -1 | 1) {
     if (selectedId === null || itemPath.length === 0) return;
     const slot = { id: selectedId, path: itemPath };
+    const before = doc;
     edit((d) => reorderItem(d, slot, delta));
+    // Already first or last: nothing moved, so the item stays chosen.
+    if (doc === before) return;
     select(slot.id, [...itemPath.slice(0, -1), itemPath.at(-1)! + delta]);
   }
 
@@ -1674,9 +1682,12 @@
   let newValue = $state("");
   function addAttr(o: MapObject) {
     const key = newKey.trim();
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key) || key === "x" || key === "y") {
-      notice =
-        "Attribute names are letters, digits and _ (move objects by dragging is not supported yet; edit x/y in the text tab).";
+    if (!ATTR_NAME.test(key)) {
+      notice = "Attribute names are letters, digits and _.";
+      return;
+    }
+    if (key === "x" || key === "y") {
+      notice = "x and y are where the object is: move it with the Move tool.";
       return;
     }
     setAttr(o, key, newValue.trim());
@@ -1700,11 +1711,21 @@
         const used = usedLines(doc, axis, old, index);
         const start = trimStart(used, old - size);
         if (start !== null) return crop(axis, size, start);
+        const losses = cropLosses(
+          doc,
+          axis,
+          old,
+          size,
+          axis === "x" ? view.height : view.width,
+          index,
+        );
         shrinking = {
           axis,
           size,
           cut: old - size,
-          start: fewestLost(doc, axis, size, old - size),
+          // Start where the fewest objects go.
+          start: losses.indexOf(Math.min(...losses)),
+          losses,
         };
         return;
       }
@@ -1721,36 +1742,14 @@
     size: number;
     cut: number;
     start: number;
+    /** How many objects go, for each start. */
+    losses: number[];
   } | null>(null);
   let shrinkDialog: HTMLDialogElement | undefined = $state();
   $effect(() => {
     if (shrinking && shrinkDialog && !shrinkDialog.open)
       shrinkDialog.showModal();
   });
-
-  /** The start that removes the fewest objects. */
-  function fewestLost(
-    d: MapDocument,
-    axis: "x" | "y",
-    size: number,
-    cut: number,
-  ): number {
-    const v = d.view();
-    let best = 0;
-    let fewest = Infinity;
-    for (let s = 0; s <= cut; s++) {
-      const lost = cropMap(
-        d,
-        axis === "x" ? s : 0,
-        axis === "y" ? s : 0,
-        axis === "x" ? size : v.width,
-        axis === "y" ? size : v.height,
-        index,
-      ).removed;
-      if (lost < fewest) [best, fewest] = [s, lost];
-    }
-    return best;
-  }
 
   /** The part of the map that stays, shown on the map while asking. */
   const shrinkRect = $derived.by((): Rect | null => {
@@ -1761,18 +1760,9 @@
       : { x0: 0, y0: start, x1: view.width - 1, y1: start + size - 1 };
   });
   /** How many objects the asked-for shrink would remove. */
-  const shrinkLoss = $derived.by(() => {
-    if (!shrinking || !doc || !view) return 0;
-    const { axis, size, start } = shrinking;
-    return cropMap(
-      doc,
-      axis === "x" ? start : 0,
-      axis === "y" ? start : 0,
-      axis === "x" ? size : view.width,
-      axis === "y" ? size : view.height,
-      index,
-    ).removed;
-  });
+  const shrinkLoss = $derived(
+    shrinking ? (shrinking.losses[shrinking.start] ?? 0) : 0,
+  );
 
   function crop(axis: "x" | "y", size: number, start: number) {
     edit((d) => {
@@ -1817,9 +1807,8 @@
 
   function onkeydown(e: KeyboardEvent) {
     if (!active || shrinking) return;
-    const target = e.target as HTMLElement | null;
-    if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName))
-      return;
+    // Keys in a field, or in a dialog over the map, are not for the map.
+    if (e.defaultPrevented || inField(e) || inDialog(e)) return;
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key.toLowerCase() === "z") {
       e.preventDefault();
@@ -1828,17 +1817,28 @@
     } else if (mod && e.key.toLowerCase() === "y") {
       e.preventDefault();
       redoStep();
-    } else if (
-      mod &&
-      !readonly &&
-      ["c", "x", "v"].includes(e.key.toLowerCase())
-    ) {
+    } else if (mod && ["c", "x", "v"].includes(e.key.toLowerCase())) {
+      // Copying works on an old version too, to bring objects back.
+      const k = e.key.toLowerCase();
+      if (readonly && k !== "c") return;
       e.preventDefault();
-      if (e.key.toLowerCase() === "v") pasteClip();
-      else copySelection(e.key.toLowerCase() === "x");
-    } else if (!mod && !e.altKey && ARROWS[e.key] && selection) {
+      if (k === "v") {
+        if (clipboard) pasteClip();
+        else flash("Nothing copied yet.");
+      } else if (selection) copySelection(k === "x");
+      else flash("Select something to copy first.");
+    } else if (!mod && !e.altKey && ARROWS[e.key]) {
+      e.preventDefault();
+      if (!selection) {
+        // Nothing selected: start at the tile under the pointer, or the
+        // corner, so the map can be used from the keyboard.
+        const t = hoverTile ?? { x: 0, y: 0 };
+        selection = rectFrom(t, t);
+        if (doc)
+          select(objectsCovering(doc, t.x, t.y, index).at(-1)?.id ?? null);
+        return;
+      }
       // The Move tool moves what is selected; other tools the selection.
-      e.preventDefault();
       if (tool === "move" && !readonly) nudge(...ARROWS[e.key]!);
       else shiftSelection(...ARROWS[e.key]!);
     } else if (!mod && !e.altKey && !readonly && e.shiftKey && e.key === "F") {
@@ -2137,6 +2137,7 @@
             <button
               class="mini"
               title="Mirror the prefab left to right before stamping"
+              aria-label="Mirror the prefab left to right"
               onclick={() => (prefabTurns = [...prefabTurns, "flipX"])}
             >
               ↔
@@ -2144,6 +2145,7 @@
             <button
               class="mini"
               title="Mirror the prefab top to bottom before stamping"
+              aria-label="Mirror the prefab top to bottom"
               onclick={() => (prefabTurns = [...prefabTurns, "flipY"])}
             >
               ↕
@@ -2151,6 +2153,7 @@
             <button
               class="mini"
               title="Rotate the prefab a quarter turn clockwise before stamping"
+              aria-label="Rotate the prefab clockwise"
               onclick={() => (prefabTurns = [...prefabTurns, "rotate"])}
             >
               ↻
@@ -2305,18 +2308,21 @@
             <button
               onclick={() => turnSelection("flipX")}
               title="Mirror left to right"
+              aria-label="Mirror the selection left to right"
             >
               ↔
             </button>
             <button
               onclick={() => turnSelection("flipY")}
               title="Mirror top to bottom"
+              aria-label="Mirror the selection top to bottom"
             >
               ↕
             </button>
             <button
               onclick={() => turnSelection("rotate")}
               title="Rotate a quarter turn clockwise"
+              aria-label="Rotate the selection clockwise"
             >
               ↻
             </button>
@@ -2404,17 +2410,15 @@
                 {/each}
               {:else}{target.arch}{/if}
             </h3>
-            <div class="seg" role="tablist" aria-label="Attribute view">
+            <div class="seg" role="group" aria-label="Attribute view">
               <button
-                role="tab"
-                aria-selected={attrView === "form"}
+                aria-pressed={attrView === "form"}
                 onclick={() => (attrView = "form")}
               >
                 Form
               </button>
               <button
-                role="tab"
-                aria-selected={attrView === "raw"}
+                aria-pressed={attrView === "raw"}
                 onclick={() => (attrView = "raw")}
               >
                 Raw
@@ -2449,6 +2453,7 @@
                           class="link"
                           onclick={() => setAttr(target, k, null)}
                           title="Remove"
+                          aria-label={`Remove ${k}`}
                         >
                           ✕
                         </button>
@@ -2470,6 +2475,7 @@
                         placeholder="value"
                         bind:value={newValue}
                         aria-label="New attribute value"
+                        onkeydown={(e) => e.key === "Enter" && addAttr(target)}
                       />
                     </td>
                     <td>
@@ -2804,7 +2810,7 @@
     color: inherit;
     cursor: pointer;
   }
-  .seg button[aria-selected="true"] {
+  .seg button[aria-pressed="true"] {
     background: var(--accent);
     color: white;
   }

@@ -5,7 +5,7 @@
   import FacePreview from "./FacePreview.svelte";
   import ObjectForm from "./ObjectForm.svelte";
   import { faceIndex, type ArchIndex, type FaceIndex } from "./api";
-  import { MapDocument, type MapObject } from "./mapdoc";
+  import { ATTR_NAME, MapDocument, type MapObject } from "./mapdoc";
 
   let {
     text,
@@ -101,15 +101,22 @@
   function setBlock(o: MapObject, key: string, value: string) {
     if (!doc || readonly) return;
     const v = value.replace(/\r?\n$/, "");
-    emit(doc.replace(o.withBlock(key, v === "" ? null : v, doc.newline)));
+    try {
+      emit(doc.replace(o.withBlock(key, v === "" ? null : v, doc.newline)));
+      blockError = null;
+    } catch (e) {
+      // A line that would end the block early, say.
+      blockError = { key, message: (e as Error).message };
+    }
   }
 
+  let blockError = $state<{ key: string; message: string } | null>(null);
   let newKey = $state("");
   let newValue = $state("");
   let rawError = $state<string | null>(null);
   function addAttr(o: MapObject) {
     const key = newKey.trim();
-    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
+    if (!ATTR_NAME.test(key)) {
       rawError = "Attribute names are letters, digits and _.";
       return;
     }
@@ -250,19 +257,14 @@
           {/if}
         </section>
 
-        <div class="seg" role="tablist" aria-label="Attribute view">
+        <div class="seg" role="group" aria-label="Attribute view">
           <button
-            role="tab"
-            aria-selected={view === "form"}
+            aria-pressed={view === "form"}
             onclick={() => (view = "form")}
           >
             Form
           </button>
-          <button
-            role="tab"
-            aria-selected={view === "raw"}
-            onclick={() => (view = "raw")}
-          >
+          <button aria-pressed={view === "raw"} onclick={() => (view = "raw")}>
             Raw
           </button>
         </div>
@@ -295,6 +297,7 @@
                       <button
                         class="link"
                         title="Remove"
+                        aria-label={`Remove ${k}`}
                         onclick={() => set(object, k, null)}
                       >
                         ✕
@@ -351,8 +354,14 @@
                 {readonly}
                 placeholder={about}
                 aria-label={label}
+                aria-invalid={blockError?.key === key}
                 onchange={(e) => setBlock(object, key!, e.currentTarget.value)}
               ></textarea>
+              {#if blockError?.key === key}
+                <p class="error small" role="alert">
+                  Not saved: {blockError?.message}
+                </p>
+              {/if}
             </details>
           {/if}
         {/each}
@@ -476,7 +485,7 @@
     padding: 2px 10px;
     cursor: pointer;
   }
-  .seg button[aria-selected="true"] {
+  .seg button[aria-pressed="true"] {
     background: var(--accent);
     color: white;
   }
