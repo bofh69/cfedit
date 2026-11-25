@@ -156,6 +156,7 @@ export function floodFill(
   height: number,
   index: ArchIndex | null,
   layer: FillLayer = "floor",
+  stopAtWalls = true,
 ): { doc: MapDocument; tiles: number } {
   if (typeof arch === "string") {
     const floorArch = archIsFloor(arch, index);
@@ -166,18 +167,24 @@ export function floodFill(
   const key = new Map<number, string>();
   const replaced = new Map<number, number[]>();
   /**
-   * On the floor layer, what covers a tile that has no floor: walls and
-   * `blocked` squares, which keep it apart from empty tiles. Otherwise a
-   * fill on the black edge of a map spreads into every empty tile.
+   * On the floor layer, the walls on each tile (what blocks the view, but
+   * not the black `blocked` squares round a map, which fills go under). A
+   * fill stops where they start, whatever floor is under them.
    */
-  const cover = new Map<number, string>();
+  const walls = new Map<number, string>();
   for (const o of doc.objects()) {
     const { x: ox, y: oy } = o.view;
     if (ox < 0 || oy < 0 || ox >= width || oy >= height) continue;
     const k = oy * width + ox;
     const floor = index !== null && isFloor(o.view, index);
-    if (layer === "floor" && !floor && index?.arches[o.arch]?.blocksview)
-      cover.set(k, `${cover.get(k) ?? "#"}|${o.arch}`);
+    if (
+      stopAtWalls &&
+      layer === "floor" &&
+      !floor &&
+      o.arch !== "blocked" &&
+      index?.arches[o.arch]?.blocksview
+    )
+      walls.set(k, `${walls.get(k) ?? ""}|${o.arch}`);
     if (layer === "floor" && floor) {
       key.set(k, o.arch);
       replaced.set(k, [...(replaced.get(k) ?? []), o.id]);
@@ -187,8 +194,9 @@ export function floodFill(
       replaced.set(k, [o.id]);
     }
   }
-  const keyOf = (k: number) => key.get(k) ?? cover.get(k) ?? "";
-  if (keyOf(y * width + x) === arch) return { doc, tiles: 0 };
+  const keyOf = (k: number) => (key.get(k) ?? "") + (walls.get(k) ?? "");
+  // Already that floor (or top object): nothing to do.
+  if ((key.get(y * width + x) ?? "") === arch) return { doc, tiles: 0 };
   const area = connected(keyOf, x, y, width, height);
   const remove = new Set<number>();
   for (const k of area) for (const id of replaced.get(k) ?? []) remove.add(id);

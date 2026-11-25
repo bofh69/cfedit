@@ -38,6 +38,7 @@ const index: ArchIndex = {
     wall: {},
     tower: { bounds: [-1, -1, 0, 0] },
     blocked: { blocksview: true },
+    bwall: { blocksview: true },
   },
   animations: {},
   smooth_faces: {},
@@ -161,16 +162,22 @@ describe("selections", () => {
     expect(moveIn(doc, r, 3, 0, 4, 4)).toBe(doc);
   });
 
-  it("keeps covered floorless tiles apart from empty ones", () => {
-    // Two blocked squares at the left, empty tiles at the right.
-    let doc = paint(blank(4, 1), "blocked", 0, 0, index);
-    doc = paint(doc, "blocked", 1, 0, index);
-    const r = floodFill(doc, "grass", 0, 0, 4, 1, index, "floor");
-    expect(r.tiles).toBe(2);
-    expect(archesAt(r.doc, 2, 0)).toEqual([]);
-    const empty = floodFill(doc, "grass", 3, 0, 4, 1, index, "floor");
-    expect(empty.tiles).toBe(2);
-    expect(archesAt(empty.doc, 0, 0)).toEqual(["blocked"]);
+  it("goes under blocked squares but stops at walls", () => {
+    // blocked, empty, wall, empty; then grass under a wall at the end.
+    let doc = paint(blank(6, 1), "blocked", 0, 0, index);
+    doc = paint(doc, "bwall", 2, 0, index);
+    doc = paint(doc, "grass", 4, 0, index);
+    doc = paint(doc, "grass", 5, 0, index);
+    doc = paint(doc, "bwall", 5, 0, index);
+    const r = floodFill(doc, "stone", 1, 0, 6, 1, index, "floor");
+    expect(r.tiles).toBe(2); // tiles 0 and 1
+    expect(archesAt(r.doc, 0, 0)).toEqual(["stone", "blocked"]);
+    // The grass under the wall is a different area from the open grass.
+    const g = floodFill(doc, "stone", 4, 0, 6, 1, index, "floor");
+    expect(g.tiles).toBe(1);
+    // Without stopping at walls, only the floor counts.
+    const all = floodFill(doc, "stone", 1, 0, 6, 1, index, "floor", false);
+    expect(all.tiles).toBe(4); // tiles 0 to 3
   });
 
   it("trims empty edges first when a map shrinks", () => {

@@ -187,6 +187,8 @@
   let parseError = $state<string | null>(null);
   let tool = $state<Tool>("select");
   let fillLayer = $state<FillLayer>("floor");
+  /** Floor fills stop at walls; off, they only look at the floor layer. */
+  let stopAtWalls = $state(true);
   let brush = $state<Brush | null>(null);
   /** How the selected object's attributes are shown; kept per browser. */
   let attrView = $state<"form" | "raw">(
@@ -1265,6 +1267,7 @@
       view.height,
       index,
       fillLayer,
+      stopAtWalls,
     );
     // Filled under something that hides it, like the black `blocked`
     // squares round a map: say so, or it looks as if nothing happened.
@@ -2023,6 +2026,13 @@
             <option value="top">Top object</option>
           </select>
         </label>
+        {#if fillLayer === "floor"}
+          <label
+            title="Walls bound the area, even where the floor goes on under them. Off: only the floor layer counts. The black blocked squares never stop a fill."
+          >
+            <input type="checkbox" bind:checked={stopAtWalls} /> Stop at walls
+          </label>
+        {/if}
       {/if}
       <span class="sep"></span>
       <IconButton
