@@ -203,6 +203,23 @@ describe("selections", () => {
     expect([all.x0, all.x1]).toEqual([0, 3]);
   });
 
+  it("fills every area of a selection, staying inside it", () => {
+    // empty, empty, grass, empty, empty: two empty areas.
+    const doc = paint(blank(5, 1), "grass", 2, 0, index);
+    const two = {
+      x0: 0,
+      y0: 0,
+      x1: 3,
+      y1: 0,
+      tiles: new Set(["0,0", "1,0", "3,0"]),
+    };
+    const r = floodFill(doc, "stone", 0, 0, 5, 1, index, "floor", true, two);
+    expect(r.tiles).toBe(3);
+    expect(archesAt(r.doc, 3, 0)).toEqual(["stone"]);
+    // Tile 4 is outside the selection, so it stays empty.
+    expect(archesAt(r.doc, 4, 0)).toEqual([]);
+  });
+
   it("selects the empty tiles around an empty one", () => {
     // empty, empty, grass, empty
     const doc = paint(blank(4, 1), "grass", 2, 0, index);

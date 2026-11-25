@@ -175,7 +175,7 @@
       id: "fill",
       label: "Fill",
       key: "f",
-      hint: "Fill the connected area that has the same object on the chosen layer: the floor, or the top object above it. Shift+F fills from the selected tile",
+      hint: "Fill the connected area that has the same object on the chosen layer: the floor, or the top object above it. Inside a selection of several tiles, every area in it is filled. Shift+F fills from the selection",
     },
     {
       id: "pick",
@@ -978,7 +978,13 @@
       } else if (tool === "paint") {
         paintWithBrush(x, y, e.kind === "down");
       } else if (tool === "fill" && e.kind === "down") {
-        fillWithBrush(x, y);
+        // Inside a selection of several tiles, fill every area in it.
+        const sel = selection;
+        fillWithBrush(
+          x,
+          y,
+          sel && manyTiles(sel) && inRect(sel, x, y) ? sel : undefined,
+        );
       }
     }
     if (e.kind === "up" && strokeStart) {
@@ -1230,10 +1236,19 @@
     select(null);
   }
 
-  function fillWithBrush(x: number, y: number) {
+  /** Whether a selection has more than one tile. */
+  function manyTiles(r: Rect): boolean {
+    return r.tiles ? r.tiles.size > 1 : r.x0 !== r.x1 || r.y0 !== r.y1;
+  }
+
+  /**
+   * Flood fills from (x, y), or, with `inside`, every area of that
+   * selection (from each of its tiles, staying inside it).
+   */
+  function fillWithBrush(x: number, y: number, inside?: Rect) {
     if (!doc || !view) return;
     const b = brush;
-    if (rolls(b)) pendingRoll = () => fillWithBrush(x, y);
+    if (rolls(b)) pendingRoll = () => fillWithBrush(x, y, inside);
     if (!b) {
       notice = "Choose an arch or a group in the panel first.";
       return;
@@ -1291,6 +1306,7 @@
       index,
       fillLayer,
       stopAtWalls,
+      inside,
     );
     // Filled under something that hides it, like the black `blocked`
     // squares round a map: say so, or it looks as if nothing happened.
@@ -1832,7 +1848,11 @@
       }
       const before = doc;
       if (!before) return;
-      fillWithBrush(selection.x0, selection.y0);
+      fillWithBrush(
+        selection.x0,
+        selection.y0,
+        manyTiles(selection) ? selection : undefined,
+      );
       commit(before);
     } else if (!mod && !e.altKey && !readonly) {
       const t = TOOLS.find((t) => t.key === e.key.toLowerCase());

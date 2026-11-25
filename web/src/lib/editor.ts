@@ -108,6 +108,8 @@ function connected(
   y: number,
   width: number,
   height: number,
+  /** Only tiles (`y * width + x`) this allows are entered. */
+  allow?: (k: number) => boolean,
 ): Set<number> {
   const start = key(y * width + x);
   const seen = new Set<number>([y * width + x]);
@@ -125,7 +127,7 @@ function connected(
       const k = ny * width + nx;
       if (nx < 0 || ny < 0 || nx >= width || ny >= height || seen.has(k))
         continue;
-      if (key(k) !== start) continue;
+      if (key(k) !== start || (allow && !allow(k))) continue;
       seen.add(k);
       queue.push([nx, ny]);
     }
@@ -180,6 +182,11 @@ export function floodFill(
   index: ArchIndex | null,
   layer: FillLayer = "floor",
   stopAtWalls = true,
+  /**
+   * Fill inside this selection only, starting from each of its tiles, so
+   * every separate area in it is filled; (x, y) is then not used.
+   */
+  inside?: Rect,
 ): { doc: MapDocument; tiles: number } {
   if (typeof arch === "string") {
     const floorArch = archIsFloor(arch, index);
@@ -210,9 +217,23 @@ export function floodFill(
     }
   }
   const keyOf = (k: number) => (key.get(k) ?? "") + (walls.get(k) ?? "");
-  // Already that floor (or top object): nothing to do.
-  if ((key.get(y * width + x) ?? "") === arch) return { doc, tiles: 0 };
-  const area = connected(keyOf, x, y, width, height);
+  // Tiles already of that floor (or top object) need nothing.
+  const done = (k: number) => (key.get(k) ?? "") === arch;
+  const area = new Set<number>();
+  if (inside) {
+    const allow = (k: number) =>
+      inRect(inside, k % width, Math.floor(k / width));
+    for (const t of tilesOf(inside)) {
+      const [sx, sy] = t.split(",").map(Number) as [number, number];
+      const k = sy * width + sx;
+      if (sx < 0 || sy < 0 || sx >= width || sy >= height) continue;
+      if (area.has(k) || done(k)) continue;
+      for (const a of connected(keyOf, sx, sy, width, height, allow))
+        area.add(a);
+    }
+  } else if (!done(y * width + x))
+    for (const a of connected(keyOf, x, y, width, height)) area.add(a);
+  if (area.size === 0) return { doc, tiles: 0 };
   const remove = new Set<number>();
   for (const k of area) for (const id of replaced.get(k) ?? []) remove.add(id);
   const create = (k: number): MapObject[] => {
