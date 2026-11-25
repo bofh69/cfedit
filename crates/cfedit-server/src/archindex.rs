@@ -45,7 +45,7 @@ pub struct ArchInfo {
 
 /// Bump when the serialised index changes shape, so clients holding an
 /// index for the same commit fetch the new one.
-pub const INDEX_FORMAT: u32 = 4;
+pub const INDEX_FORMAT: u32 = 5;
 
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct ArchIndex {
@@ -75,6 +75,8 @@ pub struct ArchIndex {
 pub struct Animation {
     pub frames: Vec<String>,
     pub facings: u32,
+    /// The `.face` file that defines it.
+    pub file: String,
 }
 
 /// Splits `dir/wall_1.base.111.png` into the face name and image set.
@@ -108,6 +110,7 @@ pub fn faces_from_files(files: &[String]) -> BTreeMap<String, String> {
 /// animation's frames, and its first frame in `animations`) and
 /// `face NAME … end` blocks (recording `smoothface`).
 pub fn add_face_file(
+    path: &str,
     text: &str,
     animations: &mut BTreeMap<String, String>,
     smooth_faces: &mut BTreeMap<String, String>,
@@ -130,6 +133,7 @@ pub fn add_face_file(
                     frames.entry(name.clone()).or_insert(Animation {
                         frames: Vec::new(),
                         facings: 1,
+                        file: path.to_string(),
                     });
                     block = Block::Animation(name, false);
                 } else if let Some(name) = line.strip_prefix("face ") {
@@ -243,6 +247,7 @@ mod tests {
     fn face_file() {
         let (mut a, mut s, mut f) = (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
         add_face_file(
+            "floor/titan.face",
             "animation titan\nfacings 2\ntitan.x71\ntitan.x72\nmina\nface titan.x71\nend\nface grass.111\nmagicmap green\nsmoothface grass_S.111\nend\n",
             &mut a,
             &mut s,
@@ -253,7 +258,8 @@ mod tests {
             f["titan"],
             Animation {
                 frames: vec!["titan.x71".into(), "titan.x72".into()],
-                facings: 2
+                facings: 2,
+                file: "floor/titan.face".into(),
             }
         );
         assert_eq!(s["grass.111"], "grass_S.111");

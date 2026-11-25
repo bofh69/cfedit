@@ -170,7 +170,7 @@
       })}
   />
 {:else if shown.kind === "arch"}
-  <ArchEditor text={shown.text} {index} readonly />
+  <ArchEditor text={shown.text} {index} {path} readonly />
 {:else if shown.kind === "face"}
   <FaceEditor text={shown.text} {index} readonly />
 {:else}

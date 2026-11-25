@@ -2,6 +2,7 @@
   // A `.face` file as a form: each face with its image and how the server
   // shows it (magic map colour, visibility, floor, smoothing face), and each
   // animation with its frames, which can be reordered, added and removed.
+  import ChoiceField from "./ChoiceField.svelte";
   import FacePreview from "./FacePreview.svelte";
   import { faceIndex, type ArchIndex, type FaceIndex } from "./api";
   import {
@@ -36,6 +37,15 @@
   let error = $state<string | null>(null);
   let lastEmitted: string | null = null;
   let known = $state.raw<FaceIndex | null>(null);
+  const knownFaces = $derived(
+    known ? new Set([...Object.keys(known.faces)]) : null,
+  );
+  /** Smoothing sprite sheets (`name_S.111`), wherever they are. */
+  const sheets = $derived(
+    Object.keys(known?.faces ?? {})
+      .filter((n) => /_S\.[^.]+$/.test(n))
+      .sort(),
+  );
   void faceIndex().then((f) => (known = f));
   const listId = `faces-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -72,7 +82,7 @@
   const ownFaces = $derived(faces.map((f) => f.block.name));
   const allFaces = $derived([
     ...ownFaces,
-    ...(known?.faces ?? []).filter((f) => !ownFaces.includes(f)),
+    ...Object.keys(known?.faces ?? {}).filter((f) => !ownFaces.includes(f)),
   ]);
 
   function emit(next: FaceFile) {
@@ -215,8 +225,12 @@
             />
           </label>
           {#each FACE_FIELDS as field (field.key)}
-            <div class="field" title={field.about}>
-              <label class="label" for={`${listId}-${at}-${field.key}`}>
+            <div class="field">
+              <label
+                class="label help"
+                title={field.about}
+                for={`${listId}-${at}-${field.key}`}
+              >
                 {field.label}
               </label>
               {#if field.key === "magicmap"}
@@ -270,23 +284,19 @@
                 />
               {:else}
                 <span class="smooth">
-                  <input
+                  <ChoiceField
                     id={`${listId}-${at}-${field.key}`}
-                    list={listId}
-                    value={has(f, field.key) ?? ""}
-                    placeholder="none"
+                    value={has(f, field.key)}
+                    near={sheets}
+                    nearLabel="Smoothing sheets"
+                    all={knownFaces}
+                    what="face"
+                    sheet
+                    face={has(f, field.key)}
+                    {index}
                     {readonly}
-                    onchange={(e) =>
-                      setAttr(at, f, field.key, e.currentTarget.value)}
+                    onchange={(v) => setAttr(at, f, field.key, v ?? "")}
                   />
-                  {#if has(f, field.key)}
-                    <FacePreview
-                      face={has(f, field.key)}
-                      {index}
-                      size={24}
-                      caption={false}
-                    />
-                  {/if}
                 </span>
               {/if}
             </div>
@@ -340,11 +350,14 @@
               onchange={(e) => rename(at, a, e.currentTarget.value)}
             />
           </label>
-          <div
-            class="field"
-            title="How many directions the frames are split into"
-          >
-            <label class="label" for={`${listId}-${at}-facings`}>Facings</label>
+          <div class="field">
+            <label
+              class="label help"
+              title="How many directions the frames are split into"
+              for={`${listId}-${at}-facings`}
+            >
+              Facings
+            </label>
             <input
               id={`${listId}-${at}-facings`}
               class="num"
@@ -491,7 +504,8 @@
     font-size: 12px;
     color: var(--muted);
   }
-  .field {
+  /* The whole label box shows the help cursor and its tooltip. */
+  .help {
     cursor: help;
   }
   input:not([type="checkbox"]),
@@ -511,11 +525,14 @@
   .num {
     width: 5em;
   }
-  .colour,
-  .smooth {
+  .colour {
     display: inline-flex;
     gap: 6px;
     align-items: center;
+  }
+  .smooth {
+    flex: 1;
+    min-width: 0;
   }
   .swatch {
     width: 14px;

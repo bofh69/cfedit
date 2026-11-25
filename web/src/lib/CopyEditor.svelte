@@ -341,6 +341,7 @@
     {#if formKind === "arch"}
       <ArchEditor
         text={viewing ? viewing.text : text}
+        path={detail.path}
         {index}
         readonly={viewing !== null}
         onchange={(t) => (text = t)}

@@ -303,6 +303,7 @@ async fn arch_index(state: &AppState) -> ApiResult<Arc<ArchIndex>> {
             }
         } else {
             archindex::add_face_file(
+                path,
                 &text,
                 &mut index.animations,
                 &mut index.smooth_faces,
@@ -348,7 +349,8 @@ async fn face_index(State(state): State<SharedState>, headers: HeaderMap) -> Api
     #[derive(Serialize)]
     struct FaceIndex<'a> {
         commit: &'a str,
-        faces: Vec<&'a str>,
+        /// Face name to its image's path in the arch repository.
+        faces: &'a std::collections::BTreeMap<String, String>,
         animations: &'a std::collections::BTreeMap<String, archindex::Animation>,
     }
     let index = arch_index(&state).await?;
@@ -361,7 +363,7 @@ async fn face_index(State(state): State<SharedState>, headers: HeaderMap) -> Api
     }
     let body = FaceIndex {
         commit: &index.commit,
-        faces: index.faces.keys().map(String::as_str).collect(),
+        faces: &index.faces,
         animations: &index.frames,
     };
     Ok((

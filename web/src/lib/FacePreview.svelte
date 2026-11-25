@@ -10,6 +10,8 @@
     size = 64,
     speed = 250,
     caption = true,
+    fit = false,
+    width,
   }: {
     /** One face to show. */
     face?: string;
@@ -21,6 +23,10 @@
     /** Milliseconds per animation frame. */
     speed?: number;
     caption?: boolean;
+    /** Shrink larger images (big faces, smoothing sheets) to fit `size`. */
+    fit?: boolean;
+    /** With `fit`, the widest the image may be (default: `size`). */
+    width?: number;
   } = $props();
 
   let frame = $state(0);
@@ -45,8 +51,11 @@
       alt={shown}
       onload={(e) => {
         const img = e.currentTarget as HTMLImageElement;
-        img.style.width = `${img.naturalWidth * scale}px`;
-        img.style.height = `${img.naturalHeight * scale}px`;
+        const w = img.naturalWidth;
+        const h = img.naturalHeight;
+        const k = fit ? Math.min(scale, (width ?? size) / w, size / h) : scale;
+        img.style.width = `${w * k}px`;
+        img.style.height = `${h * k}px`;
       }}
       onerror={() => (failed = { ...failed, [shown]: true })}
     />

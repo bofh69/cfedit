@@ -2,7 +2,14 @@
   // An object's attributes as a form, from the type schema: the attributes
   // its type uses, with labels, descriptions, and what the arch sets when
   // the object does not.
-  import { archDetail, type ArchDetail, type ArchIndex } from "./api";
+  import ChoiceField from "./ChoiceField.svelte";
+  import {
+    archDetail,
+    faceIndex,
+    type ArchDetail,
+    type ArchIndex,
+    type FaceIndex,
+  } from "./api";
   import { objectType } from "./exits";
   import type { MapObject } from "./mapdoc";
   import {
@@ -21,6 +28,7 @@
     index,
     readonly = false,
     definition = false,
+    dir,
     onset,
   }: {
     object: MapObject;
@@ -31,6 +39,11 @@
      * file), which inherits nothing.
      */
     definition?: boolean;
+    /**
+     * The arch file's folder in the arch repository, for definitions; map
+     * objects use their arch's. Faces and animations there are offered first.
+     */
+    dir?: string;
     /** Sets an attribute on the object, or removes it with `null`. */
     onset: (key: string, value: string | null) => void;
   } = $props();
@@ -40,7 +53,56 @@
   let query = $state("");
   let error = $state<string | null>(null);
 
+  let faces = $state.raw<FaceIndex | null>(null);
   void loadSchema().then((s) => (schema = s));
+  void faceIndex().then((f) => (faces = f));
+
+  const dirOf = (path: string) => path.split("/").slice(0, -1).join("/");
+  /** The folder whose faces and animations are offered. */
+  const folder = $derived(dir ?? (arch ? dirOf(arch.source) : undefined));
+
+  /** Attributes that name a face, an animation or an arch. */
+  const CHOICES: Record<string, "face" | "animation" | "arch"> = {
+    face: "face",
+    animation: "animation",
+    other_arch: "arch",
+    race_arch: "arch",
+  };
+  const faceNames = $derived(faces ? new Set(Object.keys(faces.faces)) : null);
+  const animationNames = $derived(
+    faces ? new Set(Object.keys(faces.animations)) : null,
+  );
+  const archNames = $derived(index ? new Set(Object.keys(index.arches)) : null);
+  const nearFaces = $derived(
+    faces && folder !== undefined
+      ? Object.entries(faces.faces)
+          .filter(([, p]) => dirOf(p) === folder)
+          .map(([n]) => n)
+          .sort()
+      : [],
+  );
+  const nearAnimations = $derived(
+    faces && folder !== undefined
+      ? Object.entries(faces.animations)
+          .filter(([, a]) => dirOf(a.file) === folder)
+          .map(([n]) => n)
+          .sort()
+      : [],
+  );
+  function choiceFor(kind: "face" | "animation" | "arch") {
+    if (kind === "face") return { near: nearFaces, all: faceNames };
+    if (kind === "animation")
+      return { near: nearAnimations, all: animationNames };
+    return { near: [] as string[], all: archNames };
+  }
+  /** The face to show beside a choice field. */
+  function faceOf(kind: string, v: string | undefined): string | undefined {
+    if (!v) return undefined;
+    if (kind === "face") return v;
+    if (kind === "animation") return faces?.animations[v]?.frames[0];
+    if (kind === "arch") return index?.arches[v]?.face;
+    return undefined;
+  }
   $effect(() => {
     const name = object.arch;
     arch = null;
@@ -97,14 +159,23 @@
   const others = $derived(
     rows.filter((r) => !own.has(r.key) && !inherited.has(r.key)),
   );
-  /** Attributes on the object that the type's page does not list. */
-  const unlisted = $derived(
-    def
-      ? object.view.attrs.filter(
-          ([k]) => !def.attrs.some(([a]) => a === k) && k !== "type",
-        )
-      : [],
-  );
+  /**
+   * Attributes on the object that the type's page does not list, as rows
+   * of their own (named by their key, typed from the loader).
+   */
+  const unlisted = $derived.by((): Row[] => {
+    if (!def || !schema) return [];
+    const q = query.trim().toLowerCase();
+    return object.view.attrs
+      .filter(([k]) => !def.attrs.some(([a]) => a === k) && k !== "type")
+      .filter(([k]) => !q || k.toLowerCase().includes(q))
+      .map(([key]) => ({
+        key,
+        label: key,
+        text: `Not described for ${def.name.toLowerCase()} objects.`,
+        field: schema!.fields[key] ?? { kind: "string" },
+      }));
+  });
 
   /** Sets a value; the arch's own value removes the override instead. */
   function set(key: string, v: string | null) {
@@ -199,6 +270,21 @@
             </label>
           {/each}
         </details>
+      {:else if CHOICES[r.key]}
+        {@const kind = CHOICES[r.key]!}
+        {@const c = choiceFor(kind)}
+        <ChoiceField
+          id={`f-${r.key}`}
+          value={own.get(r.key)}
+          inherited={inherited.get(r.key)}
+          near={c.near}
+          all={c.all}
+          what={kind}
+          face={faceOf(kind, v)}
+          {index}
+          {readonly}
+          onchange={(nv) => set(r.key, nv)}
+        />
       {:else}
         <input
           id={`f-${r.key}`}
@@ -262,6 +348,14 @@
           <tr><td colspan="3" class="group">From the arch</td></tr>
           {#each fromArch as r (r.key)}{@render row(r)}{/each}
         {/if}
+        {#if unlisted.length}
+          <tr>
+            <td colspan="3" class="group">
+              Also set, not listed for this type
+            </td>
+          </tr>
+          {#each unlisted as r (r.key)}{@render row(r)}{/each}
+        {/if}
       </tbody>
     </table>
     {#if others.length}
@@ -273,13 +367,6 @@
           </tbody>
         </table>
       </details>
-    {/if}
-    {#if unlisted.length}
-      <p class="muted small">
-        Also set, not listed for this type:
-        {unlisted.map(([k, v]) => `${k} ${v}`).join(", ")}. Use Raw to change
-        them.
-      </p>
     {/if}
     <p class="muted tiny">
       Hover over a label for what it does. From {schema.source}.

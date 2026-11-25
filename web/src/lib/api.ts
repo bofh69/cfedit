@@ -366,12 +366,14 @@ export function archDetail(name: string): Promise<ArchDetail | null> {
 export interface AnimationInfo {
   frames: string[];
   facings: number;
+  /** The `.face` file that defines it, in the arch repository. */
+  file: string;
 }
 
 export interface FaceIndex {
   commit: string;
-  /** Every face that has an image. */
-  faces: string[];
+  /** Every face that has an image, to the image's path in the arch repository. */
+  faces: Record<string, string>;
   animations: Record<string, AnimationInfo>;
 }
 

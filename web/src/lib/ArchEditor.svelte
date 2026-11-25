@@ -11,14 +11,21 @@
     text,
     index,
     readonly = false,
+    path,
     onchange,
   }: {
     text: string;
     index: ArchIndex | null;
     readonly?: boolean;
+    /** The file's path (`arch/…`), to offer what is in its folder. */
+    path?: string;
     onchange?: (text: string) => void;
   } = $props();
 
+  /** The folder in the arch repository (the path without its mount). */
+  const folder = $derived(
+    path ? path.split("/").slice(1, -1).join("/") : undefined,
+  );
   let doc = $state.raw<MapDocument | null>(null);
   let parseError = $state<string | null>(null);
   let lastEmitted: string | null = null;
@@ -139,6 +146,7 @@
               frames={framesOf(a.head)}
               {index}
               size={32}
+              fit
               caption={false}
             />
             <span class="names">
@@ -259,6 +267,7 @@
         {#if view === "form"}
           <ObjectForm
             {object}
+            dir={folder}
             {index}
             {readonly}
             definition
