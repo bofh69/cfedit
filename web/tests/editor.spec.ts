@@ -155,6 +155,17 @@ describe("selections", () => {
     expect(moveIn(doc, r, 3, 0, 4, 4)).toBe(doc);
   });
 
+  it("moves only the chosen objects when asked", () => {
+    let doc = paint(blank(2, 1), "grass", 0, 0, index);
+    doc = paint(doc, "chest", 0, 0, index);
+    const chest = objectsAt(doc, 0, 0).find((o) => o.arch === "chest")!;
+    const one = rectFrom({ x: 0, y: 0 }, { x: 0, y: 0 });
+    const moved = moveIn(doc, one, 1, 0, 2, 1, index, new Set([chest.id]));
+    expect(archesAt(moved, 0, 0)).toEqual(["grass"]);
+    expect(archesAt(moved, 1, 0)).toEqual(["chest"]);
+    expect(moved.object(chest.id)?.view.x).toBe(1);
+  });
+
   it("moves floors onto floors by replacing them", () => {
     let doc = paint(blank(2, 1), "grass", 0, 0, index);
     doc = paint(doc, "stone", 1, 0, index);

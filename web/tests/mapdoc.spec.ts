@@ -7,6 +7,19 @@ const MAP =
   "arch chest\nx 1\ny 1\nname box\narch sword\nend\nend\n";
 
 describe("MapDocument", () => {
+  it("parses arch files, keeping `More` between parts", () => {
+    const text =
+      "Object big\nface big.x11\nend\nMore\nObject big_2\nx 1\nend\nObject small\nend\n";
+    const doc = MapDocument.parseArch(text);
+    expect(doc.toText()).toBe(text);
+    expect(doc.items.filter((i) => typeof i !== "string").length).toBe(3);
+    const part = doc.items.find(
+      (i) => typeof i !== "string" && i.arch === "big_2",
+    );
+    expect(typeof part !== "string" && part?.view.x).toBe(1);
+    expect(() => MapDocument.parse(text)).toThrow("not a map");
+  });
+
   it("round-trips text exactly", () => {
     for (const text of [MAP, MAP.replaceAll("\n", "\r\n"), MAP.slice(0, -1)]) {
       expect(MapDocument.parse(text).toText()).toBe(text);

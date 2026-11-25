@@ -721,14 +721,17 @@
 {/if}
 
 <style>
+  /* The tabs wrap onto a second row when the panel is too narrow. */
   .tabs {
     display: flex;
+    flex-wrap: wrap;
     gap: 2px;
     border-bottom: 1px solid var(--border);
     margin-bottom: 8px;
   }
   .tabs button {
-    flex: 1;
+    flex: 1 1 auto;
+    white-space: nowrap;
     border: 0;
     background: none;
     padding: 4px 6px;

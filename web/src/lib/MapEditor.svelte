@@ -9,6 +9,7 @@
   import IconButton from "./IconButton.svelte";
   import ObjectForm from "./ObjectForm.svelte";
   import MapCanvas from "./MapCanvas.svelte";
+  import Splitter from "./Splitter.svelte";
   import { copyOverlay, faceUrl, saveCopyOverlay, type ArchIndex } from "./api";
   import {
     buildProblem,
@@ -121,7 +122,7 @@
       id: "select",
       label: "Select",
       key: "s",
-      hint: "Click a tile to inspect it, or drag to select an area (Shift adds, Ctrl takes away). Ctrl+C/X/V copy, cut and paste; Delete removes; arrow keys move",
+      hint: "Click a tile to inspect it, or drag to select an area (Shift adds, Ctrl takes away). Ctrl+C/X/V copy, cut and paste; Delete removes; the arrow keys move the selection",
     },
     {
       id: "wand",
@@ -133,7 +134,7 @@
       id: "move",
       label: "Move",
       key: "m",
-      hint: "Drag the selection (or the tile under the pointer) to move what is on it",
+      hint: "Drag the selection (or the tile under the pointer) to move what is on it, or use the arrow keys. On one tile, only the objects chosen in the tile list move",
     },
     {
       id: "paint",
@@ -271,7 +272,7 @@
     const h = view.height;
     edit((d) => pasteAt(deleteIn(d, r), t, r.x0, r.y0, w, h, index).doc);
     selection = next;
-    selectedId = null;
+    select(null);
   }
   /** What the brush is called, for the toolbar. */
   const brushName = $derived.by(() => {
@@ -350,6 +351,18 @@
     doc && selection ? objectsIn(doc, selection).length : 0,
   );
   let selectedId = $state<number | null>(null);
+  /** When more than one object on the tile is chosen in the tile list. */
+  let several = $state.raw<Set<number> | null>(null);
+  /** Where a Shift+click in the tile list starts its run. */
+  let stackAnchor: number | null = null;
+  /** The objects chosen in the tile list (none: the whole selection). */
+  const chosen = $derived(
+    several ?? new Set(selectedId !== null ? [selectedId] : []),
+  );
+  /** What moving a one-tile selection moves: the chosen objects, if any. */
+  const movingOnly = $derived(tile && chosen.size > 0 ? chosen : undefined);
+  /** The panel beside the map; the splitter sets and keeps it. */
+  let panelWidth = $state<number | undefined>(undefined);
   let hoverTile = $state<{ x: number; y: number } | null>(null);
   let notice = $state<string | null>(null);
 
@@ -826,7 +839,7 @@
           rectFrom(anchor, { x, y }),
           selectOp,
         );
-        selectedId = null;
+        select(null);
       } else if (e.kind === "up") {
         anchor = null;
       }
@@ -856,8 +869,11 @@
     }
     if (tool === "move") {
       if (e.kind === "down") {
-        if (!selection || !inRect(selection, x, y))
+        if (!selection || !inRect(selection, x, y)) {
+          // A new tile: everything on it moves.
           selection = rectFrom({ x, y }, { x, y });
+          select(null);
+        }
         anchor = { x, y };
         ghost = selection;
       } else if (anchor && selection) {
@@ -874,6 +890,7 @@
             view.width,
             view.height,
             index,
+            movingOnly,
           );
           if (next !== doc) {
             doc = next;
@@ -1099,7 +1116,7 @@
       wandContiguous,
     );
     selection = combine(selection, r, op);
-    selectedId = null;
+    select(null);
   }
 
   function fillWithBrush(x: number, y: number) {
@@ -1223,6 +1240,40 @@
     selectedId = id;
     selectedPath = p;
     pathFor = id;
+    several = null;
+    stackAnchor = id;
+  }
+
+  /**
+   * Chooses objects in the tile list: a click chooses one, Ctrl+click adds
+   * or takes one away, Shift+click chooses a run from the last one clicked.
+   */
+  function chooseInStack(id: number, e: MouseEvent) {
+    const ids = stack.map((o) => o.id);
+    let next: Set<number>;
+    if (e.ctrlKey || e.metaKey) {
+      next = new Set(chosen);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+    } else if (
+      e.shiftKey &&
+      stackAnchor !== null &&
+      ids.includes(stackAnchor)
+    ) {
+      const [a, b] = [ids.indexOf(stackAnchor), ids.indexOf(id)].sort(
+        (p, q) => p - q,
+      );
+      next = new Set(ids.slice(a!, b! + 1));
+    } else return select(id);
+    const anchor = e.shiftKey ? stackAnchor : id;
+    chooseSet(next);
+    stackAnchor = anchor;
+  }
+
+  function chooseSet(ids: Set<number>) {
+    if (ids.size <= 1) return select(ids.values().next().value ?? null);
+    select(null);
+    several = ids;
   }
 
   /** Changes the object or inventory item the panel edits. */
@@ -1346,7 +1397,7 @@
     if (cut) {
       const r = selection;
       edit((d) => deleteIn(d, r));
-      selectedId = null;
+      select(null);
     }
   }
 
@@ -1364,7 +1415,7 @@
     if (result) {
       const r: ReturnType<typeof pasteAt> = result;
       selection = r.rect;
-      selectedId = null;
+      select(null);
       notice = r.skipped
         ? `Pasted; ${r.skipped} object(s) fell outside the map and were left out.`
         : null;
@@ -1378,23 +1429,60 @@
       deleteTarget();
       return;
     }
+    // Several chosen in the tile list: delete those.
+    if (tile && several) {
+      const ids = several;
+      edit((d) => d.remove(ids));
+      select(null);
+      return;
+    }
     const r = selection;
     edit((d) => deleteIn(d, r));
-    selectedId = null;
+    select(null);
   }
 
   function nudge(dx: number, dy: number) {
     if (!doc || !view || !selection) return;
     const r = selection;
-    const next = moveIn(doc, r, dx, dy, view.width, view.height, index);
+    const next = moveIn(
+      doc,
+      r,
+      dx,
+      dy,
+      view.width,
+      view.height,
+      index,
+      movingOnly,
+    );
     if (next === doc) return;
     edit(() => next);
     selection = shiftRect(r, dx, dy);
   }
 
+  /** Moves the selection itself (not what is in it) by (dx, dy). */
+  function shiftSelection(dx: number, dy: number) {
+    if (!doc || !view || !selection) return;
+    const r = selection;
+    if (
+      r.x0 + dx < 0 ||
+      r.y0 + dy < 0 ||
+      r.x1 + dx >= view.width ||
+      r.y1 + dy >= view.height
+    )
+      return;
+    const next = shiftRect(r, dx, dy);
+    selection = next;
+    // Like clicking the tile: its top object is chosen.
+    select(
+      next.x0 === next.x1 && next.y0 === next.y1 && !next.tiles
+        ? (objectsAt(doc, next.x0, next.y0).at(-1)?.id ?? null)
+        : null,
+    );
+  }
+
   function deleteObject(o: MapObject) {
     edit((d) => d.remove(new Set([o.id])));
-    if (selectedId === o.id) selectedId = null;
+    if (chosen.has(o.id)) select(null);
   }
 
   let newKey = $state("");
@@ -1425,6 +1513,13 @@
     return face ? faceUrl(face, index.commit) : null;
   }
 
+  const ARROWS: Record<string, [number, number]> = {
+    ArrowLeft: [-1, 0],
+    ArrowRight: [1, 0],
+    ArrowUp: [0, -1],
+    ArrowDown: [0, 1],
+  };
+
   function onkeydown(e: KeyboardEvent) {
     if (!active) return;
     const target = e.target as HTMLElement | null;
@@ -1446,23 +1541,19 @@
       e.preventDefault();
       if (e.key.toLowerCase() === "v") pasteClip();
       else copySelection(e.key.toLowerCase() === "x");
+    } else if (!mod && !e.altKey && ARROWS[e.key] && selection) {
+      // The Move tool moves what is selected; other tools the selection.
+      e.preventDefault();
+      if (tool === "move" && !readonly) nudge(...ARROWS[e.key]!);
+      else shiftSelection(...ARROWS[e.key]!);
     } else if (!mod && !e.altKey && !readonly) {
-      const arrows: Record<string, [number, number]> = {
-        ArrowLeft: [-1, 0],
-        ArrowRight: [1, 0],
-        ArrowUp: [0, -1],
-        ArrowDown: [0, 1],
-      };
       const t = TOOLS.find((t) => t.key === e.key.toLowerCase());
       if (t) tool = t.id;
-      else if (arrows[e.key] && selection) {
-        e.preventDefault();
-        nudge(...arrows[e.key]!);
-      } else if ((e.key === "Delete" || e.key === "Backspace") && selection) {
+      else if ((e.key === "Delete" || e.key === "Backspace") && selection) {
         deleteSelection();
       } else if (e.key === "Escape") {
         selection = null;
-        selectedId = null;
+        select(null);
       }
     }
   }
@@ -1762,7 +1853,16 @@
         onhover={(t) => (hoverTile = t)}
       />
     </div>
-    <aside>
+    <Splitter
+      key="cfedit.editorPanelWidth"
+      bind:width={panelWidth}
+      initial={300}
+      min={220}
+      max={() => Math.max(220, window.innerWidth * 0.6)}
+      side="right"
+      label="Resize the panel beside the map"
+    />
+    <aside style:width="{panelWidth}px">
       {#if !readonly}
         <section>
           <BrushPanel {index} {brush} {recent} onchoose={chooseBrush} />
@@ -1840,13 +1940,14 @@
         {:else if stack.length === 0}
           <p class="muted">Empty</p>
         {:else}
-          <ol class="stack">
+          <ol class="stack" aria-label="Objects on the tile, top first">
             {#each stack as o (o.id)}
               {@const src = thumb(o.arch)}
               <li>
                 <button
-                  class:selected={o.id === selectedId}
-                  onclick={() => select(o.id)}
+                  class:selected={chosen.has(o.id)}
+                  aria-pressed={chosen.has(o.id)}
+                  onclick={(e) => chooseInStack(o.id, e)}
                   draggable={!readonly}
                   ondragstart={(e) => dragStart(e, { id: o.id, path: [] })}
                   ondragover={dragOver}
@@ -1861,7 +1962,21 @@
               </li>
             {/each}
           </ol>
-          <p class="muted small">Top first.</p>
+          <p class="muted small stackfoot">
+            <span>
+              Top first. Ctrl+click chooses more, Shift+click a run.
+              {#if several}{several.size} chosen.{/if}
+            </span>
+            {#if stack.length > 1}
+              <button
+                class="link"
+                onclick={() => chooseSet(new Set(stack.map((o) => o.id)))}
+                disabled={chosen.size === stack.length}
+              >
+                Choose all
+              </button>
+            {/if}
+          </p>
         {/if}
       </section>
 
@@ -2067,7 +2182,7 @@
   }
   .layout {
     display: flex;
-    gap: 16px;
+    gap: 8px;
     align-items: flex-start;
   }
   .canvas {
@@ -2075,8 +2190,8 @@
     min-width: 0;
   }
   aside {
-    width: 280px;
     flex: none;
+    min-width: 0;
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -2101,6 +2216,15 @@
     background: var(--panel);
     border-radius: 6px;
     padding: 2px 8px;
+  }
+  .stackfoot {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .stackfoot button {
+    white-space: nowrap;
+    align-self: flex-start;
   }
   .stack {
     list-style: none;

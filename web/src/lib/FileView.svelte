@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ArchEditor from "./ArchEditor.svelte";
+  import FaceEditor from "./FaceEditor.svelte";
   import MapCanvas from "./MapCanvas.svelte";
   import {
     contentUrl,
@@ -28,6 +30,8 @@
 
   type Shown =
     | { kind: "map"; map: MapView; text: string }
+    | { kind: "arch"; text: string }
+    | { kind: "face"; text: string }
     | { kind: "text"; text: string }
     | { kind: "image" };
 
@@ -63,8 +67,13 @@
   let shownKey = $state<string | null>(null);
   const key = $derived(`${path}@${at ?? ""}`);
   const loading = $derived(shownKey !== key);
-  /** Only maps have a Source tab: other text files are shown as text. */
-  const hasSource = $derived(!loading && shown?.kind === "map");
+  /** Maps, arches and faces have a Source tab: other files are shown as text. */
+  const hasSource = $derived(
+    !loading &&
+      (shown?.kind === "map" ||
+        shown?.kind === "arch" ||
+        shown?.kind === "face"),
+  );
   const shownTab = $derived(hasSource ? tab : "history");
 
   $effect(() => {
@@ -81,7 +90,11 @@
           const text = await fileText(p, commit);
           next = text.startsWith("arch map")
             ? { kind: "map", map: await mapView(p, commit), text }
-            : { kind: "text", text };
+            : p.endsWith(".arc")
+              ? { kind: "arch", text }
+              : p.endsWith(".face")
+                ? { kind: "face", text }
+                : { kind: "text", text };
         }
         if (cancelled) return;
         shown = next;
@@ -156,6 +169,10 @@
         tile: exit.x !== undefined ? { x: exit.x, y: exit.y ?? 0 } : undefined,
       })}
   />
+{:else if shown.kind === "arch"}
+  <ArchEditor text={shown.text} {index} readonly />
+{:else if shown.kind === "face"}
+  <FaceEditor text={shown.text} {index} readonly />
 {:else}
   <pre>{shown.text}</pre>
 {/if}
@@ -179,7 +196,7 @@
   {/if}
 </div>
 
-{#if shownTab === "source" && shown?.kind === "map"}
+{#if shownTab === "source" && shown && "text" in shown}
   <pre>{shown.text}</pre>
 {:else if history.length === 0}
   <p class="muted">No history yet.</p>

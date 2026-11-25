@@ -360,3 +360,27 @@ export function archDetail(name: string): Promise<ArchDetail | null> {
   }
   return p;
 }
+
+// ── Faces and animations ───────────────────────────────────────────────
+
+export interface AnimationInfo {
+  frames: string[];
+  facings: number;
+}
+
+export interface FaceIndex {
+  commit: string;
+  /** Every face that has an image. */
+  faces: string[];
+  animations: Record<string, AnimationInfo>;
+}
+
+let faceIndexPromise: Promise<FaceIndex | null> | null = null;
+
+/** Every face name and animation in the arch repository; loaded once. */
+export function faceIndex(): Promise<FaceIndex | null> {
+  faceIndexPromise ??= fetch(`${BASE}/face-index`)
+    .then((r) => (r.ok ? (r.json() as Promise<FaceIndex>) : null))
+    .catch(() => null);
+  return faceIndexPromise;
+}

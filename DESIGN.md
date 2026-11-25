@@ -105,7 +105,7 @@ Every file has a path and a kind; history, rights and sync all work on paths, wh
 | --- | --- | --- | --- |
 | `map` | Files starting with `arch map` under `maps/` | Visual map editor + text | Parses; `width`/`height` bounds; every `arch` name exists; exits point to existing maps (warning) |
 | `arch` | `*.arc` under `arch/` | Object form editor + text | Parses; unique `Object` names across the branch head plus the user's copies; `face`/`other_arch` references resolve |
-| `face`, `anim` | `*.face`, `*.anim` | Text | Referenced images exist |
+| `face`, `anim` | `*.face`, `*.anim` | Face form (faces with image and magic map settings; animations with their frames) + text | Referenced images exist |
 | `treasure` | `*.trs`, `treasures.trs` | Text | Parses; referenced arches and lists exist |
 | `image` | `*.png` | Upload/preview, no in-app painting | PNG, size a multiple of 32 px, naming `name.NNN.png` |
 | `text` | Everything else: `lib/config/*`, `lib/help/*`, `regions.reg`, `*.quests`, `*.msg`, `artifacts`, `formulae`, Python map scripts | Text (CodeMirror) | UTF-8; optional per-file syntax check (e.g. Python compiles, `regions.reg` parses) |

@@ -435,6 +435,21 @@ export class MapDocument {
   }
 
   static parse(text: string): MapDocument {
+    const doc = MapDocument.parseItems(text);
+    if (doc.header()?.arch !== "map")
+      throw new MapParseError(1, "not a map: no `arch map` header");
+    return doc;
+  }
+
+  /**
+   * Parses an arch file (`.arc`): `Object … end` blocks, the parts of a
+   * multi-part arch joined by `More` lines (kept as raw lines).
+   */
+  static parseArch(text: string): MapDocument {
+    return MapDocument.parseItems(text);
+  }
+
+  private static parseItems(text: string): MapDocument {
     const lines = text.split(/(?<=\n)/);
     if (lines.length === 1 && lines[0] === "") lines.pop();
     const newline = text.includes("\r\n") ? "\r\n" : "\n";
@@ -452,10 +467,7 @@ export class MapDocument {
         i++;
       }
     }
-    const doc = new MapDocument(items, newline);
-    if (doc.header()?.arch !== "map")
-      throw new MapParseError(1, "not a map: no `arch map` header");
-    return doc;
+    return new MapDocument(items, newline);
   }
 
   toText(): string {

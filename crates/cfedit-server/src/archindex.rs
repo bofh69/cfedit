@@ -65,6 +65,16 @@ pub struct ArchIndex {
     /// Arch name to the `.arc` file that defines it.
     #[serde(skip)]
     pub sources: BTreeMap<String, String>,
+    /// Every animation's frames, served on their own (`/face-index`).
+    #[serde(skip)]
+    pub frames: BTreeMap<String, Animation>,
+}
+
+/// An animation's frames, in order, and how many facings they are split into.
+#[derive(Debug, Clone, Serialize, Default, PartialEq)]
+pub struct Animation {
+    pub frames: Vec<String>,
+    pub facings: u32,
 }
 
 /// Splits `dir/wall_1.base.111.png` into the face name and image set.
@@ -95,12 +105,13 @@ pub fn faces_from_files(files: &[String]) -> BTreeMap<String, String> {
 }
 
 /// Reads a `.face` file: `animation NAME … mina` blocks (recording each
-/// animation's first frame) and `face NAME … end` blocks (recording
-/// `smoothface`).
+/// animation's frames, and its first frame in `animations`) and
+/// `face NAME … end` blocks (recording `smoothface`).
 pub fn add_face_file(
     text: &str,
     animations: &mut BTreeMap<String, String>,
     smooth_faces: &mut BTreeMap<String, String>,
+    frames: &mut BTreeMap<String, Animation>,
 ) {
     enum Block {
         None,
@@ -115,7 +126,12 @@ pub fn add_face_file(
         match &mut block {
             Block::None => {
                 if let Some(name) = line.strip_prefix("animation ") {
-                    block = Block::Animation(name.trim().to_string(), false);
+                    let name = name.trim().to_string();
+                    frames.entry(name.clone()).or_insert(Animation {
+                        frames: Vec::new(),
+                        facings: 1,
+                    });
+                    block = Block::Animation(name, false);
                 } else if let Some(name) = line.strip_prefix("face ") {
                     block = Block::Face(name.trim().to_string());
                 }
@@ -123,11 +139,20 @@ pub fn add_face_file(
             Block::Animation(name, seen) => {
                 if line == "mina" {
                     block = Block::None;
-                } else if !*seen && !line.starts_with("facings ") {
-                    animations
-                        .entry(name.clone())
-                        .or_insert_with(|| line.to_string());
-                    *seen = true;
+                } else if let Some(n) = line.strip_prefix("facings ") {
+                    if let (Some(a), Ok(n)) = (frames.get_mut(name.as_str()), n.trim().parse()) {
+                        a.facings = n;
+                    }
+                } else {
+                    if !*seen {
+                        animations
+                            .entry(name.clone())
+                            .or_insert_with(|| line.to_string());
+                        *seen = true;
+                    }
+                    if let Some(a) = frames.get_mut(name.as_str()) {
+                        a.frames.push(line.to_string());
+                    }
                 }
             }
             Block::Face(name) => {
@@ -216,13 +241,21 @@ mod tests {
 
     #[test]
     fn face_file() {
-        let (mut a, mut s) = (BTreeMap::new(), BTreeMap::new());
+        let (mut a, mut s, mut f) = (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
         add_face_file(
             "animation titan\nfacings 2\ntitan.x71\ntitan.x72\nmina\nface titan.x71\nend\nface grass.111\nmagicmap green\nsmoothface grass_S.111\nend\n",
             &mut a,
             &mut s,
+            &mut f,
         );
         assert_eq!(a["titan"], "titan.x71");
+        assert_eq!(
+            f["titan"],
+            Animation {
+                frames: vec!["titan.x71".into(), "titan.x72".into()],
+                facings: 2
+            }
+        );
         assert_eq!(s["grass.111"], "grass_S.111");
         assert!(!s.contains_key("titan.x71"));
     }

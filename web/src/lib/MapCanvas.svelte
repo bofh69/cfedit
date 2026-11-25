@@ -1124,10 +1124,14 @@
     gap: 16px;
     align-items: flex-start;
   }
+  /* A fixed size, whatever the zoom: a view that shrank to fit the map
+     would leave the pointer outside it, where Ctrl+wheel zooms the page. */
   .scroll {
+    flex: 1;
+    min-width: 0;
+    height: 75vh;
+    min-height: 240px;
     overflow: auto;
-    max-height: 75vh;
-    max-width: 100%;
     border: 1px solid var(--border);
   }
   canvas {

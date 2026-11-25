@@ -365,8 +365,8 @@ export function deleteIn(doc: MapDocument, r: Rect): MapDocument {
 }
 
 /**
- * Moves the objects in the rectangle by (dx, dy). Returns the same
- * document if any would leave the map.
+ * Moves the objects in the rectangle by (dx, dy), or only those in `only`.
+ * Returns the same document if any would leave the map.
  */
 export function moveIn(
   doc: MapDocument,
@@ -376,6 +376,7 @@ export function moveIn(
   width: number,
   height: number,
   index: ArchIndex | null = null,
+  only?: ReadonlySet<number>,
 ): MapDocument {
   if (dx === 0 && dy === 0) return doc;
   if (
@@ -385,7 +386,7 @@ export function moveIn(
     r.y1 + dy >= height
   )
     return doc;
-  const moving = objectsIn(doc, r);
+  const moving = objectsIn(doc, r).filter((o) => !only || only.has(o.id));
   const moved = moving.map((o) =>
     o.movedTo(o.view.x + dx, o.view.y + dy, doc.newline),
   );

@@ -184,6 +184,13 @@ async fn arch_index_and_faces() {
     assert!(body.ends_with("PNG fake"), "{body:?}");
     let (status, _) = get(&app, "/api/v1/faces/nope.111").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let (status, body) = get(&app, "/api/v1/face-index").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert!(v["faces"].as_array().unwrap().contains(&"grass.111".into()));
+    assert_eq!(v["animations"]["titan"]["frames"][0], "titan.x71");
+    assert_eq!(v["animations"]["titan"]["facings"], 2);
 }
 
 #[tokio::test]

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ArchEditor from "./ArchEditor.svelte";
+  import FaceEditor from "./FaceEditor.svelte";
   import MapEditor from "./MapEditor.svelte";
   import {
     copyDetail,
@@ -42,6 +44,14 @@
   const dirty = $derived(detail !== null && text !== saved);
   const isMap = $derived(
     text.startsWith("arch map") || saved.startsWith("arch map"),
+  );
+  /** Arch and face files also have a form view. */
+  const formKind = $derived(
+    detail?.path.endsWith(".arc")
+      ? "arch"
+      : detail?.path.endsWith(".face")
+        ? "face"
+        : null,
   );
   const changedUpstream = $derived(detail?.changed_in_git === true);
 
@@ -269,14 +279,14 @@
     </p>
   {/if}
 
-  {#if isMap}
+  {#if isMap || formKind}
     <div class="modes" role="tablist">
       <button
         role="tab"
         aria-selected={mode === "map"}
         onclick={() => (mode = "map")}
       >
-        Map
+        {isMap ? "Map" : "Form"}
       </button>
       <button
         role="tab"
@@ -306,7 +316,24 @@
       {/key}
     </div>
   {/if}
-  {#if !isMap || mode === "text"}
+  {#if formKind && !isMap && mode === "map"}
+    {#if formKind === "arch"}
+      <ArchEditor
+        text={viewing ? viewing.text : text}
+        {index}
+        readonly={viewing !== null}
+        onchange={(t) => (text = t)}
+      />
+    {:else}
+      <FaceEditor
+        text={viewing ? viewing.text : text}
+        {index}
+        readonly={viewing !== null}
+        onchange={(t) => (text = t)}
+      />
+    {/if}
+  {/if}
+  {#if (!isMap && !formKind) || mode === "text"}
     <textarea
       spellcheck="false"
       value={viewing ? viewing.text : text}

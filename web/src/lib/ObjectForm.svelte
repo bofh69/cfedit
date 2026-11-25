@@ -20,11 +20,20 @@
     object,
     index,
     readonly = false,
+    definition = false,
+    wide = false,
     onset,
   }: {
     object: MapObject;
     index: ArchIndex | null;
     readonly?: boolean;
+    /**
+     * The object is an arch's own definition (`Object NAME` in an `.arc`
+     * file), which inherits nothing.
+     */
+    definition?: boolean;
+    /** Room to show each attribute's description under its label. */
+    wide?: boolean;
     /** Sets an attribute on the object, or removes it with `null`. */
     onset: (key: string, value: string | null) => void;
   } = $props();
@@ -38,6 +47,7 @@
   $effect(() => {
     const name = object.arch;
     arch = null;
+    if (definition) return;
     let live = true;
     void archDetail(name).then((d) => {
       if (live) arch = d;
@@ -139,8 +149,10 @@
   {@const v = value(r.key)}
   {@const mine = own.has(r.key)}
   <tr class:mine>
-    <th title={r.text}>
+    <th title={wide ? undefined : r.text}>
       <label for={`f-${r.key}`}>{r.label}</label>
+      {#if wide && r.text}<span class="desc">{r.text}</span>{/if}
+      {#if wide}<code class="key">{r.key}</code>{/if}
     </th>
     <td>
       {#if r.field.kind === "bool"}
@@ -219,60 +231,66 @@
   </tr>
 {/snippet}
 
-{#if !schema}
-  <p class="muted small">Loading the attribute list…</p>
-{:else if def}
-  <details class="about">
-    <summary>
-      <strong>{def.name}</strong>
-      <span class="muted">
-        type {typeNumber}{object.arch ? ` · ${object.arch}` : ""}
-      </span>
-    </summary>
-    <p class="small">{def.desc}</p>
-    {#if arch}<p class="muted small">Arch defined in {arch.source}.</p>{/if}
-  </details>
-  <input
-    type="search"
-    class="filter"
-    placeholder="Find an attribute"
-    aria-label="Find an attribute"
-    bind:value={query}
-  />
-  {#if error}<p class="error small">{error}</p>{/if}
-  <table class="form">
-    <tbody>
-      {#if setHere.length}
-        <tr><td colspan="3" class="group">Set on this object</td></tr>
-        {#each setHere as r (r.key)}{@render row(r)}{/each}
-      {/if}
-      {#if fromArch.length}
-        <tr><td colspan="3" class="group">From the arch</td></tr>
-        {#each fromArch as r (r.key)}{@render row(r)}{/each}
-      {/if}
-    </tbody>
-  </table>
-  {#if others.length}
-    <details open={query.trim() !== ""}>
-      <summary class="group">Other attributes ({others.length})</summary>
-      <table class="form">
-        <tbody>
-          {#each others as r (r.key)}{@render row(r)}{/each}
-        </tbody>
-      </table>
+<div class:wide>
+  {#if !schema}
+    <p class="muted small">Loading the attribute list…</p>
+  {:else if def}
+    <details class="about">
+      <summary>
+        <strong>{def.name}</strong>
+        <span class="muted">
+          type {typeNumber}{object.arch ? ` · ${object.arch}` : ""}
+        </span>
+      </summary>
+      <p class="small">{def.desc}</p>
+      {#if arch}<p class="muted small">Arch defined in {arch.source}.</p>{/if}
     </details>
-  {/if}
-  {#if unlisted.length}
-    <p class="muted small">
-      Also set, not listed for this type:
-      {unlisted.map(([k, v]) => `${k} ${v}`).join(", ")}. Use Raw to change
-      them.
+    <input
+      type="search"
+      class="filter"
+      placeholder="Find an attribute"
+      aria-label="Find an attribute"
+      bind:value={query}
+    />
+    {#if error}<p class="error small">{error}</p>{/if}
+    <table class="form">
+      <tbody>
+        {#if setHere.length}
+          <tr>
+            <td colspan="3" class="group">
+              {definition ? "Set on this arch" : "Set on this object"}
+            </td>
+          </tr>
+          {#each setHere as r (r.key)}{@render row(r)}{/each}
+        {/if}
+        {#if fromArch.length}
+          <tr><td colspan="3" class="group">From the arch</td></tr>
+          {#each fromArch as r (r.key)}{@render row(r)}{/each}
+        {/if}
+      </tbody>
+    </table>
+    {#if others.length}
+      <details open={query.trim() !== ""}>
+        <summary class="group">Other attributes ({others.length})</summary>
+        <table class="form">
+          <tbody>
+            {#each others as r (r.key)}{@render row(r)}{/each}
+          </tbody>
+        </table>
+      </details>
+    {/if}
+    {#if unlisted.length}
+      <p class="muted small">
+        Also set, not listed for this type:
+        {unlisted.map(([k, v]) => `${k} ${v}`).join(", ")}. Use Raw to change
+        them.
+      </p>
+    {/if}
+    <p class="muted tiny">
+      {wide ? "" : "Hover over a label for what it does. "}From {schema.source}.
     </p>
   {/if}
-  <p class="muted tiny">
-    Hover over a label for what it does. From {schema.source}.
-  </p>
-{/if}
+</div>
 
 <style>
   .about summary {
@@ -307,8 +325,26 @@
   .form th label {
     cursor: help;
   }
-  tr.mine th {
+  tr.mine th label {
     font-weight: 600;
+  }
+  .wide .form th {
+    width: 50%;
+    cursor: default;
+    padding-bottom: 6px;
+  }
+  .wide .form th label {
+    cursor: default;
+  }
+  .desc {
+    display: block;
+    font-size: 12px;
+    color: var(--muted);
+    white-space: pre-line;
+  }
+  .key {
+    font-size: 11px;
+    color: var(--muted);
   }
   .form td {
     padding: 1px 0;

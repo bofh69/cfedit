@@ -39,6 +39,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/arches", get(arches))
         .route("/arches/{name}", get(arch_detail))
         .route("/faces/{face}", get(face))
+        .route("/face-index", get(face_index))
         .route("/repositories/{name}/fetch", post(fetch))
         .route("/hooks/git/{name}", post(webhook))
         .route("/parse/map", post(parse_map))
@@ -301,7 +302,12 @@ async fn arch_index(state: &AppState) -> ApiResult<Arc<ArchIndex>> {
                 index.sources.insert(name, path.clone());
             }
         } else {
-            archindex::add_face_file(&text, &mut index.animations, &mut index.smooth_faces);
+            archindex::add_face_file(
+                &text,
+                &mut index.animations,
+                &mut index.smooth_faces,
+                &mut index.frames,
+            );
         }
     }
     tracing::info!(
@@ -332,6 +338,38 @@ async fn arches(State(state): State<SharedState>, headers: HeaderMap) -> ApiResu
             (header::CACHE_CONTROL, "no-cache".to_string()),
         ],
         Json(index.as_ref().clone()),
+    )
+        .into_response())
+}
+
+/// Every face name with an image, and every animation's frames: what the
+/// arch and face editors offer and preview. Cached like the arch index.
+async fn face_index(State(state): State<SharedState>, headers: HeaderMap) -> ApiResult<Response> {
+    #[derive(Serialize)]
+    struct FaceIndex<'a> {
+        commit: &'a str,
+        faces: Vec<&'a str>,
+        animations: &'a std::collections::BTreeMap<String, archindex::Animation>,
+    }
+    let index = arch_index(&state).await?;
+    let etag = format!("\"faces-{}-{}\"", index.commit, archindex::INDEX_FORMAT);
+    if headers
+        .get(header::IF_NONE_MATCH)
+        .is_some_and(|v| v.as_bytes() == etag.as_bytes())
+    {
+        return Ok((StatusCode::NOT_MODIFIED, [(header::ETAG, etag)]).into_response());
+    }
+    let body = FaceIndex {
+        commit: &index.commit,
+        faces: index.faces.keys().map(String::as_str).collect(),
+        animations: &index.frames,
+    };
+    Ok((
+        [
+            (header::ETAG, etag),
+            (header::CACHE_CONTROL, "no-cache".to_string()),
+        ],
+        Json(body),
     )
         .into_response())
 }
