@@ -1,0 +1,67 @@
+name: Sync forks from SourceForge
+
+# Keeps bofh69/crossfire-maps and bofh69/crossfire-arch, which CI and
+# `run-local.sh --clone` use, up to date with the SourceForge repositories.
+# Every branch is copied; a branch whose history no longer follows on
+# (a rewrite upstream, or a commit made only in the fork) fails the run
+# instead of being overwritten.
+#
+# Each fork has a write deploy key; its private half is the secret
+# SYNC_KEY_MAPS or SYNC_KEY_ARCH here.
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    name: crossfire-${{ matrix.repo }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - repo: maps
+            secret: SYNC_KEY_MAPS
+          - repo: arch
+            secret: SYNC_KEY_ARCH
+    steps:
+      - name: Set up the deploy key
+        env:
+          KEY: ${{ secrets[matrix.secret] }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/sync
+          chmod 600 ~/.ssh/sync
+          ssh-keyscan -t ed25519 github.com >> ~/.ssh/known_hosts
+      - name: Fetch the fork, then what is new on SourceForge
+        env:
+          GIT_SSH_COMMAND: ssh -i ~/.ssh/sync -o IdentitiesOnly=yes
+        run: |
+          git clone --bare --quiet "git@github.com:bofh69/crossfire-${{ matrix.repo }}.git" repo
+          cd repo
+          # SourceForge sometimes drops connections; try a few times.
+          for i in 1 2 3; do
+            git fetch --quiet "https://git.code.sf.net/p/crossfire/crossfire-${{ matrix.repo }}" \
+              '+refs/heads/*:refs/remotes/sf/*' && break
+            echo "fetch failed, retrying in 60 s"; sleep 60
+          done
+          git for-each-ref --format='%(refname:strip=3)' refs/remotes/sf/ > ../branches
+          test -s ../branches
+      - name: Push every branch to the fork
+        env:
+          GIT_SSH_COMMAND: ssh -i ~/.ssh/sync -o IdentitiesOnly=yes
+        run: |
+          cd repo
+          refs=()
+          while read -r b; do
+            [ "$b" = HEAD ] && continue
+            refs+=("refs/remotes/sf/$b:refs/heads/$b")
+          done < ../branches
+          # Not forced: a branch that would not fast-forward is rejected
+          # and fails the run.
+          git push origin "${refs[@]}"
