@@ -6,6 +6,7 @@ import {
   erase,
   floodFill,
   moveIn,
+  emptyTiles,
   wallsOn,
   objectsAt,
   objectsCovering,
@@ -200,6 +201,16 @@ describe("selections", () => {
     // Without the walls as a bound, the wand goes on past them.
     const all = wandSelect(doc, 0, 0, 4, 1, isBlocked, true)!;
     expect([all.x0, all.x1]).toEqual([0, 3]);
+  });
+
+  it("selects the empty tiles around an empty one", () => {
+    // empty, empty, grass, empty
+    const doc = paint(blank(4, 1), "grass", 2, 0, index);
+    const r = emptyTiles(doc, 0, 0, 4, 1, true, index)!;
+    expect([r.x0, r.x1, r.tiles?.size]).toEqual([0, 1, 2]);
+    const all = emptyTiles(doc, 0, 0, 4, 1, false, index)!;
+    expect(all.tiles?.size).toBe(3);
+    expect(emptyTiles(doc, 2, 0, 4, 1, true, index)).toBeNull();
   });
 
   it("trims empty edges first when a map shrinks", () => {

@@ -423,6 +423,40 @@ export function wandSelect(
   return picked(seen);
 }
 
+/**
+ * The tiles with nothing on them (no object, and no part of a big one):
+ * those connected (4-way) to (x, y), or all of them without `contiguous`.
+ */
+export function emptyTiles(
+  doc: MapDocument,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  contiguous: boolean,
+  index: ArchIndex | null,
+): Rect | null {
+  const used = new Set<number>();
+  for (const o of doc.objects()) {
+    const b = index?.arches[o.arch]?.bounds ?? [0, 0, 0, 0];
+    for (let ty = o.view.y + b[1]; ty <= o.view.y + b[3]; ty++)
+      for (let tx = o.view.x + b[0]; tx <= o.view.x + b[2]; tx++)
+        used.add(ty * width + tx);
+  }
+  if (used.has(y * width + x)) return null;
+  const free = (k: number) => (used.has(k) ? "used" : "");
+  const area = contiguous
+    ? connected(free, x, y, width, height)
+    : new Set(
+        Array.from({ length: width * height }, (_, k) => k).filter(
+          (k) => !used.has(k),
+        ),
+      );
+  return rectOfTiles(
+    [...area].map((k) => key(k % width, Math.floor(k / width))),
+  );
+}
+
 /** The rectangle spanned by two tiles, in any order. */
 export function rectFrom(
   a: { x: number; y: number },

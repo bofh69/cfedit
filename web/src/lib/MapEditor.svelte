@@ -41,6 +41,7 @@
     place,
     objectsAt,
     objectsCovering,
+    emptyTiles,
     wallsOn,
     cropMap,
     trimStart,
@@ -1188,7 +1189,13 @@
     if (!doc || !view) return;
     const target = objectsAt(doc, x, y).at(-1);
     if (!target) {
-      if (op === "replace") selection = null;
+      // An empty tile selects the empty tiles around it (or all of them).
+      selection = combine(
+        selection,
+        emptyTiles(doc, x, y, view.width, view.height, wandContiguous, index),
+        op,
+      );
+      select(null);
       return;
     }
     let match: WandMatch = (o) => o.arch === target.arch;
@@ -1267,6 +1274,13 @@
       b.kind === "arch"
         ? b.arch
         : () => (g ? pickRandom(g, strokeRandom) : undefined);
+    // Floors can only fill the floor layer and other arches the top one,
+    // so the brush decides; the choice only matters for mixed groups.
+    const arches =
+      b.kind === "arch" ? [b.arch] : (g?.entries ?? []).map((e) => e.arch);
+    const floors = arches.filter((a) => index?.arches[a]?.is_floor).length;
+    if (arches.length && floors === arches.length) fillLayer = "floor";
+    else if (arches.length && floors === 0) fillLayer = "top";
     const r = floodFill(
       doc,
       what,
@@ -2164,7 +2178,7 @@
 
   <div class="layout">
     <div class="canvas">
-      <!-- Messages float over the bottom of the map, so nothing moves. -->
+      <!-- Messages float at the bottom of the window, so nothing moves. -->
       {#if notice}
         <div class="notice" role="status">
           <span>{notice}</span>
@@ -2557,12 +2571,16 @@
     min-width: 0;
     position: relative;
   }
+  /* Messages sit at the bottom of the window, over whatever is there, so
+     they are seen wherever the page is scrolled and nothing moves. */
   .notice {
-    position: absolute;
-    left: 12px;
-    right: 12px;
-    bottom: 12px;
-    z-index: 6;
+    position: fixed;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(640px, calc(100vw - 32px));
+    box-sizing: border-box;
+    bottom: 16px;
+    z-index: 30;
     display: flex;
     gap: 8px;
     align-items: flex-start;
@@ -2578,15 +2596,14 @@
     flex: 1;
   }
   .toast.raised {
-    bottom: 72px;
+    bottom: 80px;
   }
-  /* Over the bottom of the map view, so nothing moves when it shows. */
   .toast {
-    position: absolute;
+    position: fixed;
     bottom: 16px;
     left: 50%;
     transform: translateX(-50%);
-    z-index: 5;
+    z-index: 31;
     padding: 6px 12px;
     border-radius: 6px;
     background: rgba(0, 0, 0, 0.75);
