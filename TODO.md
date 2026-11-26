@@ -40,6 +40,13 @@ fill) are done apart from what is listed here.
 - [ ] Parsers for these in `cf-formats`, with round-trip tests over both
       repositories.
 
+## Creating files
+
+- [ ] Create new files of every kind (maps, arches, faces and images,
+      treasure lists, dialogues, quests, scenes, licences, Python and
+      plain text): pick a folder and a name, start from a sensible
+      template for the kind, and open it in its editor.
+
 ## Text editing and checks
 
 - [ ] Replace the plain textarea with CodeMirror 6: syntax for maps and
@@ -66,7 +73,10 @@ fill) are done apart from what is listed here.
 - [ ] Exits and wiring:
   - [ ] create two-way exit pairs;
   - [ ] show `connected` numbers and what shares them;
-  - [ ] warn about dangling connections.
+  - [ ] warn about dangling connections;
+  - [ ] copy a tile as a "destination" (map path and x, y), then paste
+        it onto an exit in the same map or another one to set its
+        `slaying`, `hp` and `sp`.
   - [ ] When a map shrinks or moves, offer to fix exits on other maps
         that lead into it.
 - [ ] Map properties: shift the map, and extend it at the left or top;
