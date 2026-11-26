@@ -18,6 +18,7 @@ Crossfire Map Editor (working name **cfedit**) is a browser-based workbench wher
 - **Simple versioning.** A file's official history is its git history. Each private copy has its own short version list, and any older version of the copy can be made current again.
 - **Review.** One approval from someone other than the author is enough to commit a file to git. After the commit, the author's private copy and its versions are removed.
 - Automatic, incremental sync of a user's view of the content to their own Crossfire server on Linux, the BSDs, macOS or Windows.
+- **Everything works from the keyboard, efficiently.** Every action in the web client can be done without a pointer, in about as few steps as with one.
 
 ### Non-goals (first release)
 
@@ -407,7 +408,15 @@ Once both projects use the drawing code, it can move into a small shared package
 
 ### Accessibility and performance
 
-- Keyboard shortcuts for all tools, tile cursor movement with arrow keys, screen-reader labels for panels.
+- Everything can be done from the keyboard, and efficiently, not just possibly: a pointer is never required, and the keyboard path is not much longer than the pointer one. In practice:
+  - every tool, mode and common command has a shortcut (configurable, with no clashes with the browser's own), shown in its tooltip and menu entry, and listed in a shortcut overview opened with `?`;
+  - a command palette (Ctrl+K) finds any command, file, arch, group or prefab by typing;
+  - the map has a tile cursor moved with the arrow keys (Shift extends the selection, a modifier moves by a screen or to the edge), and every pointer action on tiles (paint, erase, fill, pick, select, move, open an exit, inspect) works at the cursor;
+  - Tab and Shift+Tab move between the file panel, the map, the tool panel and the inspector in a predictable order, and each panel has a shortcut to jump to it; focus is always visible;
+  - lists, trees and tables (files, tile objects, inventories, arches, palettes, versions, users) move with the arrow keys, Home/End and type-to-find, and act with Enter, Delete and the context-menu key;
+  - dialogs open with focus on their first field, Enter does the main action, Escape cancels and focus goes back where it was;
+  - drag and drop always has a keyboard equivalent (cut and paste, move up and down, or a "move to" command);
+  - screen-reader labels for panels, the map and the tile cursor's contents.
 - Large maps (e.g. 100 × 100 world tiles with tens of thousands of objects) render with viewport culling: the canvas covers only the view and draws only the tiles in it. Parsing the largest map in crossfire-maps (150 × 140 tiles, 32,000 objects) takes about 0.1 s, so it stays on the main thread; a Web Worker can take it over if that grows.
 
 ## Map editor

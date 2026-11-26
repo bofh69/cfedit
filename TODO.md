@@ -122,6 +122,26 @@ fill, users and rights) are done apart from what is listed here.
 
 ## Accessibility
 
+- [ ] Everything from the keyboard, efficiently (DESIGN.md, Accessibility
+      and performance). Go through every screen and dialog and fix what
+      needs the pointer or takes many more steps without it:
+  - [ ] a tile cursor on the map, moved with the arrow keys, where every
+        tool works (paint, erase, fill, pick, select, move, open an exit,
+        inspect);
+  - [ ] shortcuts for every tool, mode and common command, shown in
+        tooltips, and an overview of them on `?`;
+  - [ ] a command palette (Ctrl+K) for commands, files, arches, groups
+        and prefabs;
+  - [ ] shortcuts to jump between the file panel, the map, the tool
+        panel and the inspector, and a sensible Tab order;
+  - [ ] arrow keys, Home/End, type-to-find, Enter and Delete in every
+        list, tree and table;
+  - [ ] keyboard equivalents for every drag and drop (inventory items,
+        objects between tiles, palette entries, the splitters);
+  - [ ] dialogs: focus on the first field, Enter for the main action,
+        Escape to cancel, focus back where it was;
+  - [ ] a Playwright test that does a whole edit (open a map, start a
+        copy, paint, select, move, save) with the keyboard only.
 - [ ] Make the map itself focusable with Tab, with a label, so it can be
       used from the keyboard without the pointer first.
 - [ ] Choice fields: arrowing through a closed dropdown commits each
