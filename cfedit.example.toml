@@ -12,7 +12,10 @@ data_dir = "data"
 # Users sign in with accounts. On the first start the server logs a one-time
 # link for the first administrator (user `local`) to choose a password.
 # The address people open cfedit at, used in that link (default: http://
-# and the listen address):
+# and the listen address). Passkeys need it to have a host name (not an IP
+# address), and work only at that address: over HTTPS, or on localhost.
+# Changing the domain later makes the passkeys already registered stop
+# working.
 # public_url = "https://cfedit.example.org"
 # Send the session cookie over HTTPS only. Set this behind an HTTPS proxy.
 # secure_cookies = true

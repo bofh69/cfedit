@@ -100,6 +100,8 @@ export interface User {
   is_admin: boolean;
   disabled: boolean;
   has_password: boolean;
+  /** How many passkeys the user can sign in with. */
+  passkeys: number;
   /** When an unused invitation or reset link stops working. */
   setup_expires_at: string | null;
   created_at: string;

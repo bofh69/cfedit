@@ -25,6 +25,8 @@ export interface Me {
   single_user: boolean;
   /** May change some grants (shows the grants screen). */
   can_grant: boolean;
+  /** Has a password (or signs in with passkeys only). */
+  has_password: boolean;
 }
 
 /** Said when the server answers like an older cfedit than this page. */

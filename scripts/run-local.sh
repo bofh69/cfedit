@@ -85,6 +85,13 @@ cargo build -p cfedit-server ${profile_flag[@]+"${profile_flag[@]}"}
 # The config and the data (database, saved copies) live under target/ so
 # they are never committed. `cargo clean` deletes the data too.
 config="target/run-local.toml"
+# Passkeys need a host name, not an IP address, so with accounts the
+# addresses to open use `localhost`.
+if [[ "${MULTI_USER:-0}" == 1 ]]; then
+    host=localhost
+else
+    host=127.0.0.1
+fi
 # A TOML string: backslashes and quotes in paths escaped.
 toml() {
     local s="${1//\\/\\\\}"
@@ -95,6 +102,8 @@ toml() {
     echo "data_dir = $(toml "$root/target/run-local-data")"
     if [[ "${MULTI_USER:-0}" != 1 ]]; then
         echo "single_user = true"
+    else
+        echo "public_url = $(toml "http://localhost:$port")"
     fi
     if [[ $dev == 0 ]]; then
         echo "web_dir = $(toml "$root/web/dist")"
@@ -113,7 +122,7 @@ toml() {
 } > "$config"
 
 if [[ $dev == 0 ]]; then
-    echo "==> Starting cfedit on http://127.0.0.1:$port/ (Ctrl-C to stop)"
+    echo "==> Starting cfedit on http://$host:$port/ (Ctrl-C to stop)"
     exec "$bin" "$config"
 fi
 
@@ -128,6 +137,6 @@ if ! kill -0 "$server" 2>/dev/null; then
     echo "error: cfedit-server did not start; see the messages above" >&2
     exit 1
 fi
-echo "==> API on http://127.0.0.1:$port/, client on http://127.0.0.1:5173/ (Ctrl-C to stop)"
+echo "==> API on http://127.0.0.1:$port/, client on http://$host:5173/ (Ctrl-C to stop)"
 cd web
-CFEDIT_API="http://127.0.0.1:$port" npx vite --host 127.0.0.1 --port 5173 --strictPort
+CFEDIT_API="http://127.0.0.1:$port" npx vite --host "$host" --port 5173 --strictPort

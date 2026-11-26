@@ -2,82 +2,12 @@
 //! effective permission checker, private copies and the audit log.
 
 mod common;
-use axum::body::Body;
 use axum::http::StatusCode;
 use common::*;
-use serde_json::{Value, json};
+use serde_json::json;
 
 const MAP: &str = "arch map\nname Test\nwidth 1\nheight 1\nend\n";
 const ADMIN_PW: &str = "admin password";
-
-/// A signed-in browser: its session cookie and CSRF token.
-struct Session {
-    cookie: String,
-    csrf: String,
-}
-
-impl Session {
-    async fn get(&self, app: &axum::Router, uri: &str) -> Reply {
-        send(app, "GET", uri, &[("cookie", &self.cookie)], Body::empty()).await
-    }
-
-    async fn send(&self, app: &axum::Router, method: &str, uri: &str, body: Value) -> Reply {
-        send(
-            app,
-            method,
-            uri,
-            &[
-                ("cookie", &self.cookie),
-                ("x-csrf-token", &self.csrf),
-                ("content-type", "application/json"),
-            ],
-            body.to_string(),
-        )
-        .await
-    }
-
-    async fn post(&self, app: &axum::Router, uri: &str, body: Value) -> Reply {
-        self.send(app, "POST", uri, body).await
-    }
-}
-
-/// Reads the session from a sign-in reply.
-async fn session_from(app: &axum::Router, uri: &str, body: Value) -> (Reply, Option<Session>) {
-    let req = axum::http::Request::post(uri)
-        .header("content-type", "application/json")
-        .body(Body::from(body.to_string()))
-        .unwrap();
-    use http_body_util::BodyExt;
-    use tower::ServiceExt;
-    let res = app.clone().oneshot(req).await.unwrap();
-    let status = res.status();
-    let cookie = res
-        .headers()
-        .get("set-cookie")
-        .map(|v| v.to_str().unwrap().split(';').next().unwrap().to_string());
-    let bytes = res.into_body().collect().await.unwrap().to_bytes();
-    let reply = Reply {
-        status,
-        body: String::from_utf8_lossy(&bytes).into_owned(),
-    };
-    let session = cookie
-        .filter(|_| status.is_success())
-        .map(|cookie| Session {
-            cookie,
-            csrf: reply.json()["csrf"].as_str().unwrap().to_string(),
-        });
-    (reply, session)
-}
-
-async fn login(app: &axum::Router, name: &str, password: &str) -> Session {
-    let (r, s) = session_from(
-        app,
-        "/api/v1/auth/login",
-        json!({ "name": name, "password": password }),
-    )
-    .await;
-    s.unwrap_or_else(|| panic!("login {name}: {} {}", r.status, r.body))
-}
 
 /// Creates a user as the admin and signs them in through their
 /// invitation link.

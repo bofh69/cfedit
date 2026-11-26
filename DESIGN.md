@@ -48,7 +48,7 @@ cfedit is three deliverables sharing one Rust format library: a single-page web 
 | --- | --- | --- |
 | `cf-formats` (crate) | Rust, also built to WebAssembly with `wasm-bindgen` | Lossless parse/serialise of maps, `.arc`, `.face`, `.trs`, `.quests`, scenes and `.LICENSE` files (dialogues are JSON); structural diff; validation |
 | `cfedit-web` | TypeScript, Svelte 5, Vite, CodeMirror 6, Canvas2D/WebGL map renderer | All UI: browse git content, map/arch/text editors, private copies, reviews, admin |
-| `cfedit-server` | Rust, `axum` + `tokio`, `gix`/`git2`, `sqlx`, `argon2`, `zstd` | Auth, access control, git mirror and commits, private copies, reviews, sync API, notifications |
+| `cfedit-server` | Rust, `axum` + `tokio`, `gix`/`git2`, `sqlx`, `argon2`, `webauthn-rs`, `zstd` | Auth, access control, git mirror and commits, private copies, reviews, sync API, notifications |
 | `cfsync` (agent) | Rust, single static binary | Mirrors a sync profile into a server's `datadir`/`mapdir`, runs post-sync hooks |
 
 ### Key decisions
@@ -226,7 +226,8 @@ This gives per-text-file control directly, e.g.:
 ### User management
 
 - Admins create, disable and delete users; invite by one-time link; reset passwords; assign groups and roles; view a user's effective permissions for any path (“why can Bob edit this?” shows the winning grant).
-- Login: local accounts (`argon2id` hashed passwords) with optional TOTP; optional OIDC (e.g. GitHub, Keycloak) for sites that prefer it.
+- Login: local accounts (`argon2id` hashed passwords) with optional TOTP; passkeys (WebAuthn); optional OIDC (e.g. GitHub, Keycloak) for sites that prefer it.
+- Passkeys: a signed-in user registers one or more passkeys (Touch ID, Windows Hello, a phone, a security key) in their profile, names them, and can remove them. The sign-in screen offers “Sign in with a passkey” beside the password form, using discoverable credentials so no user name is needed, and conditional UI (autofill) where the browser supports it. A passkey that requires user verification counts as two factors, so it skips TOTP. A user may remove their password once they have a passkey, but never their last way to sign in. An invite link can be completed by registering a passkey instead of choosing a password; an admin's password reset can also clear the user's passkeys (for a lost device). Disabling a user blocks all their sign-in methods.
 - API tokens for sync agents and scripts are scoped: a token carries a subset of the user's permissions (typically read on one sync profile) and can be revoked individually.
 - Every grant change, login and permission-relevant action is written to the `event` audit log.
 
@@ -520,6 +521,9 @@ The API is JSON over HTTPS under `/api/v1`, described by a generated OpenAPI doc
 | Area | Method and path | Notes |
 | --- | --- | --- |
 | Auth | `POST /auth/login`, `POST /auth/logout`, `POST /auth/oidc/{provider}` | Session cookie (`HttpOnly`, `SameSite=Strict`) + CSRF token |
+|  | `POST /auth/passkey/options`, `POST /auth/passkey/login` | WebAuthn challenge, then the signed assertion; same session cookie as a password sign-in |
+|  | `GET /me/passkeys`, `POST /me/passkeys/options`, `POST /me/passkeys`, `PATCH/DELETE /me/passkeys/{id}` | List, register (challenge then attestation), rename, remove; registering and removing need a recent sign-in |
+|  | `POST /auth/setup/passkey/options`, `POST /auth/setup/passkey`, `POST /auth/confirm` | Finish an invitation with a passkey; confirm the password to make a session recent again |
 | Files (git) | `GET /files?prefix=&kind=&q=` | List/search files at the branch head, filtered by `read` |
 |  | `GET /files/{path}` | Metadata, latest commit, open copies and reviews for the path |
 |  | `GET /files/{path}/history` | Commits that changed the file |
@@ -553,6 +557,7 @@ The server treats every uploaded file as untrusted text, enforces permissions se
 
 - Authorisation is checked in the server for every read and write, including blob downloads and sync deltas; the client only hides what it cannot do.
 - Passwords hashed with `argon2id`; login rate limiting; optional TOTP; sessions expire and can be revoked by admins.
+- Passkeys via WebAuthn (`webauthn-rs`): the relying party ID and origin come from configuration (`public_url`), so passkeys only work over HTTPS (or `localhost`) and break if the site's domain changes. Challenges are single-use and expire after a few minutes; the server stores only the public key, credential id, sign count and a user-chosen name, and rejects a sign count that goes backwards (for authenticators that keep one). Passkey sign-ins and failures share the login rate limit and go to the audit log.
 - API tokens are random 256-bit values stored hashed, scoped to permissions and profiles, shown once.
 - Paths are normalised and validated on input (no `..`, no absolute paths, allowed characters only) both in the server and in `cfsync`.
 - Map Python scripts and `lib` files are stored and synced but never executed by cfedit.

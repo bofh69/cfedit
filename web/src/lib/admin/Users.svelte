@@ -1,6 +1,6 @@
 <script lang="ts">
   // Users: add (with an invitation link), change, disable, reset a
-  // password (a new link), sign out everywhere, delete.
+  // password (a new link), clear passkeys, sign out everywhere, delete.
   import {
     createUser,
     deleteUser,
@@ -14,6 +14,7 @@
     type User,
     type UserChange,
   } from "../admin";
+  import { clearUserPasskeys } from "../passkeys";
   import { session } from "../session.svelte";
 
   let users = $state<User[]>([]);
@@ -98,6 +99,19 @@
     });
   }
 
+  function clearPasskeys(u: User) {
+    if (
+      !confirm(
+        `Remove all ${u.passkeys} passkey(s) of ${u.name}? Use this when a device is lost.` +
+          (u.has_password
+            ? ""
+            : ` ${u.name} has no password, so send them a new setup link too.`),
+      )
+    )
+      return;
+    act(() => clearUserPasskeys(u.id), `Removed the passkeys of ${u.name}.`);
+  }
+
   function remove(u: User) {
     if (!confirm(`Delete the account ${u.name}? This cannot be undone.`))
       return;
@@ -127,8 +141,8 @@
 {#if link}
   <div class="note">
     <p>
-      Send this link to <strong>{link.name}</strong> to set a password. It works once,
-      for 7 days, and is not shown again.
+      Send this link to <strong>{link.name}</strong> to set a password or register
+      a passkey. It works once, for 7 days, and is not shown again.
     </p>
     <div class="row">
       <input readonly value={link.url} size="60" aria-label="Setup link" />
@@ -162,17 +176,33 @@
           <td>
             {#if u.is_admin}<span class="tag">admin</span>{/if}
             {#if u.disabled}<span class="tag deny">disabled</span>{/if}
+            {#if u.passkeys > 0}
+              <span class="tag">
+                {u.passkeys} passkey{u.passkeys === 1 ? "" : "s"}
+              </span>
+            {/if}
             {#if !u.has_password}
               <span class="muted">
-                {u.setup_expires_at ? "invited" : "no password"}
+                {u.setup_expires_at
+                  ? "invited"
+                  : u.passkeys > 0
+                    ? "no password"
+                    : "cannot sign in"}
               </span>
             {/if}
           </td>
           <td class="actions">
             <button onclick={() => edit(u)}>Edit</button>
             <button onclick={() => reset(u)}>
-              {u.has_password ? "Reset password" : "New invitation"}
+              {u.has_password
+                ? "Reset password"
+                : u.passkeys > 0
+                  ? "New setup link"
+                  : "New invitation"}
             </button>
+            {#if u.passkeys > 0}
+              <button onclick={() => clearPasskeys(u)}>Clear passkeys</button>
+            {/if}
             {#if u.id !== session.me?.id}
               <button
                 onclick={() =>

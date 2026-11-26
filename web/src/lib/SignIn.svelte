@@ -1,7 +1,16 @@
 <script lang="ts">
   // The sign-in screen, or, with a setup token from an invitation or reset
-  // link, the screen for choosing a password.
+  // link, the screen for choosing a password (or registering a passkey).
+  import { onMount } from "svelte";
   import { login, setupAccount } from "./admin";
+  import {
+    autofillSupported,
+    browserSupportsPasskeys,
+    defaultPasskeyName,
+    setupWithPasskey,
+    signInChallenge,
+    signInWithPasskey,
+  } from "./passkeys";
   import { session } from "./session.svelte";
 
   let {
@@ -18,6 +27,78 @@
   let again = $state("");
   let busy = $state(false);
   let error = $state<string | null>(null);
+  /** The server and the browser can both use passkeys. */
+  let passkeys = $state(false);
+  /** Stops waiting for a passkey from the user name's autofill. */
+  let autofill: AbortController | null = null;
+
+  onMount(() => {
+    if (!browserSupportsPasskeys()) return;
+    if (token) {
+      // Whether the server has passkeys on: ask for a sign-in challenge.
+      signInChallenge()
+        .then((c) => (passkeys = c !== null))
+        .catch(() => {});
+      return;
+    }
+    startAutofill();
+    return () => autofill?.abort();
+  });
+
+  /** Offers the site's passkeys in the user name's suggestions. */
+  async function startAutofill() {
+    try {
+      const c = await signInChallenge();
+      passkeys = c !== null;
+      if (!c || !(await autofillSupported())) return;
+      autofill = new AbortController();
+      await signInWithPasskey(c, { signal: autofill.signal, autofill: true });
+    } catch (err) {
+      error = (err as Error).message;
+    }
+  }
+
+  /** Signs in with a passkey from the button. */
+  async function passkeySignIn() {
+    error = null;
+    autofill?.abort();
+    autofill = null;
+    busy = true;
+    try {
+      const c = await signInChallenge();
+      if (!c) {
+        passkeys = false;
+        error = "Passkeys are not set up on this server.";
+        return;
+      }
+      const me = await signInWithPasskey(c);
+      // Cancelled: offer autofill again.
+      if (!me) startAutofill();
+    } catch (err) {
+      error = (err as Error).message;
+      startAutofill();
+    } finally {
+      busy = false;
+    }
+  }
+
+  /** Finishes a setup link with a passkey instead of a password. */
+  async function passkeySetup() {
+    if (!token) return;
+    error = null;
+    busy = true;
+    try {
+      const me = await setupWithPasskey(token, defaultPasskeyName());
+      if (me) {
+        history.replaceState(null, "", location.pathname + location.search);
+        ondone?.();
+      }
+    } catch (err) {
+      error = (err as Error).message;
+    } finally {
+      busy = false;
+    }
+  }
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
@@ -57,7 +138,7 @@
         User name
         <input
           bind:value={name}
-          autocomplete="username"
+          autocomplete="username webauthn"
           required
           autocapitalize="none"
           spellcheck="false"
@@ -92,6 +173,22 @@
     <button class="primary" disabled={busy}>
       {token ? "Set password and sign in" : "Sign in"}
     </button>
+    {#if passkeys}
+      <div class="or" aria-hidden="true">or</div>
+      {#if token}
+        <button type="button" disabled={busy} onclick={passkeySetup}>
+          Use a passkey instead
+        </button>
+        <p class="muted">
+          Touch ID, Windows Hello, your phone or a security key; no password
+          needed.
+        </p>
+      {:else}
+        <button type="button" disabled={busy} onclick={passkeySignIn}>
+          Sign in with a passkey
+        </button>
+      {/if}
+    {/if}
   </form>
 </div>
 
@@ -142,5 +239,17 @@
   }
   .error {
     color: #c0392b;
+  }
+  .or {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--muted);
+  }
+  .or::before,
+  .or::after {
+    content: "";
+    flex: 1;
+    border-top: 1px solid var(--border);
   }
 </style>

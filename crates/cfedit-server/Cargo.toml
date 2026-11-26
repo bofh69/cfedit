@@ -10,6 +10,7 @@ repository.workspace = true
 anyhow = "1.0.105"
 argon2 = "0.5"
 axum = "0.8.9"
+base64 = "0.22"
 cf-formats = { path = "../cf-formats" }
 getrandom = "0.4"
 hmac = "0.13.0"
@@ -24,10 +25,14 @@ toml = "1.2.2"
 tower-http = { version = "0.7.1", features = ["fs", "trace"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+uuid = { version = "1.29.3", features = ["v4"] }
+webauthn-rs = { version = "0.6.2", features = ["conditional-ui"] }
 
 [lints]
 workspace = true
 
 [dev-dependencies]
 http-body-util = "0.1.5"
+p256 = { version = "0.13", features = ["ecdsa"] }
+serde_cbor_2 = "0.13"
 tower = { version = "0.5.3", features = ["util"] }

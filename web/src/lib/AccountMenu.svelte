@@ -1,11 +1,13 @@
 <script lang="ts">
   // The signed-in user's name in the header, with administration, a
-  // password change and signing out.
+  // password change, passkeys and signing out.
   import { changePassword, logout } from "./admin";
+  import PasskeysDialog from "./PasskeysDialog.svelte";
   import { go, mayLeave, parseHash } from "./route";
   import { session } from "./session.svelte";
 
   let dialog: HTMLDialogElement | undefined = $state();
+  let passkeys: PasskeysDialog | undefined = $state();
   let current = $state("");
   let next = $state("");
   let again = $state("");
@@ -13,6 +15,8 @@
   let done = $state(false);
 
   let me = $derived(session.me);
+  /** Signs in with passkeys only, so sets a password without the old one. */
+  let noPassword = $derived(me !== null && !me.has_password);
 
   function openPassword() {
     current = next = again = "";
@@ -64,7 +68,10 @@
     {/if}
     {#if !me.single_user}
       <span title={me.name}>{me.display_name}</span>
-      <button class="link" onclick={openPassword}>Change password</button>
+      <button class="link" onclick={openPassword}>
+        {noPassword ? "Set a password" : "Change password"}
+      </button>
+      <button class="link" onclick={() => passkeys?.open()}>Passkeys</button>
       <button class="link" onclick={signOut}>Sign out</button>
     {/if}
   </div>
@@ -72,22 +79,28 @@
 
 <dialog bind:this={dialog} aria-labelledby="pw-title">
   <form onsubmit={submit}>
-    <h2 id="pw-title">Change password</h2>
+    <h2 id="pw-title">{noPassword ? "Set a password" : "Change password"}</h2>
     {#if done}
-      <p role="status">Your password is changed. Other sessions were ended.</p>
+      <p role="status">Your password is set. Other sessions were ended.</p>
       <button type="button" class="primary" onclick={() => dialog?.close()}>
         Close
       </button>
     {:else}
-      <label>
-        Current password
-        <input
-          type="password"
-          bind:value={current}
-          autocomplete="current-password"
-          required
-        />
-      </label>
+      {#if noPassword}
+        <p class="muted">
+          You sign in with passkeys only. A password gives you another way in.
+        </p>
+      {:else}
+        <label>
+          Current password
+          <input
+            type="password"
+            bind:value={current}
+            autocomplete="current-password"
+            required
+          />
+        </label>
+      {/if}
       <label>
         New password
         <input
@@ -109,12 +122,14 @@
       </label>
       {#if error}<p class="error" role="alert">{error}</p>{/if}
       <div class="buttons">
-        <button class="primary">Change</button>
+        <button class="primary">{noPassword ? "Set" : "Change"}</button>
         <button type="button" onclick={() => dialog?.close()}>Cancel</button>
       </div>
     {/if}
   </form>
 </dialog>
+
+<PasskeysDialog bind:this={passkeys} />
 
 <style>
   .account {

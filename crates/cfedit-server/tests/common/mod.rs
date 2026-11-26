@@ -4,6 +4,7 @@
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
+use serde_json::{Value, json};
 use std::path::Path;
 use std::process::Command;
 use tower::ServiceExt;
@@ -98,4 +99,71 @@ pub async fn post_json(app: &axum::Router, uri: &str, json: serde_json::Value) -
         json.to_string(),
     )
     .await
+}
+
+/// A signed-in browser: its session cookie and CSRF token.
+pub struct Session {
+    pub cookie: String,
+    pub csrf: String,
+}
+
+impl Session {
+    pub async fn get(&self, app: &axum::Router, uri: &str) -> Reply {
+        send(app, "GET", uri, &[("cookie", &self.cookie)], Body::empty()).await
+    }
+
+    pub async fn send(&self, app: &axum::Router, method: &str, uri: &str, body: Value) -> Reply {
+        send(
+            app,
+            method,
+            uri,
+            &[
+                ("cookie", &self.cookie),
+                ("x-csrf-token", &self.csrf),
+                ("content-type", "application/json"),
+            ],
+            body.to_string(),
+        )
+        .await
+    }
+
+    pub async fn post(&self, app: &axum::Router, uri: &str, body: Value) -> Reply {
+        self.send(app, "POST", uri, body).await
+    }
+}
+
+/// Reads the session from a sign-in reply.
+pub async fn session_from(app: &axum::Router, uri: &str, body: Value) -> (Reply, Option<Session>) {
+    let req = axum::http::Request::post(uri)
+        .header("content-type", "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let res = app.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    let cookie = res
+        .headers()
+        .get("set-cookie")
+        .map(|v| v.to_str().unwrap().split(';').next().unwrap().to_string());
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    let reply = Reply {
+        status,
+        body: String::from_utf8_lossy(&bytes).into_owned(),
+    };
+    let session = cookie
+        .filter(|_| status.is_success())
+        .map(|cookie| Session {
+            cookie,
+            csrf: reply.json()["csrf"].as_str().unwrap().to_string(),
+        });
+    (reply, session)
+}
+
+pub async fn login(app: &axum::Router, name: &str, password: &str) -> Session {
+    let (r, s) = session_from(
+        app,
+        "/api/v1/auth/login",
+        json!({ "name": name, "password": password }),
+    )
+    .await;
+    s.unwrap_or_else(|| panic!("login {name}: {} {}", r.status, r.body))
 }

@@ -10,6 +10,7 @@ pub mod config;
 pub mod copies;
 pub mod metrics;
 pub mod objects;
+pub mod passkey;
 pub mod paths;
 pub mod repo;
 pub mod store;
@@ -60,12 +61,13 @@ pub async fn app(config: &config::Config) -> anyhow::Result<Router> {
             }
         });
     }
+    let base = config
+        .public_url
+        .clone()
+        .unwrap_or_else(|| format!("http://{}", config.listen));
+    let base = base.trim_end_matches('/');
     if !config.single_user {
-        let base = config
-            .public_url
-            .clone()
-            .unwrap_or_else(|| format!("http://{}", config.listen));
-        auth::bootstrap(&store.pool, base.trim_end_matches('/')).await?;
+        auth::bootstrap(&store.pool, base).await?;
     }
     let state = Arc::new(api::AppState {
         repositories,
@@ -75,6 +77,7 @@ pub async fn app(config: &config::Config) -> anyhow::Result<Router> {
         single_user: config.single_user,
         secure_cookies: config.secure_cookies,
         login_failures: Default::default(),
+        passkeys: passkey::Passkeys::new(base),
     });
     let mut app = Router::new().nest("/api/v1", api::router(state.clone()));
     if config.metrics {

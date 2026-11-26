@@ -23,6 +23,9 @@ fill, users and rights) are done apart from what is listed here.
 ## Left over from milestone 5 (users and rights)
 
 - [ ] TOTP as a second sign-in step.
+- [ ] A passkey sign-in should skip TOTP, once TOTP exists.
+- [ ] Passkeys: an end-to-end test in Chromium with a virtual
+      authenticator (needs a multi-user server in `web/e2e/server.mjs`).
 - [ ] API tokens for sync agents and scripts: scoped to some of the user's
       permissions, shown once, stored hashed, revocable one by one. Sync
       (milestone 7) needs them.

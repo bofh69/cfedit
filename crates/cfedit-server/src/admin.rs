@@ -24,6 +24,10 @@ pub fn router() -> Router<SharedState> {
         .route("/users/{id}", put(update_user).delete(delete_user))
         .route("/users/{id}/setup-link", post(setup_link))
         .route("/users/{id}/sign-out", post(sign_out))
+        .route(
+            "/users/{id}/passkeys",
+            axum::routing::delete(clear_passkeys),
+        )
         .route("/groups", get(list_groups).post(create_group))
         .route("/groups/{id}", put(update_group).delete(delete_group))
         .route("/roles", get(list_roles).post(create_role))
@@ -85,6 +89,7 @@ struct UserRow {
     is_admin: bool,
     disabled: bool,
     has_password: bool,
+    passkeys: i64,
     /// When an unused invitation or reset link stops working.
     setup_expires_at: Option<String>,
     created_at: String,
@@ -96,6 +101,7 @@ async fn load_users(state: &SharedState, id: Option<i64>) -> ApiResult<Vec<UserR
     let mut users: Vec<UserRow> = sqlx::query_as(
         "SELECT id, name, display_name, git_name, git_email, is_admin, disabled, \
          password_hash IS NOT NULL AS has_password, \
+         (SELECT count(*) FROM passkey p WHERE p.user_id = user.id) AS passkeys, \
          CASE WHEN setup_expires_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now') \
               THEN setup_expires_at END AS setup_expires_at, created_at \
          FROM user WHERE ?1 IS NULL OR id = ?1 ORDER BY name COLLATE NOCASE",
@@ -408,6 +414,27 @@ async fn setup_link(
         user: load_user(&state, id).await?,
         setup_token: token,
     }))
+}
+
+/// Removes all of a user's passkeys, for a lost device. Their sessions go
+/// on; sign them out too if the device may be in the wrong hands.
+async fn clear_passkeys(
+    State(state): State<SharedState>,
+    user: CurrentUser,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<UserRow>> {
+    require_admin(&user)?;
+    let target = load_user(&state, id).await?;
+    let n = crate::passkey::clear(&state.store.pool, id).await?;
+    audit::record(
+        &state.store.pool,
+        Some(&user),
+        "passkeys_cleared",
+        None,
+        json!({ "user": target.name, "count": n }),
+    )
+    .await;
+    Ok(Json(load_user(&state, id).await?))
 }
 
 /// Ends all of a user's sessions.
