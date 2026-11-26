@@ -30,7 +30,7 @@ Milestone 1 (formats and git mirror) is done, most of milestone 2 (private copie
 
   The editor changes only the lines it touches: unchanged objects keep their exact text, and new objects are added at the end of the file. The browser has its own map model (`web/src/lib/mapdoc.ts`) instead of the WASM build of `cf-formats` that DESIGN.md plans; CI checks that it also round-trips every map in crossfire-maps.
 
-Not there yet: OIDC and export; users and permissions, reviews and commits, and sync. Copies all belong to one built-in local user, and every file is readable by anyone who can reach the server, so run it only on a trusted network for now.
+Not there yet: OIDC and export; users and permissions, reviews and commits, and sync ([TODO.md](TODO.md) lists everything left). Copies all belong to one built-in local user, and every file is readable by anyone who can reach the server, so run it only on a trusted network for now.
 
 ## Running it
 

@@ -1,0 +1,121 @@
+# TODO
+
+What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
+Milestones 1 to 4 (formats and git, private copies, polish, content-type
+fill) are done apart from what is listed here.
+
+## Milestones still to come
+
+- [ ] **5. Users and rights:** accounts, groups, roles, grants, an
+      effective-permission checker, audit log, and per-file text access.
+      Until then, every copy belongs to one built-in local user and the
+      server must only run on a trusted network.
+- [ ] **6. Review and commit:**
+  - [ ] requests, with a visual and structural diff, comments and a
+        single approval;
+  - [ ] the arch impact check;
+  - [ ] commit to the checked-out branch, with optional push;
+  - [ ] clean up copies after the commit.
+- [ ] **7. Sync:** sync profiles, the manifest/delta API, `cfsync` for all
+      platforms, hooks and status reporting.
+
+## Left over from milestone 3 (polish)
+
+- [ ] OIDC sign-in. This needs users (milestone 5).
+- [ ] Export. This needs sync profiles (milestone 7).
+
+## New editors (DESIGN.md, content model)
+
+- [ ] Treasure lists (`.trs`, 246 files): a tree of entries with the arch
+      picker and chances shown as shares; check that arches and lists
+      exist.
+- [ ] NPC dialogues (`.msg`, 103): rules as cards, with links to quests;
+      check the JSON shape and the quests and map it refers to.
+- [ ] Quests (`.quests`, 21): steps in order, and what refers to each
+      step.
+- [ ] CFAnim scenes (`.animation`, `.anim`, 7): the settings form and a
+      timeline per actor.
+- [ ] Image licences (`.LICENSE`, 466): a form beside the image, with
+      licences picked from a list.
+- [ ] Parsers for these in `cf-formats`, with round-trip tests over both
+      repositories.
+
+## Text editing and checks
+
+- [ ] Replace the plain textarea with CodeMirror 6: syntax for maps and
+      arches, attribute completion from the arch index, and validation
+      markers.
+- [ ] Validation on save, per kind, as in the DESIGN.md table:
+  - [ ] every arch exists;
+  - [ ] exits lead to maps that exist (a warning);
+  - [ ] `Object` names are unique;
+  - [ ] faces and images exist;
+  - [ ] Python files compile.
+- [ ] History: a diff between any two commits.
+
+## Map editor features from DESIGN.md not built yet
+
+- [ ] Viewing:
+  - [ ] show or hide each layer (floor, items, monsters, walls, …);
+  - [ ] a minimap;
+  - [ ] several maps open in tabs.
+- [ ] Drawing: brush size; eraser modes (top object, one layer, the
+      whole tile).
+- [ ] Editing: replace arch A with B in the selection or the whole map;
+      change one attribute on every selected object at once.
+- [ ] Exits and wiring:
+  - [ ] create two-way exit pairs;
+  - [ ] show `connected` numbers and what shares them;
+  - [ ] warn about dangling connections.
+  - [ ] When a map shrinks or moves, offer to fix exits on other maps
+        that lead into it.
+- [ ] Map properties: shift the map, and extend it at the left or top;
+      suggest a difficulty from the monsters on the map.
+- [ ] Palettes: arch categories, multi-part footprints, favourites.
+- [ ] Checking:
+  - [ ] unreachable areas;
+  - [ ] blocked exits;
+  - [ ] monsters far above the map's difficulty;
+  - [ ] a diff overlay against the copy's starting commit.
+- [ ] Workflow:
+  - [ ] a history panel for undo;
+  - [ ] autosave to IndexedDB;
+  - [ ] configurable shortcuts;
+  - [ ] push a copy to a test server (needs sync).
+
+## Code quality (from the review)
+
+- [ ] Split `MapEditor.svelte` (about 2,900 lines). Good candidates are
+      the content-type overlay and Generate, the inventory panel, and the
+      shrink dialog.
+- [ ] Share the undo stack and its Ctrl+Z/Ctrl+Y handling (a `History`
+      class) between the map editor, the copy editor's forms and the
+      group dialog.
+- [ ] Share the "parse unless this is the text we just produced" logic
+      between the map, arch and face editors.
+- [ ] Use `Splitter.svelte` for the file panel in `App.svelte` too.
+- [ ] Add `parseKey`/`tileKey` helpers for the `"x,y"` tile keys that are
+      repeated about 11 times.
+
+## Accessibility
+
+- [ ] Make the map itself focusable with Tab, with a label, so it can be
+      used from the keyboard without the pointer first.
+- [ ] Choice fields: arrowing through a closed dropdown commits each
+      value it passes. Commit only on blur or Enter.
+
+## Tests
+
+- [ ] End-to-end tests with Playwright: start a copy, edit, save, undo,
+      fill, generate.
+- [ ] Server tests:
+  - [ ] rebase when the file was deleted in git;
+  - [ ] the `/files` truncation limit;
+  - [ ] two creates of the same copy at once.
+- [ ] Timing tests for moving or pasting about 20,000 objects, to keep
+      the editor fast on big maps.
+
+## Operations
+
+- [ ] `cfedit.example.toml` and the README: document the fork sync
+      workflow and its deploy keys (`SYNC_KEY_MAPS`, `SYNC_KEY_ARCH`).

@@ -368,7 +368,7 @@ The client is a Vite-built TypeScript single-page app whose editors all work on 
 | Quest editor | Quests of a `.quests` file with their steps in order, and what refers to each step |
 | Scene editor | A CFAnim scene's settings and a timeline per actor |
 | Licence form | An image's `.LICENSE` next to the image, with the licence chosen from a list |
-| Text editor | CodeMirror for `lib/**`, `regions.reg`, `*.quests`, `*.msg`, Python scripts |
+| Text editor | CodeMirror for `lib/**`, `regions.reg`, Python and Perl scripts, and the text view of every other kind |
 | History | Git history per file (commit, author, date, message); diff any two commits; “start a copy from this version”. For a private copy: its versions, origin and “make current” |
 | Reviews | Inbox (mine / to review), request page as described in Review and approval |
 | Sync | Profiles, overlays, connected agents and their status |
