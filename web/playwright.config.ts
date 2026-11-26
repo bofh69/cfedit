@@ -27,5 +27,8 @@ export default defineConfig({
     reuseExistingServer: !process.env.CI,
     stdout: "ignore",
     stderr: "pipe",
+    // SIGTERM lets e2e/server.mjs stop both servers and delete its files
+    // (the default, SIGKILL, leaves them behind).
+    gracefulShutdown: { signal: "SIGTERM", timeout: 5000 },
   },
 });

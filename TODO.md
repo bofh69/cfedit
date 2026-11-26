@@ -24,8 +24,6 @@ fill, users and rights) are done apart from what is listed here.
 
 - [ ] TOTP as a second sign-in step.
 - [ ] A passkey sign-in should skip TOTP, once TOTP exists.
-- [ ] Passkeys: an end-to-end test in Chromium with a virtual
-      authenticator (needs a multi-user server in `web/e2e/server.mjs`).
 - [ ] API tokens for sync agents and scripts: scoped to some of the user's
       permissions, shown once, stored hashed, revocable one by one. Sync
       (milestone 7) needs them.
@@ -132,8 +130,8 @@ fill, users and rights) are done apart from what is listed here.
 ## Tests
 
 - [ ] More end-to-end tests with Playwright (`web/e2e/`; the map viewer
-      is covered): start a copy, edit, save, undo, fill, generate; sign in,
-      invite a user, grant and check access.
+      and passkeys are covered): start a copy, edit, save, undo, fill,
+      generate; sign in with a password, grant and check access.
 - [ ] Server tests:
   - [ ] rebase when the file was deleted in git;
   - [ ] the `/files` truncation limit;

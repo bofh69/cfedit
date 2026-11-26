@@ -1,10 +1,15 @@
 // Starts cfedit for the end-to-end tests: builds throw-away git
 // repositories of maps and arches, the web client and the server, then runs
-// the server in single-user mode on E2E_PORT (default 8790). Playwright
-// starts this as its web server and stops it after the tests.
+// two servers on the same repositories: one in single-user mode on
+// E2E_PORT (default 8790), and one with accounts on the next port, at
+// http://localhost (passkeys need a host name). The second one's setup link
+// for the first administrator is written to `setupFile` (see
+// e2e/accounts.ts). Playwright starts this as its web server and stops it
+// after the tests.
 
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createInterface } from "node:readline";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +17,8 @@ import { fileURLToPath } from "node:url";
 const web = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const root = resolve(web, "..");
 const port = process.env.E2E_PORT ?? "8790";
+const multiPort = String(Number(port) + 1);
+const setupFile = join(tmpdir(), `cfedit-e2e-${port}.setup`);
 const dir = mkdtempSync(join(tmpdir(), "cfedit-e2e-"));
 
 function git(repo, ...args) {
@@ -108,30 +115,38 @@ const maps = {
 const mapsRepo = repo("crossfire-maps", maps);
 const archRepo = repo("crossfire-arch", arches);
 
-const config = join(dir, "cfedit.toml");
 const toml = (s) => JSON.stringify(s);
-writeFileSync(
-  config,
-  [
-    `listen = ${toml(`127.0.0.1:${port}`)}`,
-    `data_dir = ${toml(join(dir, "data"))}`,
-    `web_dir = ${toml(join(web, "dist"))}`,
-    "single_user = true",
-    "metrics = false",
-    "",
-    "[[repository]]",
-    'name = "crossfire-maps"',
-    `path = ${toml(mapsRepo)}`,
-    'mount = "maps"',
-    "",
-    "[[repository]]",
-    'name = "crossfire-arch"',
-    `path = ${toml(archRepo)}`,
-    'mount = "arch"',
-    "arches = true",
-    "",
-  ].join("\n"),
-);
+/** Writes a server config and returns its path. */
+function config(name, listenPort, extra) {
+  const path = join(dir, `${name}.toml`);
+  writeFileSync(
+    path,
+    [
+      `listen = ${toml(`127.0.0.1:${listenPort}`)}`,
+      `data_dir = ${toml(join(dir, `${name}-data`))}`,
+      `web_dir = ${toml(join(web, "dist"))}`,
+      ...extra,
+      "metrics = false",
+      "",
+      "[[repository]]",
+      'name = "crossfire-maps"',
+      `path = ${toml(mapsRepo)}`,
+      'mount = "maps"',
+      "",
+      "[[repository]]",
+      'name = "crossfire-arch"',
+      `path = ${toml(archRepo)}`,
+      'mount = "arch"',
+      "arches = true",
+      "",
+    ].join("\n"),
+  );
+  return path;
+}
+const singleConfig = config("single", port, ["single_user = true"]);
+const multiConfig = config("multi", multiPort, [
+  `public_url = ${toml(`http://localhost:${multiPort}`)}`,
+]);
 
 // The client and server under test are the ones in this checkout.
 if (!process.env.E2E_SKIP_BUILD) {
@@ -141,16 +156,39 @@ if (!process.env.E2E_SKIP_BUILD) {
     stdio: "inherit",
   });
 }
-const server = spawn(join(root, "target", "debug", "cfedit-server"), [config], {
-  stdio: "inherit",
-});
+const bin = join(root, "target", "debug", "cfedit-server");
+rmSync(setupFile, { force: true });
+const servers = [];
 const stop = () => {
-  server.kill();
+  for (const s of servers) s.kill();
   rmSync(dir, { recursive: true, force: true });
+  rmSync(setupFile, { force: true });
 };
 process.on("SIGTERM", stop);
 process.on("SIGINT", stop);
-server.on("exit", (code) => {
-  rmSync(dir, { recursive: true, force: true });
-  process.exit(code ?? 0);
+function watch(server) {
+  servers.push(server);
+  server.on("exit", (code) => {
+    stop();
+    process.exit(code ?? 0);
+  });
+}
+
+// The server with accounts first: once it has printed the setup link, it
+// is ready, and the single-user server's health check (which Playwright
+// waits for) means both are up.
+const multi = spawn(bin, [multiConfig], {
+  stdio: ["ignore", "pipe", "inherit"],
 });
+watch(multi);
+await new Promise((resolve) => {
+  createInterface({ input: multi.stdout }).on("line", (line) => {
+    process.stdout.write(`[accounts] ${line}\n`);
+    const m = line.match(/#setup=([0-9a-f]{64})/);
+    if (m) {
+      writeFileSync(setupFile, m[1]);
+      resolve();
+    }
+  });
+});
+watch(spawn(bin, [singleConfig], { stdio: "inherit" }));

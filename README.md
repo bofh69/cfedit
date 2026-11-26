@@ -126,7 +126,7 @@ CF_MAPS_DIR=/path/to/crossfire-maps CF_ARCH_DIR=/path/to/crossfire-arch \
 cd web && npm run check && npm test
 ```
 
-End-to-end tests run the real server and client in Chromium and Firefox with Playwright (`web/e2e/`). They build both, make small fixture repositories of maps and arches, and start the server in single-user mode on port 8790 (`E2E_PORT` changes it):
+End-to-end tests run the real server and client in Chromium and Firefox with Playwright (`web/e2e/`). They build both, make small fixture repositories of maps and arches, and start two servers on them: one in single-user mode on port 8790 (`E2E_PORT` changes it), and one with accounts on the next port, at `localhost` (passkeys need a host name):
 
 ```bash
 cd web
@@ -134,7 +134,7 @@ npx playwright install chromium firefox   # once
 npm run e2e
 ```
 
-They cover the map viewer (the tile list, pinning and dragging the pin, big objects, following exits by double-click, the View menu, scrolling with the middle button) and, in the map editor, scrolling and following exits.
+They cover the map viewer (the tile list, pinning and dragging the pin, big objects, following exits by double-click, the View menu, scrolling with the middle button) and, in the map editor, scrolling and following exits; and passkeys, in Chromium with a virtual authenticator (finishing an invitation with a passkey, managing passkeys, signing in with the button and through autofill, dropping the password, and a passkey an administrator cleared).
 
 ## License
 
