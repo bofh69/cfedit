@@ -1,8 +1,13 @@
 <script lang="ts">
+  import AccountMenu from "./lib/AccountMenu.svelte";
+  import AdminView from "./lib/admin/AdminView.svelte";
+  import { loadMe } from "./lib/admin";
   import CopyEditor from "./lib/CopyEditor.svelte";
   import CopyList from "./lib/CopyList.svelte";
   import FileList from "./lib/FileList.svelte";
   import FileView from "./lib/FileView.svelte";
+  import SignIn from "./lib/SignIn.svelte";
+  import { session } from "./lib/session.svelte";
   import { archIndex, type ArchIndex } from "./lib/api";
   import {
     formatRoute,
@@ -82,14 +87,36 @@
     e.preventDefault();
   }
 
-  // The arch index is loaded once; maps fall back to coloured squares
-  // until it arrives or when the server has no arch repository.
-  archIndex()
-    .then((i) => (index = i))
-    .catch((e: Error) => console.warn("arch index:", e.message));
+  /** The token of an invitation or reset link being followed. */
+  let setupToken = $state(setupFrom(location.hash));
+
+  function setupFrom(hash: string): string | null {
+    const m = /^#setup=([0-9a-f]{64})$/.exec(hash);
+    return m ? m[1]! : null;
+  }
+
+  loadMe()
+    .then((me) => (session.me = me))
+    .catch((e: Error) => (session.error = e.message))
+    .finally(() => (session.ready = true));
+
+  // The arch index is loaded once signed in; maps fall back to coloured
+  // squares until it arrives or when the server has no arch repository.
+  let signedIn = $derived(session.me !== null);
+  $effect(() => {
+    if (!signedIn || index) return;
+    archIndex()
+      .then((i) => (index = i))
+      .catch((e: Error) => console.warn("arch index:", e.message));
+  });
 
   $effect(() => {
     const onhash = () => {
+      const token = setupFrom(location.hash);
+      if (token) {
+        setupToken = token;
+        return;
+      }
       const next = parseHash(location.hash);
       if (!mayLeave(route, next)) {
         // Stay: put the address back without moving again.
@@ -104,65 +131,93 @@
   });
 </script>
 
-<div class="app" class:resizing style:--nav-width="{navWidth}px">
-  <header>
-    <h1>cfedit</h1>
-    <span class="muted">single-user preview</span>
-  </header>
-  <nav>
-    <div class="tabs" role="group" aria-label="Side panel">
-      <button aria-pressed={tab === "files"} onclick={() => (tab = "files")}>
-        Files
-      </button>
-      <button aria-pressed={tab === "copies"} onclick={() => (tab = "copies")}>
-        My copies
-      </button>
-    </div>
-    <div class="panel">
-      {#if tab === "files"}
-        <FileList
-          selected={route.kind === "file" ? route.path : null}
-          onselect={(path) => go({ kind: "file", path })}
+{#if !session.ready}
+  <p class="loading muted">Loading…</p>
+{:else if session.error}
+  <div class="loading" role="alert">
+    <p><strong>cfedit cannot start.</strong> {session.error}</p>
+    <button class="primary" onclick={() => location.reload()}>Try again</button>
+  </div>
+{:else if setupToken}
+  <!-- Following a setup link signs in; the page then opens as usual. -->
+  <SignIn
+    token={setupToken}
+    ondone={() => {
+      setupToken = null;
+      route = parseHash(location.hash);
+    }}
+  />
+{:else if !session.me}
+  <SignIn />
+{:else}
+  <div class="app" class:resizing style:--nav-width="{navWidth}px">
+    <header>
+      <h1>cfedit</h1>
+      <AccountMenu />
+    </header>
+    <nav>
+      <div class="tabs" role="group" aria-label="Side panel">
+        <button aria-pressed={tab === "files"} onclick={() => (tab = "files")}>
+          Files
+        </button>
+        <button
+          aria-pressed={tab === "copies"}
+          onclick={() => (tab = "copies")}
+        >
+          My copies
+        </button>
+      </div>
+      <div class="panel">
+        {#if tab === "files"}
+          <FileList
+            selected={route.kind === "file" ? route.path : null}
+            onselect={(path) => go({ kind: "file", path })}
+          />
+        {:else}
+          <CopyList
+            selected={route.kind === "copy" ? route.id : null}
+            refresh={copiesChanged}
+          />
+        {/if}
+      </div>
+      <!-- A focusable separator is a control (it resizes the panel). -->
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+      <div
+        class="resize"
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize the file panel"
+        aria-valuenow={navWidth}
+        tabindex="0"
+        title="Drag to resize; double-click to reset"
+        onpointerdown={startResize}
+        ondblclick={() => setNavWidth(NAV_DEFAULT)}
+        onkeydown={resizeKey}
+      ></div>
+    </nav>
+    <main>
+      {#if route.kind === "file"}
+        <FileView path={route.path} at={route.at} tile={route.tile} {index} />
+      {:else if route.kind === "copy"}
+        <CopyEditor
+          id={route.id}
+          tile={route.tile}
+          {index}
+          onchange={() => copiesChanged++}
         />
+      {:else if route.kind === "admin"}
+        <AdminView tab={route.tab} />
       {:else}
-        <CopyList
-          selected={route.kind === "copy" ? route.id : null}
-          refresh={copiesChanged}
-        />
+        <p class="muted">Pick a file on the left.</p>
       {/if}
-    </div>
-    <!-- A focusable separator is a control (it resizes the panel). -->
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-    <div
-      class="resize"
-      role="separator"
-      aria-orientation="vertical"
-      aria-label="Resize the file panel"
-      aria-valuenow={navWidth}
-      tabindex="0"
-      title="Drag to resize; double-click to reset"
-      onpointerdown={startResize}
-      ondblclick={() => setNavWidth(NAV_DEFAULT)}
-      onkeydown={resizeKey}
-    ></div>
-  </nav>
-  <main>
-    {#if route.kind === "file"}
-      <FileView path={route.path} at={route.at} tile={route.tile} {index} />
-    {:else if route.kind === "copy"}
-      <CopyEditor
-        id={route.id}
-        tile={route.tile}
-        {index}
-        onchange={() => copiesChanged++}
-      />
-    {:else}
-      <p class="muted">Pick a file on the left.</p>
-    {/if}
-  </main>
-</div>
+    </main>
+  </div>
+{/if}
 
 <style>
+  .loading {
+    padding: 24px;
+  }
   .app {
     display: grid;
     grid-template-columns: var(--nav-width, 320px) 1fr;

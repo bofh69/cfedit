@@ -51,6 +51,7 @@
     lineTiles,
     outOfBounds,
     tileStacks,
+    coverLookup,
     type TileEvent,
   } from "./tiles";
 
@@ -68,6 +69,7 @@
     path,
     focus = null,
     onfollow,
+    followExits,
     settings = "view",
     commit,
     overlay = [],
@@ -96,6 +98,12 @@
     focus?: { x: number; y: number } | null;
     /** Called to follow an exit to another map. */
     onfollow?: (exit: Extract<Exit, { kind: "map" }>) => void;
+    /**
+     * Whether double-clicking an exit follows it. Default: in the viewer
+     * (no `onpointer`); the editor turns it on for its Select tool, where
+     * the clicks do nothing else.
+     */
+    followExits?: boolean;
     /**
      * Which saved view settings to use, so the viewer and the editor
      * each remember their own.
@@ -127,7 +135,7 @@
    */
   let pinned = $state<{ x: number; y: number } | null>(null);
 
-  let hover = $state<{ x: number; y: number; stack: ObjectView[] } | null>(
+  let hover = $state.raw<{ x: number; y: number; stack: ObjectView[] } | null>(
     null,
   );
   let canvas: HTMLCanvasElement | undefined = $state();
@@ -135,10 +143,14 @@
   let loaded = $state(0);
 
   const stacks = $derived(tileStacks(map));
-  const stackAt = (t: { x: number; y: number }) =>
-    stacks[t.y * map.width + t.x] ?? [];
+  /** What covers a tile: its own objects and any big object's parts. */
+  const covering = $derived(coverLookup(map, stacks, index));
+  const stackAt = (t: { x: number; y: number }) => covering(t.x, t.y);
   const exitsAt = (t: { x: number; y: number }) =>
     exitsOn(stackAt(t), index, path, map);
+  /** Exits by their own tile only: one marker per exit, however big. */
+  const ownExitsAt = (t: { x: number; y: number }) =>
+    exitsOn(stacks[t.y * map.width + t.x] ?? [], index, path, map);
 
   /** The tile whose exits are drawn: the pinned one, else the hovered one. */
   const active = $derived(
@@ -156,8 +168,11 @@
     // `path` is the map an exit leads to; exits without one (random maps,
     // paths outside the repository) lead to no map here.
     const away: { x: number; y: number; path?: string }[] = [];
-    const add = (t: { x: number; y: number }) => {
-      for (const { exit } of exitsAt(t)) {
+    const add = (
+      t: { x: number; y: number },
+      find: typeof exitsAt = ownExitsAt,
+    ) => {
+      for (const { exit } of find(t)) {
         if (exit.kind === "here") here.push({ from: t, to: exit });
         else if (exit.kind === "map") away.push({ ...t, path: exit.path });
         else away.push(t);
@@ -166,7 +181,7 @@
     if (vs.showExits) {
       for (let y = 0; y < map.height; y++)
         for (let x = 0; x < map.width; x++) add({ x, y });
-    } else if (active) add(active);
+    } else if (active) add(active, exitsAt);
     return JSON.stringify({ here, away });
   });
 
@@ -810,6 +825,22 @@
   });
 
   let pressed: { x: number; y: number; button: number } | null = null;
+  /**
+   * Read-only: a press that pins a tile. While the button is held the pin
+   * follows the pointer; a click that does not move unpins a tile that
+   * was already pinned.
+   */
+  let pinning: { wasPinned: boolean; moved: boolean } | null = null;
+  /**
+   * A middle-button drag that scrolls the map: where the pointer and the
+   * scroll position were when it started.
+   */
+  let panning = $state<{
+    x: number;
+    y: number;
+    left: number;
+    top: number;
+  } | null>(null);
 
   function tileAt(e: MouseEvent): { x: number; y: number } | null {
     const { x, y } = pointAt(e);
@@ -835,11 +866,31 @@
   }
 
   function ondown(e: PointerEvent) {
+    // The middle button scrolls the map, in the viewer and the editor.
+    if (e.button === 1) {
+      if (!scroller || pressed || pinning) return;
+      e.preventDefault();
+      (e.currentTarget as HTMLCanvasElement).setPointerCapture(e.pointerId);
+      panning = {
+        x: e.clientX,
+        y: e.clientY,
+        left: scroller.scrollLeft,
+        top: scroller.scrollTop,
+      };
+      return;
+    }
+    if (panning) return;
     if (!onpointer) {
-      // Read-only: clicking pins a tile, clicking it again lets go.
+      // Read-only: pressing pins a tile and dragging moves the pin;
+      // clicking the pinned tile again lets go.
       const t = tileAt(e);
-      if (e.button === 0 && t)
-        pinned = pinned?.x === t.x && pinned?.y === t.y ? null : t;
+      if (e.button !== 0 || !t) return;
+      (e.currentTarget as HTMLCanvasElement).setPointerCapture(e.pointerId);
+      pinning = {
+        wasPinned: pinned?.x === t.x && pinned?.y === t.y,
+        moved: false,
+      };
+      pinned = t;
       return;
     }
     const t = tileAt(e);
@@ -851,6 +902,16 @@
   }
 
   function onup(e: PointerEvent) {
+    if (panning) {
+      // Only the middle button's release ends it (or a cancel).
+      if (e.button === 1 || e.type === "pointercancel") panning = null;
+      return;
+    }
+    if (pinning) {
+      if (!pinning.moved && pinning.wasPinned) pinned = null;
+      pinning = null;
+      return;
+    }
     if (!pressed) return;
     const t = tileAt(e) ?? pressed;
     const button = pressed.button;
@@ -859,6 +920,19 @@
   }
 
   function onmove(e: PointerEvent) {
+    if (panning && scroller) {
+      // The map follows the pointer, as if dragged by hand.
+      scroller.scrollLeft = panning.left - (e.clientX - panning.x);
+      scroller.scrollTop = panning.top - (e.clientY - panning.y);
+      return;
+    }
+    if (pinning) {
+      const t = tileAt(e);
+      if (t && (t.x !== pinned?.x || t.y !== pinned?.y)) {
+        pinned = t;
+        pinning.moved = true;
+      }
+    }
     if (pressed) {
       const t = tileAt(e);
       if (t && (t.x !== pressed.x || t.y !== pressed.y)) {
@@ -881,7 +955,7 @@
     hoverNb = null;
     if (hover?.x !== x || hover?.y !== y) {
       onhover?.({ x, y });
-      hover = { x, y, stack: stacks[y * map.width + x] ?? [] };
+      hover = { x, y, stack: stackAt({ x, y }) };
     }
   }
 
@@ -931,7 +1005,11 @@
     >
       <canvas
         bind:this={canvas}
-        style:cursor={hoverNb?.p.map && onfollow ? "pointer" : cursor}
+        style:cursor={panning
+          ? "grabbing"
+          : hoverNb?.p.map && onfollow
+            ? "pointer"
+            : cursor}
         title={hoverNb
           ? `${hoverNb.p.path} (${hoverNb.x}, ${hoverNb.y})` +
             (!hoverNb.p.map
@@ -941,11 +1019,16 @@
                 : "")
           : undefined}
         onpointerdown={ondown}
+        onmousedown={(e) => {
+          // No autoscroll or paste from the middle button over the map.
+          if (e.button === 1) e.preventDefault();
+        }}
+        onauxclick={(e) => e.button === 1 && e.preventDefault()}
         onpointermove={onmove}
         onpointerup={onup}
         onpointercancel={onup}
         onpointerleave={() => {
-          if (!pressed) {
+          if (!pressed && !pinning && !panning) {
             hover = null;
             onhover?.(null);
           }
@@ -956,7 +1039,7 @@
           // an exit follows it.
           const nb = neighbourAt(pointAt(e));
           if (nb) return enter(nb, e);
-          if (onpointer) return;
+          if (!(followExits ?? !onpointer)) return;
           const t = tileAt(e);
           const exits = t ? exitsAt(t) : [];
           if (exits.length > 0) follow(exits.at(-1)!.exit);
@@ -988,6 +1071,17 @@
                 ></span>
               {/if}
               {o.arch}
+              {#if o.x !== shown.x || o.y !== shown.y}
+                <div class="attr part">
+                  part of a big object at
+                  <button
+                    class="link"
+                    onclick={() => (pinned = { x: o.x, y: o.y })}
+                  >
+                    {o.x}, {o.y}
+                  </button>
+                </div>
+              {/if}
               {#each o.attrs as [k, v], j (j)}
                 <div class="attr">{k} {v}</div>
               {/each}
@@ -1039,7 +1133,8 @@
         <p class="muted">
           Point at a tile to see what is on it (top first){onpointer
             ? ""
-            : "; click to keep it shown. Double-click an exit to follow it"}.
+            : "; click to keep it shown, or drag to move it. Double-click an exit to follow it"}.
+          Drag with the middle button to scroll.
         </p>
       {/if}
     </aside>

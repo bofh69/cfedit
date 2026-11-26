@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { MapView } from "../src/lib/api";
+import type { ArchIndex, MapView } from "../src/lib/api";
 import {
   archColour,
+  coverLookup,
   lineTiles,
   outOfBounds,
   tileStacks,
@@ -34,6 +35,60 @@ describe("tileStacks", () => {
 
   it("reports objects outside the map", () => {
     expect(outOfBounds(map).map((o) => o.arch)).toEqual(["lost"]);
+  });
+});
+
+describe("coverLookup", () => {
+  const index = {
+    commit: "x",
+    tile_size: 32,
+    arches: {
+      grass: { is_floor: true },
+      // A 2×2 house whose head is its top-left part.
+      house: { bounds: [0, 0, 1, 1] },
+    },
+    animations: {},
+    smooth_faces: {},
+  } as unknown as ArchIndex;
+  const big: MapView = {
+    ...map,
+    width: 3,
+    height: 3,
+    objects: [
+      { arch: "sign", x: 0, y: 0, attrs: [] },
+      { arch: "house", x: 0, y: 0, attrs: [] },
+      { arch: "torch", x: 0, y: 0, attrs: [] },
+      { arch: "chest", x: 1, y: 1, attrs: [] },
+      { arch: "grass", x: 1, y: 1, attrs: [] },
+      { arch: "rock", x: 2, y: 2, attrs: [] },
+    ],
+  };
+  const stacks = tileStacks(big);
+  const at = (x: number, y: number, i: ArchIndex | null = index) =>
+    coverLookup(big, stacks, i)(x, y).map((o) => o.arch);
+
+  it("adds big objects with a part on the tile, in drawing order", () => {
+    // Floors, other objects, then big objects, whatever the file order.
+    expect(at(1, 1)).toEqual(["grass", "chest", "house"]);
+    expect(at(0, 0)).toEqual(["sign", "torch", "house"]);
+    expect(at(2, 2)).toEqual(["rock"]);
+    expect(at(2, 0)).toEqual([]);
+  });
+
+  it("shows only the head tile's objects without an arch index", () => {
+    expect(at(1, 1, null)).toEqual(["chest", "grass"]);
+    expect(at(0, 0, null)).toEqual(["sign", "house", "torch"]);
+  });
+
+  it("includes parts of big objects whose head is off the map", () => {
+    const off: MapView = {
+      ...big,
+      objects: [{ arch: "house", x: -1, y: 0, attrs: [] }],
+    };
+    const look = coverLookup(off, tileStacks(off), index);
+    expect(look(0, 0).map((o) => o.arch)).toEqual(["house"]);
+    expect(look(0, 1).map((o) => o.arch)).toEqual(["house"]);
+    expect(look(1, 0)).toEqual([]);
   });
 });
 

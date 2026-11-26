@@ -1,7 +1,9 @@
 // The page shown lives in the URL hash so links and reloads work:
 // `#file=<path>` for a file in git, `#copy=<id>` for a private copy.
 // A file route can add `&at=<commit>` for an old version and `&x=..&y=..`
-// for a tile to point out, such as where an exit leads.
+// for a tile to point out, such as where an exit leads. `#admin=<tab>` is
+// the administration screen. (`#setup=<token>`, an invitation link, is
+// read by the sign-in screen before any route.)
 
 export type Route =
   | { kind: "none" }
@@ -13,7 +15,18 @@ export type Route =
       /** A tile to point out. */
       tile?: { x: number; y: number };
     }
-  | { kind: "copy"; id: number; tile?: { x: number; y: number } };
+  | { kind: "copy"; id: number; tile?: { x: number; y: number } }
+  | { kind: "admin"; tab: AdminTab };
+
+export const ADMIN_TABS = [
+  "users",
+  "groups",
+  "roles",
+  "grants",
+  "check",
+  "log",
+] as const;
+export type AdminTab = (typeof ADMIN_TABS)[number];
 
 function int(s: string | undefined): number | undefined {
   if (s === undefined || !/^-?\d+$/.test(s)) return undefined;
@@ -39,6 +52,11 @@ function tileOf(ps: Map<string, string>): { x: number; y: number } | undefined {
 
 export function parseHash(hash: string): Route {
   const h = hash.replace(/^#/, "");
+  if (h === "admin" || h.startsWith("admin=")) {
+    const tab = ADMIN_TABS.find((t) => t === h.slice(6));
+    return { kind: "admin", tab: tab ?? "users" };
+  }
+  if (h.startsWith("setup=")) return { kind: "none" };
   if (h.startsWith("copy=")) {
     const [first, ...rest] = h.slice(5).split("&");
     const id = Number.parseInt(first ?? "", 10);
@@ -76,6 +94,8 @@ export function formatRoute(r: Route): string {
     }
     case "copy":
       return `#copy=${r.id}` + (r.tile ? `&x=${r.tile.x}&y=${r.tile.y}` : "");
+    case "admin":
+      return `#admin=${r.tab}`;
   }
 }
 

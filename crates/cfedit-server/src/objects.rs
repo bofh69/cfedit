@@ -2,13 +2,14 @@
 //! types and examples,
 //! stored in the database rather than in git. Each belongs to a user and is
 //! private or shared; everyone sees their own and the shared ones, and only
-//! the owner can change or delete one (others copy it instead).
+//! the owner or an administrator can change or delete one (others copy it
+//! instead).
 //!
 //! The server keeps each definition as opaque JSON; the editor knows its
 //! shape.
 
 use crate::api::{ApiError, ApiResult, SharedState, bad_request};
-use crate::copies::LOCAL_USER;
+use crate::auth::CurrentUser;
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
@@ -60,9 +61,9 @@ pub struct EditorObject {
     pub data: Box<RawValue>,
 }
 
-impl TryFrom<Row> for EditorObject {
-    type Error = ApiError;
-    fn try_from(r: Row) -> ApiResult<Self> {
+impl EditorObject {
+    /// `user_id` is who asks, for [`EditorObject::mine`].
+    fn from_row(r: Row, user_id: i64) -> ApiResult<Self> {
         let data = RawValue::from_string(r.data).map_err(|_| {
             ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "stored data is not JSON")
         })?;
@@ -72,7 +73,7 @@ impl TryFrom<Row> for EditorObject {
             name: r.name,
             shared: r.shared,
             owner: r.owner,
-            mine: r.owner_id == LOCAL_USER,
+            mine: r.owner_id == user_id,
             version: r.version,
             created_at: r.created_at,
             updated_at: r.updated_at,
@@ -88,6 +89,7 @@ struct ListQuery {
 
 async fn list(
     State(state): State<SharedState>,
+    user: CurrentUser,
     Query(q): Query<ListQuery>,
 ) -> ApiResult<Json<Vec<EditorObject>>> {
     if let Some(k) = &q.kind
@@ -103,20 +105,20 @@ async fn list(
          AND o.deleted_at IS NULL \
          ORDER BY o.kind, o.name COLLATE NOCASE, o.id",
     )
-    .bind(LOCAL_USER)
+    .bind(user.id)
     .bind(&q.kind)
     .bind(&q.kind)
     .fetch_all(&state.store.pool)
     .await?;
     Ok(Json(
         rows.into_iter()
-            .map(EditorObject::try_from)
+            .map(|r| EditorObject::from_row(r, user.id))
             .collect::<ApiResult<_>>()?,
     ))
 }
 
 /// An object the current user can see, or 404.
-async fn load(state: &SharedState, id: i64) -> ApiResult<EditorObject> {
+async fn load(state: &SharedState, user: &CurrentUser, id: i64) -> ApiResult<EditorObject> {
     let row: Option<Row> = sqlx::query_as(
         "SELECT o.id, o.owner_id, u.display_name AS owner, o.kind, o.name, \
          o.shared, o.data, o.version, o.created_at, o.updated_at \
@@ -124,18 +126,19 @@ async fn load(state: &SharedState, id: i64) -> ApiResult<EditorObject> {
          WHERE o.id = ? AND (o.owner_id = ? OR o.shared = 1) AND o.deleted_at IS NULL",
     )
     .bind(id)
-    .bind(LOCAL_USER)
+    .bind(user.id)
     .fetch_optional(&state.store.pool)
     .await?;
-    row.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such editor object"))?
-        .try_into()
+    let row = row.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such editor object"))?;
+    EditorObject::from_row(row, user.id)
 }
 
 async fn show(
     State(state): State<SharedState>,
+    user: CurrentUser,
     Path(id): Path<i64>,
 ) -> ApiResult<Json<EditorObject>> {
-    Ok(Json(load(&state, id).await?))
+    Ok(Json(load(&state, &user, id).await?))
 }
 
 #[derive(Deserialize)]
@@ -165,6 +168,7 @@ fn check(name: &str, data: &RawValue) -> ApiResult<()> {
 
 async fn create(
     State(state): State<SharedState>,
+    user: CurrentUser,
     Json(o): Json<NewObject>,
 ) -> ApiResult<(StatusCode, Json<EditorObject>)> {
     if !KINDS.contains(&o.kind.as_str()) {
@@ -175,14 +179,14 @@ async fn create(
         "INSERT INTO editor_object (owner_id, kind, name, shared, data) \
          VALUES (?, ?, ?, ?, ?) RETURNING id",
     )
-    .bind(LOCAL_USER)
+    .bind(user.id)
     .bind(&o.kind)
     .bind(o.name.trim())
     .bind(o.shared)
     .bind(o.data.get())
     .fetch_one(&state.store.pool)
     .await?;
-    Ok((StatusCode::CREATED, Json(load(&state, id).await?)))
+    Ok((StatusCode::CREATED, Json(load(&state, &user, id).await?)))
 }
 
 #[derive(Deserialize)]
@@ -196,12 +200,13 @@ struct Update {
 
 async fn update(
     State(state): State<SharedState>,
+    user: CurrentUser,
     Path(id): Path<i64>,
     Json(u): Json<Update>,
 ) -> ApiResult<Json<EditorObject>> {
     check(&u.name, &u.data)?;
-    let current = load(&state, id).await?;
-    if !current.mine {
+    let current = load(&state, &user, id).await?;
+    if !current.mine && !user.is_admin {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "only the owner can change this; make a copy instead",
@@ -210,13 +215,12 @@ async fn update(
     let done = sqlx::query(
         "UPDATE editor_object SET name = ?, shared = ?, data = ?, version = version + 1, \
          updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') \
-         WHERE id = ? AND owner_id = ? AND version = ? AND deleted_at IS NULL",
+         WHERE id = ? AND version = ? AND deleted_at IS NULL",
     )
     .bind(u.name.trim())
     .bind(u.shared)
     .bind(u.data.get())
     .bind(id)
-    .bind(LOCAL_USER)
     .bind(u.version)
     .execute(&state.store.pool)
     .await?;
@@ -226,12 +230,16 @@ async fn update(
             "it was changed elsewhere; reload it and try again",
         ));
     }
-    Ok(Json(load(&state, id).await?))
+    Ok(Json(load(&state, &user, id).await?))
 }
 
-async fn remove(State(state): State<SharedState>, Path(id): Path<i64>) -> ApiResult<StatusCode> {
-    let current = load(&state, id).await?;
-    if !current.mine {
+async fn remove(
+    State(state): State<SharedState>,
+    user: CurrentUser,
+    Path(id): Path<i64>,
+) -> ApiResult<StatusCode> {
+    let current = load(&state, &user, id).await?;
+    if !current.mine && !user.is_admin {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
             "only the owner can delete this",
@@ -241,10 +249,9 @@ async fn remove(State(state): State<SharedState>, Path(id): Path<i64>) -> ApiRes
     // are purged now (and hourly).
     sqlx::query(
         "UPDATE editor_object SET deleted_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') \
-         WHERE id = ? AND owner_id = ?",
+         WHERE id = ?",
     )
     .bind(id)
-    .bind(LOCAL_USER)
     .execute(&state.store.pool)
     .await?;
     purge_deleted(&state.store.pool).await?;
@@ -266,14 +273,16 @@ pub async fn purge_deleted(pool: &sqlx::SqlitePool) -> Result<u64, sqlx::Error> 
 /// Undoes a deletion: the object comes back with its id and data.
 async fn restore(
     State(state): State<SharedState>,
+    user: CurrentUser,
     Path(id): Path<i64>,
 ) -> ApiResult<Json<EditorObject>> {
     let done = sqlx::query(
         "UPDATE editor_object SET deleted_at = NULL \
-         WHERE id = ? AND owner_id = ? AND deleted_at IS NOT NULL",
+         WHERE id = ? AND (owner_id = ? OR ?) AND deleted_at IS NOT NULL",
     )
     .bind(id)
-    .bind(LOCAL_USER)
+    .bind(user.id)
+    .bind(user.is_admin)
     .execute(&state.store.pool)
     .await?;
     if done.rows_affected() == 0 {
@@ -282,12 +291,13 @@ async fn restore(
             "nothing deleted to restore",
         ));
     }
-    Ok(Json(load(&state, id).await?))
+    Ok(Json(load(&state, &user, id).await?))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::copies::LOCAL_USER;
 
     #[tokio::test]
     async fn purges_only_objects_deleted_over_a_day_ago() {

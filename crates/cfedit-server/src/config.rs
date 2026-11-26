@@ -20,6 +20,19 @@ pub struct Config {
     /// Serve metrics in the Prometheus format at `/metrics`.
     #[serde(default = "default_true")]
     pub metrics: bool,
+    /// Run without accounts: every request that is not signed in acts as
+    /// the built-in administrator. Only for a single person on a trusted
+    /// machine, such as `scripts/run-local.sh`.
+    #[serde(default)]
+    pub single_user: bool,
+    /// Mark the session cookie `Secure`, so browsers send it over HTTPS
+    /// only. Set it when cfedit is served over HTTPS (behind a proxy).
+    #[serde(default)]
+    pub secure_cookies: bool,
+    /// The address users open cfedit at, e.g. `https://cfedit.example.org`,
+    /// used in the setup link printed for the first administrator. Default:
+    /// `http://` and the listen address.
+    pub public_url: Option<String>,
 }
 
 fn default_true() -> bool {

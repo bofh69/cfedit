@@ -42,7 +42,7 @@ async fn setup() -> (tempfile::TempDir, axum::Router) {
     git(repo, &["add", "."]);
     git(repo, &["commit", "-q", "-m", "Add test map"]);
     let config = Config::from_toml(&format!(
-        "data_dir = {:?}\n[[repository]]\nname = \"crossfire-maps\"\npath = {:?}\nmount = \"maps\"\n",
+        "single_user = true\ndata_dir = {:?}\n[[repository]]\nname = \"crossfire-maps\"\npath = {:?}\nmount = \"maps\"\n",
         dir.path().join("data").display().to_string(),
         repo.display().to_string()
     ))
@@ -155,7 +155,7 @@ async fn setup_arches() -> (tempfile::TempDir, axum::Router) {
     git(repo, &["add", "."]);
     git(repo, &["commit", "-q", "-m", "Add arches"]);
     let config = Config::from_toml(&format!(
-        "data_dir = {:?}\n[[repository]]\nname = \"crossfire-arch\"\npath = {:?}\nmount = \"arch\"\narches = true\n",
+        "single_user = true\ndata_dir = {:?}\n[[repository]]\nname = \"crossfire-arch\"\npath = {:?}\nmount = \"arch\"\narches = true\n",
         dir.path().join("data").display().to_string(),
         repo.display().to_string()
     ))

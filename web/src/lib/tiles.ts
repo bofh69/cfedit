@@ -1,7 +1,61 @@
 // Pure helpers for drawing a map without images: objects are grouped per
 // tile and each arch name gets a stable colour.
 
-import type { MapView, ObjectView } from "./api";
+import type { ArchIndex, MapView, ObjectView } from "./api";
+import { drawLayer } from "./faces";
+
+/**
+ * A lookup for the objects that cover a tile, bottom first: those whose
+ * head is there, and multi-part objects (a big face) with a part on it, in
+ * the order they are drawn (see `drawLayer`), so a big object is listed the
+ * same way on every tile it covers. The same rule as the editor's
+ * `objectsCovering`.
+ *
+ * Built once per map: which tiles each big object's parts lie on is worked
+ * out up front, so asking about a tile costs only that tile's objects (the
+ * exit markers ask about every tile).
+ */
+export function coverLookup(
+  map: MapView,
+  stacks: ObjectView[][],
+  index: ArchIndex | null,
+): (x: number, y: number) => ObjectView[] {
+  const head = (x: number, y: number) => stacks[y * map.width + x] ?? [];
+  if (!index) return head;
+  const order = new Map<ObjectView, number>();
+  /** Big objects on tiles other than their head's, by tile. */
+  const parts = new Map<number, ObjectView[]>();
+  map.objects.forEach((o, i) => {
+    order.set(o, i);
+    const b = index.arches[o.arch]?.bounds;
+    if (!b) return;
+    for (
+      let y = Math.max(0, o.y + b[1]);
+      y <= Math.min(map.height - 1, o.y + b[3]);
+      y++
+    )
+      for (
+        let x = Math.max(0, o.x + b[0]);
+        x <= Math.min(map.width - 1, o.x + b[2]);
+        x++
+      ) {
+        if (x === o.x && y === o.y) continue;
+        const k = y * map.width + x;
+        const list = parts.get(k);
+        if (list) list.push(o);
+        else parts.set(k, [o]);
+      }
+  });
+  const rank = (o: ObjectView) => drawLayer(o, index);
+  return (x, y) => {
+    const here = head(x, y);
+    const extra = parts.get(y * map.width + x);
+    const all = extra ? [...here, ...extra] : [...here];
+    return all.sort(
+      (a, b) => rank(a) - rank(b) || order.get(a)! - order.get(b)!,
+    );
+  };
+}
 
 /** Objects on each tile, bottom first, indexed by `y * width + x`. */
 export function tileStacks(map: MapView): ObjectView[][] {

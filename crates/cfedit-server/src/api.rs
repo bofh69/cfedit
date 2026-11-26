@@ -1,9 +1,12 @@
 //! The HTTP API under `/api/v1`.
 //!
-//! There are no user accounts yet: every file in the configured
-//! repositories is readable, and copies belong to one built-in local user.
+//! Every request except `/health`, sign-in and webhooks needs a signed-in
+//! user (see [`crate::auth`]); files are filtered and checked against the
+//! user's grants (see [`crate::access`]).
 
+use crate::access::Permission;
 use crate::archindex::{self, ArchIndex};
+use crate::auth::CurrentUser;
 use crate::paths::{is_hidden, valid_commit, valid_path};
 use crate::repo::{GitError, Repository};
 use axum::{
@@ -24,6 +27,11 @@ pub struct AppState {
     pub arch_index: tokio::sync::Mutex<Option<Arc<ArchIndex>>>,
     pub store: crate::store::Store,
     pub metrics: crate::metrics::Metrics,
+    /// Requests without a session act as user 1, an administrator.
+    pub single_user: bool,
+    /// Mark the session cookie `Secure`.
+    pub secure_cookies: bool,
+    pub login_failures: crate::auth::LoginFailures,
 }
 
 pub type SharedState = Arc<AppState>;
@@ -43,8 +51,13 @@ pub fn router(state: SharedState) -> Router {
         .route("/repositories/{name}/fetch", post(fetch))
         .route("/hooks/git/{name}", post(webhook))
         .route("/parse/map", post(parse_map))
+        .merge(crate::auth::router())
+        .merge(crate::admin::router())
+        .merge(crate::audit::router())
         .merge(crate::copies::router())
         .merge(crate::objects::router())
+        // Unknown API paths answer here, not with the web client's pages.
+        .fallback(|| async { ApiError::new(StatusCode::NOT_FOUND, "no such API endpoint") })
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
             crate::metrics::track,
@@ -175,7 +188,10 @@ struct RepositoryInfo {
     mount: String,
 }
 
-async fn repositories(State(state): State<SharedState>) -> Json<Vec<RepositoryInfo>> {
+async fn repositories(
+    State(state): State<SharedState>,
+    _user: CurrentUser,
+) -> Json<Vec<RepositoryInfo>> {
     Json(
         state
             .repositories
@@ -220,8 +236,10 @@ fn kind_of(path: &str) -> &'static str {
 
 async fn files(
     State(state): State<SharedState>,
+    user: CurrentUser,
     Query(q): Query<FilesQuery>,
 ) -> ApiResult<Json<FileList>> {
+    let access = user.access(&state).await?;
     let limit = q.limit.unwrap_or(5000).min(200_000);
     let prefix = q.prefix.unwrap_or_default();
     let needle = q.q.unwrap_or_default().to_lowercase();
@@ -230,7 +248,10 @@ async fn files(
     for repo in &state.repositories {
         for rel in repo.list_files().await? {
             let path = format!("{}/{rel}", repo.mount);
-            if !path.starts_with(&prefix) || !path.to_lowercase().contains(&needle) {
+            if !path.starts_with(&prefix)
+                || !path.to_lowercase().contains(&needle)
+                || !access.can(&path, Permission::Read)
+            {
                 continue;
             }
             if files.len() == limit {
@@ -248,10 +269,12 @@ async fn files(
 
 async fn content(
     State(state): State<SharedState>,
+    user: CurrentUser,
     Path(path): Path<String>,
     Query(q): Query<CommitQuery>,
 ) -> ApiResult<Response> {
     let (repo, rel) = resolve(&state, &path)?;
+    user.require(&state, &path, Permission::Read).await?;
     let bytes = repo.content(rel, q.commit()?).await?;
     Ok((
         [
@@ -270,20 +293,24 @@ struct HistoryQuery {
 
 async fn history(
     State(state): State<SharedState>,
+    user: CurrentUser,
     Path(path): Path<String>,
     Query(q): Query<HistoryQuery>,
 ) -> ApiResult<Response> {
     let (repo, rel) = resolve(&state, &path)?;
+    user.require(&state, &path, Permission::Read).await?;
     let entries = repo.history(rel, q.limit.unwrap_or(100).min(1000)).await?;
     Ok(Json(entries).into_response())
 }
 
 async fn map(
     State(state): State<SharedState>,
+    user: CurrentUser,
     Path(path): Path<String>,
     Query(q): Query<CommitQuery>,
 ) -> ApiResult<Response> {
     let (repo, rel) = resolve(&state, &path)?;
+    user.require(&state, &path, Permission::Read).await?;
     map_response(repo.content(rel, q.commit()?).await?)
 }
 
@@ -379,7 +406,13 @@ async fn arch_index(state: &AppState) -> ApiResult<Arc<ArchIndex>> {
     Ok(index)
 }
 
-async fn arches(State(state): State<SharedState>, headers: HeaderMap) -> ApiResult<Response> {
+/// The arch index and faces are what every map is drawn with, so any
+/// signed-in user may read them, as with [`face`] and [`arch_detail`].
+async fn arches(
+    State(state): State<SharedState>,
+    _user: CurrentUser,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
     let index = arch_index(&state).await?;
     let etag = format!("\"{}-{}\"", index.commit, archindex::INDEX_FORMAT);
     if headers
@@ -400,7 +433,11 @@ async fn arches(State(state): State<SharedState>, headers: HeaderMap) -> ApiResu
 
 /// Every face name with an image, and every animation's frames: what the
 /// arch and face editors offer and preview. Cached like the arch index.
-async fn face_index(State(state): State<SharedState>, headers: HeaderMap) -> ApiResult<Response> {
+async fn face_index(
+    State(state): State<SharedState>,
+    _user: CurrentUser,
+    headers: HeaderMap,
+) -> ApiResult<Response> {
     #[derive(Serialize)]
     struct FaceIndex<'a> {
         commit: &'a str,
@@ -445,6 +482,7 @@ struct ArchDetail {
 /// One arch's definition: what map objects of it inherit.
 async fn arch_detail(
     State(state): State<SharedState>,
+    _user: CurrentUser,
     Path(name): Path<String>,
 ) -> ApiResult<Response> {
     let index = arch_index(&state).await?;
@@ -503,6 +541,7 @@ struct FaceQuery {
 
 async fn face(
     State(state): State<SharedState>,
+    _user: CurrentUser,
     Path(face): Path<String>,
     Query(q): Query<FaceQuery>,
 ) -> ApiResult<Response> {
@@ -517,9 +556,9 @@ async fn face(
     let repo = arch_repo(&state);
     let bytes = repo.content(path, Some(&index.commit)).await?;
     let cache = if q.v.as_deref() == Some(index.commit.as_str()) {
-        "public, max-age=31536000, immutable"
+        "private, max-age=31536000, immutable"
     } else {
-        "public, max-age=300"
+        "private, max-age=300"
     };
     Ok((
         [
@@ -558,7 +597,11 @@ async fn run_update(repo: &Repository) -> ApiResult<Response> {
 }
 
 /// Fetches now and fast-forwards the checked-out branch.
-async fn fetch(State(state): State<SharedState>, Path(name): Path<String>) -> ApiResult<Response> {
+async fn fetch(
+    State(state): State<SharedState>,
+    _user: CurrentUser,
+    Path(name): Path<String>,
+) -> ApiResult<Response> {
     run_update(repository_by_name(&state, &name)?).await
 }
 
@@ -585,6 +628,6 @@ async fn webhook(
 }
 
 /// Parses map text sent by the client (e.g. unsaved edits) into the map view.
-async fn parse_map(body: Bytes) -> ApiResult<Response> {
+async fn parse_map(_user: CurrentUser, body: Bytes) -> ApiResult<Response> {
     map_response(body.to_vec())
 }

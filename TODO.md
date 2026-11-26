@@ -1,15 +1,11 @@
 # TODO
 
 What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
-Milestones 1 to 4 (formats and git, private copies, polish, content-type
-fill) are done apart from what is listed here.
+Milestones 1 to 5 (formats and git, private copies, polish, content-type
+fill, users and rights) are done apart from what is listed here.
 
 ## Milestones still to come
 
-- [ ] **5. Users and rights:** accounts, groups, roles, grants, an
-      effective-permission checker, audit log, and per-file text access.
-      Until then, every copy belongs to one built-in local user and the
-      server must only run on a trusted network.
 - [ ] **6. Review and commit:**
   - [ ] requests, with a visual and structural diff, comments and a
         single approval;
@@ -21,8 +17,24 @@ fill) are done apart from what is listed here.
 
 ## Left over from milestone 3 (polish)
 
-- [ ] OIDC sign-in. This needs users (milestone 5).
+- [ ] OIDC sign-in.
 - [ ] Export. This needs sync profiles (milestone 7).
+
+## Left over from milestone 5 (users and rights)
+
+- [ ] TOTP as a second sign-in step.
+- [ ] API tokens for sync agents and scripts: scoped to some of the user's
+      permissions, shown once, stored hashed, revocable one by one. Sync
+      (milestone 7) needs them.
+- [ ] Kinds in grants (`map`, `arch`, `text`, …), as in DESIGN.md.
+- [ ] Limit failed sign-ins per client address too (needs a trusted-proxy
+      setting for `X-Forwarded-For`); the per-name limit lets anyone lock
+      a known user out for 15 minutes.
+- [ ] Show administrators a user's sessions, not just "sign out
+      everywhere".
+- [ ] Metrics behind a token, once API tokens exist.
+- [ ] Hide the Edit buttons in the copy editor and copy list when the user
+      has lost `edit` on a path (the server already refuses the change).
 
 ## New editors (DESIGN.md, content model)
 
@@ -116,8 +128,9 @@ fill) are done apart from what is listed here.
 
 ## Tests
 
-- [ ] End-to-end tests with Playwright: start a copy, edit, save, undo,
-      fill, generate.
+- [ ] More end-to-end tests with Playwright (`web/e2e/`; the map viewer
+      is covered): start a copy, edit, save, undo, fill, generate; sign in,
+      invite a user, grant and check access.
 - [ ] Server tests:
   - [ ] rebase when the file was deleted in git;
   - [ ] the `/files` truncation limit;

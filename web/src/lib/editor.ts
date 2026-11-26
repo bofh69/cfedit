@@ -2,7 +2,7 @@
 // (or the same one when nothing changes), so callers can keep undo history.
 
 import type { ArchIndex } from "./api";
-import { isFloor } from "./faces";
+import { drawLayer, isFloor } from "./faces";
 import { MapDocument, MapObject } from "./mapdoc";
 
 /** Objects on tile (x, y), bottom first (file order). */
@@ -12,8 +12,10 @@ export function objectsAt(doc: MapDocument, x: number, y: number): MapObject[] {
 
 /**
  * The objects that cover (x, y), bottom first: those whose head is there,
- * and multi-part objects (a big face) with a part on that tile. Floors come
- * first, as they are drawn; otherwise file order.
+ * and multi-part objects (a big face) with a part on that tile, in the
+ * order they are drawn: floors, other objects, then multi-part objects
+ * (see `drawLayer`); otherwise file order. So a big object is listed the
+ * same way on every tile it covers.
  */
 export function objectsCovering(
   doc: MapDocument,
@@ -34,8 +36,9 @@ export function objectsCovering(
     );
   });
   if (!index) return here;
-  const floor = (o: MapObject) => (isFloor(o.view, index) ? 0 : 1);
-  return here.sort((a, b) => floor(a) - floor(b));
+  return here.sort(
+    (a, b) => drawLayer(a.view, index) - drawLayer(b.view, index),
+  );
 }
 
 function archIsFloor(arch: string, index: ArchIndex | null): boolean {

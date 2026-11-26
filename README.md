@@ -6,16 +6,17 @@ See [DESIGN.md](DESIGN.md) for the design.
 
 ## Status
 
-Milestone 1 (formats and git mirror) is done, most of milestone 2 (private copies and the map editor), and the first part of milestone 3 (editor objects):
+Milestones 1 to 5 are done, apart from what [TODO.md](TODO.md) lists: formats and the git mirror, private copies and the map editor, editor objects, content-type fill, and users and rights:
 
 - `crates/cf-formats`: lossless parser and serialiser for map and arch files. Every map in crossfire-maps and every `.arc` file in crossfire-arch parses and re-serialises byte for byte (checked in CI).
 - `crates/cfedit-server`:
   - a read-only API over git working clones: file list and search, file content at a commit, per-file history, a parsed map view, and an index of arches, faces, animations and smoothing built from crossfire-arch;
   - fetching from upstream with fast-forward of the checked-out branch: on an interval, on a signed push webhook (GitHub, GitLab or SourceForge), or on request;
   - private copies stored in SQLite plus a content-addressed blob store: start a copy from the branch head or any older commit (or a new file), save numbered versions (with a check that stops two tabs overwriting each other), restore an old version, discard, and bring in changes made in git since the copy started. Maps merge object by object (`cf_formats::merge_maps`), so edits to different objects, or objects added on both sides, never clash; other files use git's line merge. On a conflict nothing changes and the conflicting objects are listed.
-  - metrics in the Prometheus format at `/metrics`: API requests and their durations by route, copy versions saved (start, save, restore, rebase), conflicts when bringing in changes, copies and editor objects in the database, and git fetches per repository with the time of the last good one. Set `metrics = false` to turn it off.
-- `web`: a Svelte 5 + TypeScript + Vite client with a file tree (folders start collapsed; search shows matching files with their folders open), a resizable file panel, a map view drawn with the real arch images (multi-tile objects and floor smoothing included; a View menu holds the zoom, floor smoothing, exits and neighbouring maps; Ctrl+wheel zooms the map, whose view keeps its size at any zoom, hatched beyond the map's edge; only the tiles in view are drawn, so the biggest maps scroll and zoom smoothly), a tile inspector that shows where exits and teleporters lead (arrows on the same map; links to follow them to other maps, or double-click the exit; red rings for exits to maps that do not exist), the edges of the maps a tiled map joins onto (`tile_path_1`..`4`, as on the world maps) drawn dimmed around it, where double-clicking moves to that map in the viewer or to your copy of it in the editor, History and Source tabs under each file (read-only views of old versions from the history), arch files (`.arc`) as a form: each arch with its face and its animation playing frame by frame, the parts of multi-part arches, and its attributes laid out by object type with their descriptions (as tooltips; attributes the type does not list get fields too, described from the server's source; keys match whatever their case, as in the server; faces and animations are chosen from those in the same folder, or typed with suggestions, and names that do not exist are marked), `.face` files as a form (below), and a copy editor (the window title names the map or arch being edited) with:
-  - a visual map editor: select a tile or drag out an area (Shift adds, Ctrl takes away), or use the magic wand to select the objects with the same arch, group or object type as the top one (on an empty tile, the empty tiles around it; connected or across the whole map, stopping at walls like a fill; a wall piece selects the whole wall, round corners and through its doors and windows; only the picked objects are deleted, copied or moved); inspect tiles and edit object attributes in a form built from the object type schema (labels, descriptions, the arch's own values, checkboxes for flags, movement types, attack types and spell paths) or as raw attributes; edit an object's message and lore, and the map's notes and lore; edit inventories: pick an item to edit it like any object, add the brush to it, reorder items, and drag items into other items, into objects on the tile, or out onto the map; mirror and rotate the selection or a prefab before stamping it (wall pieces and directions turn with it); move what is selected with the Move tool (drag, or the arrow keys, which carry the objects over others without overwriting them until they stop; with other tools the arrow keys move the selection itself), copy, cut, paste (at the selection, or under the pointer when nothing is selected) and delete it; undo and redo put the selection back too; in the tile list, which also shows big objects on every tile they cover, Ctrl+click and Shift+click choose several objects (or Choose all), and only the chosen objects are copied, moved or deleted; drag the bar between the map and the panel to resize the panel (kept in the browser); paint (drag paints every tile; a floor replaces the tile's floor), lines and rectangles (Shift fills), erase (or right-click), flood fill on the floor layer or the top-object layer (inside a selection of several tiles it fills every area in it; Shift+F fills from the selection; floors fill the floor layer and other arches the top one; floor fills go under the black `blocked` squares but stop at walls, unless Stop at walls is off), pick an arch from the map (or Alt+click), an arch palette with search and recently used arches, map properties (name, size, region, difficulty; making the map smaller takes away empty columns or rows at the right or bottom, then the left or top, and only asks which part to keep when that is not enough, moving what stays and the entry point with it), and undo/redo;
+  - users and rights: local accounts with argon2id passwords, invitation and password-reset links (one-time, for 7 days), session cookies (`HttpOnly`, `SameSite=Strict`) with a CSRF token for every change, and a limit of 5 failed sign-ins per user name in 15 minutes. Groups (every user is in `everyone`), roles (named sets of rules; Viewer, Builder, Reviewer, Arch maintainer and Server operator to start with, and everyone is a Builder), and grants of `read`, `edit`, `submit`, `review`, `commit` and `grant` on path patterns (`maps/scorn/**`, `lib/config/*`, `lib/config/motd`) to a user or a group, allowed or denied. For each permission the most specific matching pattern wins; at a tie, deny beats allow; with no matching rule there is no access. Administrators may do everything. Users with `grant` on a pattern may change grants inside it. The server checks every request: the file list and file reads show only what the user may read (others get 404), starting or changing a copy needs `edit`, copies are private to their owner (administrators may look), and only the owner or an administrator changes an editor object. An access checker shows a user's permissions on a path and the rule behind each, and an audit log records sign-ins, failed sign-ins, password changes, account, group, role and grant changes, and copies started, discarded and brought up to date;
+  - metrics in the Prometheus format at `/metrics`: API requests and their durations by route, copy versions saved (start, save, restore, rebase), conflicts when bringing in changes, copies and editor objects in the database, and git fetches per repository with the time of the last good one. Set `metrics = false` to turn it off. They are not behind sign-in (scrapers have no account), so keep `/metrics` away from the public side of the proxy;
+- `web`: a sign-in screen (and one for choosing a password from an invitation link), an Administration screen for users, groups, roles, grants, checking access and the audit log, and a Svelte 5 + TypeScript + Vite client with a file tree (folders start collapsed; search shows matching files with their folders open), a resizable file panel, a map view drawn with the real arch images (multi-tile objects and floor smoothing included; a View menu holds the zoom, floor smoothing, exits and neighbouring maps; Ctrl+wheel zooms the map, whose view keeps its size at any zoom, hatched beyond the map's edge; only the tiles in view are drawn, so the biggest maps scroll and zoom smoothly), a tile inspector that shows where exits and teleporters lead (arrows on the same map; links to follow them to other maps, or double-click the exit; red rings for exits to maps that do not exist), the edges of the maps a tiled map joins onto (`tile_path_1`..`4`, as on the world maps) drawn dimmed around it, where double-clicking moves to that map in the viewer or to your copy of it in the editor, History and Source tabs under each file (read-only views of old versions from the history), arch files (`.arc`) as a form: each arch with its face and its animation playing frame by frame, the parts of multi-part arches, and its attributes laid out by object type with their descriptions (as tooltips; attributes the type does not list get fields too, described from the server's source; keys match whatever their case, as in the server; faces and animations are chosen from those in the same folder, or typed with suggestions, and names that do not exist are marked), `.face` files as a form (below), and a copy editor (the window title names the map or arch being edited) with:
+  - a visual map editor: select a tile or drag out an area (Shift adds, Ctrl takes away), or double-click an exit with the Select tool to open your copy of the map it leads to (offering to save first), or use the magic wand to select the objects with the same arch, group or object type as the top one (on an empty tile, the empty tiles around it; connected or across the whole map, stopping at walls like a fill; a wall piece selects the whole wall, round corners and through its doors and windows; only the picked objects are deleted, copied or moved); inspect tiles and edit object attributes in a form built from the object type schema (labels, descriptions, the arch's own values, checkboxes for flags, movement types, attack types and spell paths) or as raw attributes; edit an object's message and lore, and the map's notes and lore; edit inventories: pick an item to edit it like any object, add the brush to it, reorder items, and drag items into other items, into objects on the tile, or out onto the map; mirror and rotate the selection or a prefab before stamping it (wall pieces and directions turn with it); move what is selected with the Move tool (drag, or the arrow keys, which carry the objects over others without overwriting them until they stop; with other tools the arrow keys move the selection itself), copy, cut, paste (at the selection, or under the pointer when nothing is selected) and delete it; undo and redo put the selection back too; in the tile list, which also shows big objects on every tile they cover, Ctrl+click and Shift+click choose several objects (or Choose all), and only the chosen objects are copied, moved or deleted; drag the bar between the map and the panel to resize the panel (kept in the browser); paint (drag paints every tile; a floor replaces the tile's floor), lines and rectangles (Shift fills), erase (or right-click), flood fill on the floor layer or the top-object layer (inside a selection of several tiles it fills every area in it; Shift+F fills from the selection; floors fill the floor layer and other arches the top one; floor fills go under the black `blocked` squares but stop at walls, unless Stop at walls is off), pick an arch from the map (or Alt+click), an arch palette with search and recently used arches, map properties (name, size, region, difficulty; making the map smaller takes away empty columns or rows at the right or bottom, then the left or top, and only asks which part to keep when that is not enough, moving what stays and the entry point with it), and undo/redo;
   - editor objects, stored in the database (not in git), private or shared, in a Groups and a Prefabs tab next to the arches (their dialogs have undo and redo, and a deletion can be undone from the panel):
     - random groups: arches with weights (shown as percentages); Paint and Fill pick one per tile;
     - shape groups: 16 pieces, one per way of joining the four neighbours, so drawing gives corners, T pieces and crossings; erasing re-joins the neighbours; Fill re-tiles the walls in the selection (joining a rough wall, or swapping one wall style for another). The wall families in crossfire-arch (`bwall`, `dwall`, `stwall`, … 37 of them) are built in, and can be copied to change;
@@ -30,7 +31,7 @@ Milestone 1 (formats and git mirror) is done, most of milestone 2 (private copie
 
   The editor changes only the lines it touches: unchanged objects keep their exact text, and new objects are added at the end of the file. The browser has its own map model (`web/src/lib/mapdoc.ts`) instead of the WASM build of `cf-formats` that DESIGN.md plans; CI checks that it also round-trips every map in crossfire-maps.
 
-Not there yet: OIDC and export; users and permissions, reviews and commits, and sync ([TODO.md](TODO.md) lists everything left). Copies all belong to one built-in local user, and every file is readable by anyone who can reach the server, so run it only on a trusted network for now.
+Not there yet: OIDC, TOTP, API tokens and export; reviews and commits, and sync ([TODO.md](TODO.md) lists everything left).
 
 ## Running it
 
@@ -40,7 +41,7 @@ You need Rust (stable), Node.js 22 and git, plus git clones of crossfire-maps an
 scripts/run-local.sh
 ```
 
-This installs the web client's dependencies, builds the client and the server, writes a config to `target/run-local.toml`, and serves everything on http://127.0.0.1:8080/.
+This installs the web client's dependencies, builds the client and the server, writes a config to `target/run-local.toml`, and serves everything on http://127.0.0.1:8080/. It runs in single-user mode (no sign-in; you are the administrator); `MULTI_USER=1` runs it with accounts instead.
 
 ```bash
 scripts/run-local.sh --dev
@@ -52,12 +53,33 @@ Other options: `--clone` clones missing map/arch repositories, `CF_MAPS_DIR` and
 
 To run it by hand instead, copy `cfedit.example.toml` to `cfedit.toml`, set the repository paths, build the client with `npm ci && npm run build` in `web/`, and run `cargo run -p cfedit-server -- cfedit.toml`.
 
+With accounts (the default), the first start prints a link in the log for the first administrator to choose a password:
+
+```
+WARN cfedit_server::auth: no administrator can sign in yet; set a password for user `local` within 7 days at http://127.0.0.1:8080/#setup=…
+```
+
+Open it, choose a password, and sign in as `local` (rename the account under Administration → Users if you like). The link is printed again at every start until an administrator has a password. Set `public_url` so the link has the address people use, and `secure_cookies = true` when cfedit is served over HTTPS.
+
 ## API (so far)
 
 | Method and path | Returns |
 | --- | --- |
+| `POST /api/v1/auth/login`, `POST /api/v1/auth/logout` | Sign in (`{"name", "password"}`; sets the session cookie and returns the user with its `csrf` token) and out |
+| `GET /api/v1/auth/me` | The signed-in user, with `csrf`, `is_admin`, `can_grant` and `single_user`; 401 when signed out |
+| `POST /api/v1/auth/setup` | `{"token", "password"}`: follow an invitation or reset link, and sign in |
+| `POST /api/v1/auth/password` | `{"current", "new"}`: change your password (ends your other sessions) |
+| `GET /api/v1/auth/permissions?path=` | Your permissions on a path |
+| `GET`, `POST /api/v1/users`; `PUT`, `DELETE /api/v1/users/{id}` | Administrators: list, add (returns a `setup_token` for the invitation link), change (name, display name, git name and e-mail, administrator, disabled, groups) and delete users. Deleting is refused for users who own copies or editor objects (disable them instead), for yourself and for the last administrator |
+| `POST /api/v1/users/{id}/setup-link`, `POST /api/v1/users/{id}/sign-out` | Administrators: a new invitation or password-reset link; end all of a user's sessions |
+| `GET`, `POST /api/v1/groups`; `PUT`, `DELETE /api/v1/groups/{id}` | Administrators: groups and their members |
+| `GET`, `POST /api/v1/roles`; `PUT`, `DELETE /api/v1/roles/{id}` | Administrators: roles with their rules and the users and groups they are assigned to |
+| `GET`, `POST /api/v1/grants`; `DELETE /api/v1/grants/{id}` | Grants (`{"user_id" or "group_id", "pattern", "permissions", "effect"}`), for administrators, and for users with `grant` on patterns inside theirs |
+| `GET /api/v1/principals` | Users and groups to grant to |
+| `GET /api/v1/permissions/effective?user=&path=` | Each permission a user has on a path, and the grant or role rule that decided it |
+| `GET /api/v1/events?path=&actor=&since=&before=&limit=` | Administrators: the audit log, newest first (`path` ending in `/` for everything under it) |
 | `GET /api/v1/repositories` | Configured repositories and their mount names |
-| `GET /api/v1/files?prefix=&q=&limit=` | Files at the branch head, filtered by prefix and substring |
+| `GET /api/v1/files?prefix=&q=&limit=` | Files at the branch head that you may read, filtered by prefix and substring |
 | `GET /api/v1/content/{path}?commit=` | Raw file bytes (default: branch head) |
 | `GET /api/v1/history/{path}?limit=` | Commits that changed the file, newest first |
 | `GET /api/v1/map/{path}?commit=` | Parsed map: header, size and objects with inventories |
@@ -78,7 +100,7 @@ To run it by hand instead, copy `cfedit.example.toml` to `cfedit.toml`, set the 
 | `GET`, `PUT`, `DELETE /api/v1/editor-objects/{id}` | Show, change (`{"name", "shared", "data", "version"}`; 409 if changed elsewhere) or delete one; only the owner may change or delete |
 | `POST /api/v1/editor-objects/{id}/restore` | Undo a deletion: the object comes back with its id (deleted objects are purged after a day) |
 
-These paths differ from the sketch in DESIGN.md (`/files/{path}/content` and so on), because a path parameter that can hold slashes has to come last in the route.
+Every request except `/health`, sign-in and webhooks needs a session (or single-user mode), and every request that changes something needs the `X-CSRF-Token` header. These paths differ from the sketch in DESIGN.md (`/files/{path}/content` and so on), because a path parameter that can hold slashes has to come last in the route.
 
 ## The object type schema
 
@@ -96,6 +118,16 @@ CF_MAPS_DIR=/path/to/crossfire-maps CF_ARCH_DIR=/path/to/crossfire-arch \
   cargo test --release -p cf-formats --test round_trip -- --nocapture
 cd web && npm run check && npm test
 ```
+
+End-to-end tests run the real server and client in Chromium and Firefox with Playwright (`web/e2e/`). They build both, make small fixture repositories of maps and arches, and start the server in single-user mode on port 8790 (`E2E_PORT` changes it):
+
+```bash
+cd web
+npx playwright install chromium firefox   # once
+npm run e2e
+```
+
+They cover the map viewer (the tile list, pinning and dragging the pin, big objects, following exits by double-click, the View menu, scrolling with the middle button) and, in the map editor, scrolling and following exits.
 
 ## License
 

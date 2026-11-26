@@ -42,6 +42,16 @@ export function isMultiPart(o: ObjectView, index: ArchIndex): boolean {
 }
 
 /**
+ * The layer a map object is drawn in: floors (0), then other single-tile
+ * objects (1), then multi-part objects (2), whose big images go over
+ * everything so the tiles after them do not paint over them. Within a
+ * layer, file order.
+ */
+export function drawLayer(o: ObjectView, index: ArchIndex): 0 | 1 | 2 {
+  return isFloor(o, index) ? 0 : isMultiPart(o, index) ? 2 : 1;
+}
+
+/**
  * Loads face images once per face. `onload` is called whenever an image
  * finishes, so the caller can redraw.
  */

@@ -1,7 +1,11 @@
 //! cfedit server library: configuration, git access and the HTTP API.
 
+pub mod access;
+pub mod admin;
 pub mod api;
 pub mod archindex;
+pub mod audit;
+pub mod auth;
 pub mod config;
 pub mod copies;
 pub mod metrics;
@@ -56,11 +60,21 @@ pub async fn app(config: &config::Config) -> anyhow::Result<Router> {
             }
         });
     }
+    if !config.single_user {
+        let base = config
+            .public_url
+            .clone()
+            .unwrap_or_else(|| format!("http://{}", config.listen));
+        auth::bootstrap(&store.pool, base.trim_end_matches('/')).await?;
+    }
     let state = Arc::new(api::AppState {
         repositories,
         arch_index: Default::default(),
         store,
         metrics: Default::default(),
+        single_user: config.single_user,
+        secure_cookies: config.secure_cookies,
+        login_failures: Default::default(),
     });
     let mut app = Router::new().nest("/api/v1", api::router(state.clone()));
     if config.metrics {

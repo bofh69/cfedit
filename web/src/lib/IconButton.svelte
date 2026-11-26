@@ -121,6 +121,12 @@
     visibility: visible;
     transition-delay: 0.25s;
   }
+  /* An open menu covers the tooltip's place; the tooltip would hide it. */
+  .wrap:hover button[aria-expanded="true"] + .tip,
+  button[aria-expanded="true"]:focus-visible + .tip {
+    opacity: 0;
+    visibility: hidden;
+  }
   kbd {
     margin-left: 6px;
     padding: 0 4px;

@@ -1,0 +1,176 @@
+<script lang="ts">
+  // The signed-in user's name in the header, with administration, a
+  // password change and signing out.
+  import { changePassword, logout } from "./admin";
+  import { go, mayLeave, parseHash } from "./route";
+  import { session } from "./session.svelte";
+
+  let dialog: HTMLDialogElement | undefined = $state();
+  let current = $state("");
+  let next = $state("");
+  let again = $state("");
+  let error = $state<string | null>(null);
+  let done = $state(false);
+
+  let me = $derived(session.me);
+
+  function openPassword() {
+    current = next = again = "";
+    error = null;
+    done = false;
+    dialog?.showModal();
+  }
+
+  async function submit(e: SubmitEvent) {
+    e.preventDefault();
+    error = null;
+    if (next !== again) {
+      error = "The two new passwords differ.";
+      return;
+    }
+    try {
+      await changePassword(current, next);
+      done = true;
+    } catch (err) {
+      error = (err as Error).message;
+    }
+  }
+
+  async function signOut() {
+    // Unsaved edits would be lost: ask, as leaving a copy does.
+    if (!mayLeave(parseHash(location.hash), { kind: "none" })) return;
+    try {
+      await logout();
+    } catch {
+      // Gone already; the sign-in screen shows either way.
+      session.me = null;
+    }
+  }
+</script>
+
+{#if me}
+  <div class="account">
+    {#if me.single_user}
+      <span class="muted">single-user mode</span>
+    {/if}
+    {#if me.is_admin || me.can_grant}
+      <button
+        class="link"
+        onclick={() =>
+          go({ kind: "admin", tab: me.is_admin ? "users" : "grants" })}
+      >
+        Administration
+      </button>
+    {/if}
+    {#if !me.single_user}
+      <span title={me.name}>{me.display_name}</span>
+      <button class="link" onclick={openPassword}>Change password</button>
+      <button class="link" onclick={signOut}>Sign out</button>
+    {/if}
+  </div>
+{/if}
+
+<dialog bind:this={dialog} aria-labelledby="pw-title">
+  <form onsubmit={submit}>
+    <h2 id="pw-title">Change password</h2>
+    {#if done}
+      <p role="status">Your password is changed. Other sessions were ended.</p>
+      <button type="button" class="primary" onclick={() => dialog?.close()}>
+        Close
+      </button>
+    {:else}
+      <label>
+        Current password
+        <input
+          type="password"
+          bind:value={current}
+          autocomplete="current-password"
+          required
+        />
+      </label>
+      <label>
+        New password
+        <input
+          type="password"
+          bind:value={next}
+          autocomplete="new-password"
+          minlength="8"
+          required
+        />
+      </label>
+      <label>
+        The new password again
+        <input
+          type="password"
+          bind:value={again}
+          autocomplete="new-password"
+          required
+        />
+      </label>
+      {#if error}<p class="error" role="alert">{error}</p>{/if}
+      <div class="buttons">
+        <button class="primary">Change</button>
+        <button type="button" onclick={() => dialog?.close()}>Cancel</button>
+      </div>
+    {/if}
+  </form>
+</dialog>
+
+<style>
+  .account {
+    margin-left: auto;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: baseline;
+  }
+  .link {
+    border: 0;
+    background: none;
+    padding: 0;
+    color: var(--accent);
+  }
+  .link:hover {
+    text-decoration: underline;
+  }
+  .muted {
+    color: var(--muted);
+  }
+  dialog {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--panel);
+    color: var(--text);
+    width: min(340px, calc(100vw - 32px));
+  }
+  form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  h2 {
+    font-size: 16px;
+    margin: 0;
+  }
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  input {
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--bg);
+  }
+  .buttons {
+    display: flex;
+    gap: 8px;
+  }
+  .error {
+    color: #c0392b;
+  }
+  p {
+    margin: 0;
+  }
+</style>

@@ -13,6 +13,7 @@
     type HistoryEntry,
     type MapView,
   } from "./api";
+  import { myPermissions } from "./admin";
   import { formatRoute, go } from "./route";
 
   let {
@@ -36,7 +37,9 @@
     | { kind: "text"; text: string }
     | { kind: "image" };
 
-  let shown = $state<Shown | null>(null);
+  // Raw: the file is replaced whole, never changed in place, and a deep
+  // proxy over every object of a big map makes reading it slow.
+  let shown = $state.raw<Shown | null>(null);
   let history = $state<HistoryEntry[]>([]);
   let error = $state<string | null>(null);
   /** The tab below the file; kept while moving between files. */
@@ -111,6 +114,21 @@
 
   /** Your open copy of this file, if you have one. */
   let myCopy = $state<number | null>(null);
+  /** Whether the user may start a copy of this file. */
+  let canEdit = $state(false);
+  $effect(() => {
+    const p = path;
+    let live = true;
+    canEdit = false;
+    myPermissions(p)
+      .then((ps) => {
+        if (live) canEdit = ps.includes("edit");
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  });
   $effect(() => {
     const p = path;
     myCopy = null;
@@ -148,7 +166,7 @@
     >
       Open my copy
     </button>
-  {:else if shown && !loading && shown.kind !== "image"}
+  {:else if shown && !loading && shown.kind !== "image" && canEdit}
     <button class="primary" disabled={starting} onclick={() => edit(at)}>
       {at ? "Edit this version" : "Edit (start a private copy)"}
     </button>
@@ -258,7 +276,7 @@
                 View
               </a>
             {/if}
-            {#if i > 0 && shown && shown.kind !== "image"}
+            {#if i > 0 && shown && shown.kind !== "image" && canEdit}
               <!-- One open copy per file: finish or discard it before
                    starting one at another version. -->
               <button

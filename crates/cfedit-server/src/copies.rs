@@ -1,9 +1,14 @@
 //! Private copies: a user's working version of one file, started from a git
 //! commit (or empty for a new file), with numbered saved versions.
 //!
-//! Until accounts exist every copy belongs to the built-in local user.
+//! Copies are private: only the owner sees and changes theirs, and
+//! administrators may look at anyone's. Starting a copy, and every change
+//! to it, needs `edit` on its path.
 
+use crate::access::Permission;
 use crate::api::{ApiError, ApiResult, SharedState, bad_request, resolve};
+use crate::audit;
+use crate::auth::CurrentUser;
 use crate::paths::valid_commit;
 use axum::{
     Json, Router,
@@ -15,7 +20,8 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 
-/// The owner of every copy until there are user accounts.
+/// The built-in user that owned everything before accounts existed, and
+/// that requests act as in single-user mode.
 pub const LOCAL_USER: i64 = 1;
 
 /// Largest file a copy may hold.
@@ -42,8 +48,12 @@ const MAX_OVERLAY: usize = 1024 * 1024;
 
 /// The content-type overlay painted on a copy, as the editor saved it
 /// (JSON), or `{}` when none was saved.
-async fn overlay(State(state): State<SharedState>, Path(id): Path<i64>) -> ApiResult<Response> {
-    load_copy(&state, id).await?;
+async fn overlay(
+    State(state): State<SharedState>,
+    user: CurrentUser,
+    Path(id): Path<i64>,
+) -> ApiResult<Response> {
+    load_copy(&state, &user, id, Use::Look).await?;
     let data: Option<String> =
         sqlx::query_scalar("SELECT data FROM copy_overlay WHERE copy_id = ?")
             .bind(id)
@@ -60,10 +70,11 @@ async fn overlay(State(state): State<SharedState>, Path(id): Path<i64>) -> ApiRe
 /// the editor knows its shape.
 async fn set_overlay(
     State(state): State<SharedState>,
+    user: CurrentUser,
     Path(id): Path<i64>,
     body: Bytes,
 ) -> ApiResult<StatusCode> {
-    let copy = load_copy(&state, id).await?;
+    let copy = load_copy(&state, &user, id, Use::Change).await?;
     require_open(&copy)?;
     if body.len() > MAX_OVERLAY {
         return Err(ApiError::new(
@@ -127,18 +138,50 @@ fn not_found() -> ApiError {
     ApiError::new(StatusCode::NOT_FOUND, "no such copy")
 }
 
-async fn load_copy(state: &SharedState, id: i64) -> ApiResult<CopyInfo> {
-    let mut copy: CopyInfo = sqlx::query_as(
-        "SELECT id, path, origin_commit, state, created_at, updated_at
-         FROM copy WHERE id = ? AND owner_id = ?",
+/// What a handler does with a copy.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Use {
+    /// Read it: the owner, or an administrator.
+    Look,
+    /// Change it: the owner, who still has `edit` on its path.
+    Change,
+    /// Discard it: the owner.
+    Discard,
+}
+
+/// A copy the user may use as asked, or 404 (403 when the owner has lost
+/// `edit` on the path).
+async fn load_copy(
+    state: &SharedState,
+    user: &CurrentUser,
+    id: i64,
+    usage: Use,
+) -> ApiResult<CopyInfo> {
+    let row: Option<(i64, CopyInfo)> = sqlx::query_as::<_, CopyRow>(
+        "SELECT owner_id, id, path, origin_commit, state, created_at, updated_at
+         FROM copy WHERE id = ?",
     )
     .bind(id)
-    .bind(LOCAL_USER)
     .fetch_optional(&state.store.pool)
     .await?
-    .ok_or_else(not_found)?;
+    .map(|r| (r.owner_id, r.copy));
+    let (owner, mut copy) = row.ok_or_else(not_found)?;
+    let mine = owner == user.id;
+    if !mine && !(usage == Use::Look && user.is_admin) {
+        return Err(not_found());
+    }
+    if usage == Use::Change {
+        user.require(state, &copy.path, Permission::Edit).await?;
+    }
     copy.current = current_version(state, id).await?;
     Ok(copy)
+}
+
+#[derive(sqlx::FromRow)]
+struct CopyRow {
+    owner_id: i64,
+    #[sqlx(flatten)]
+    copy: CopyInfo,
 }
 
 async fn current_version(state: &SharedState, id: i64) -> ApiResult<Option<VersionInfo>> {
@@ -213,13 +256,15 @@ struct CreateCopy {
 
 async fn create(
     State(state): State<SharedState>,
+    user: CurrentUser,
     Json(req): Json<CreateCopy>,
 ) -> ApiResult<Response> {
     let (repo, rel) = resolve(&state, &req.path)?;
+    user.require(&state, &req.path, Permission::Edit).await?;
     let existing: Option<i64> = sqlx::query_scalar(
         "SELECT id FROM copy WHERE owner_id = ? AND path = ? AND state != 'committed'",
     )
-    .bind(LOCAL_USER)
+    .bind(user.id)
     .bind(&req.path)
     .fetch_optional(&state.store.pool)
     .await?;
@@ -268,7 +313,7 @@ async fn create(
     let inserted: Result<i64, sqlx::Error> = sqlx::query_scalar(
         "INSERT INTO copy (owner_id, path, origin_commit) VALUES (?, ?, ?) RETURNING id",
     )
-    .bind(LOCAL_USER)
+    .bind(user.id)
     .bind(&req.path)
     .bind(&origin)
     .fetch_one(&mut *tx)
@@ -279,7 +324,7 @@ async fn create(
             let id: Option<i64> = sqlx::query_scalar(
                 "SELECT id FROM copy WHERE owner_id = ? AND path = ? AND state != 'committed'",
             )
-            .bind(LOCAL_USER)
+            .bind(user.id)
             .bind(&req.path)
             .fetch_optional(&state.store.pool)
             .await?;
@@ -303,16 +348,28 @@ async fn create(
     .await?;
     tx.commit().await?;
     state.metrics.version_saved("start");
-    Ok((StatusCode::CREATED, Json(load_copy(&state, id).await?)).into_response())
+    audit::record(
+        &state.store.pool,
+        Some(&user),
+        "copy_started",
+        Some(&req.path),
+        serde_json::json!({ "copy": id, "origin_commit": origin }),
+    )
+    .await;
+    let copy = load_copy(&state, &user, id, Use::Look).await?;
+    Ok((StatusCode::CREATED, Json(copy)).into_response())
 }
 
-async fn list(State(state): State<SharedState>) -> ApiResult<Json<Vec<CopyInfo>>> {
+async fn list(
+    State(state): State<SharedState>,
+    user: CurrentUser,
+) -> ApiResult<Json<Vec<CopyInfo>>> {
     let mut copies: Vec<CopyInfo> = sqlx::query_as(
         "SELECT id, path, origin_commit, state, created_at, updated_at
          FROM copy WHERE owner_id = ? AND state != 'committed'
          ORDER BY updated_at DESC, id DESC",
     )
-    .bind(LOCAL_USER)
+    .bind(user.id)
     .fetch_all(&state.store.pool)
     .await?;
     for c in &mut copies {
@@ -336,9 +393,10 @@ struct CopyDetail {
 
 async fn show(
     State(state): State<SharedState>,
+    user: CurrentUser,
     Path(id): Path<i64>,
 ) -> ApiResult<Json<CopyDetail>> {
-    let copy = load_copy(&state, id).await?;
+    let copy = load_copy(&state, &user, id, Use::Look).await?;
     let versions = sqlx::query_as(
         "SELECT number, size, message, created_at, blob_sha256 FROM copy_version
          WHERE copy_id = ? ORDER BY number DESC",
@@ -366,19 +424,31 @@ async fn show(
     }))
 }
 
-async fn discard(State(state): State<SharedState>, Path(id): Path<i64>) -> ApiResult<StatusCode> {
+async fn discard(
+    State(state): State<SharedState>,
+    user: CurrentUser,
+    Path(id): Path<i64>,
+) -> ApiResult<StatusCode> {
+    let copy = load_copy(&state, &user, id, Use::Discard).await?;
     let done = sqlx::query("DELETE FROM copy WHERE id = ? AND owner_id = ? AND state = 'open'")
         .bind(id)
-        .bind(LOCAL_USER)
+        .bind(user.id)
         .execute(&state.store.pool)
         .await?;
     if done.rows_affected() == 0 {
-        load_copy(&state, id).await?;
         return Err(ApiError::new(
             StatusCode::CONFLICT,
             "only open copies can be discarded",
         ));
     }
+    audit::record(
+        &state.store.pool,
+        Some(&user),
+        "copy_discarded",
+        Some(&copy.path),
+        serde_json::json!({ "copy": id }),
+    )
+    .await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -407,10 +477,12 @@ fn bytes_response(bytes: Vec<u8>, path: &str) -> Response {
 
 async fn version_bytes(
     state: &SharedState,
+    user: &CurrentUser,
     id: i64,
     number: Option<i64>,
+    usage: Use,
 ) -> ApiResult<(CopyInfo, Vec<u8>)> {
-    let copy = load_copy(state, id).await?;
+    let copy = load_copy(state, user, id, usage).await?;
     let sha: Option<String> = match number {
         Some(n) => {
             sqlx::query_scalar(
@@ -430,17 +502,19 @@ async fn version_bytes(
 
 async fn current_content(
     State(state): State<SharedState>,
+    user: CurrentUser,
     Path(id): Path<i64>,
 ) -> ApiResult<Response> {
-    let (copy, bytes) = version_bytes(&state, id, None).await?;
+    let (copy, bytes) = version_bytes(&state, &user, id, None, Use::Look).await?;
     Ok(bytes_response(bytes, &copy.path))
 }
 
 async fn version_content(
     State(state): State<SharedState>,
+    user: CurrentUser,
     Path((id, number)): Path<(i64, i64)>,
 ) -> ApiResult<Response> {
-    let (copy, bytes) = version_bytes(&state, id, Some(number)).await?;
+    let (copy, bytes) = version_bytes(&state, &user, id, Some(number), Use::Look).await?;
     Ok(bytes_response(bytes, &copy.path))
 }
 
@@ -451,10 +525,11 @@ struct VersionQuery {
 
 async fn map(
     State(state): State<SharedState>,
+    user: CurrentUser,
     Path(id): Path<i64>,
     Query(q): Query<VersionQuery>,
 ) -> ApiResult<Response> {
-    let (_, bytes) = version_bytes(&state, id, q.version).await?;
+    let (_, bytes) = version_bytes(&state, &user, id, q.version, Use::Look).await?;
     crate::api::map_response(bytes)
 }
 
@@ -468,12 +543,13 @@ struct SaveQuery {
 /// so two tabs cannot silently overwrite each other.
 async fn save(
     State(state): State<SharedState>,
+    user: CurrentUser,
     Path(id): Path<i64>,
     Query(q): Query<SaveQuery>,
     headers: HeaderMap,
     body: Bytes,
 ) -> ApiResult<Response> {
-    let copy = load_copy(&state, id).await?;
+    let copy = load_copy(&state, &user, id, Use::Change).await?;
     require_open(&copy)?;
     let current = copy.current.as_ref().map_or(0, |v| v.number);
     let expected = headers
@@ -521,10 +597,11 @@ struct RestoreRequest {
 /// Makes an old version current by saving its content as a new version.
 async fn restore(
     State(state): State<SharedState>,
+    user: CurrentUser,
     Path(id): Path<i64>,
     Json(req): Json<RestoreRequest>,
 ) -> ApiResult<Response> {
-    let (copy, bytes) = version_bytes(&state, id, Some(req.version)).await?;
+    let (copy, bytes) = version_bytes(&state, &user, id, Some(req.version), Use::Change).await?;
     require_open(&copy)?;
     let current = copy.current.as_ref().map_or(0, |v| v.number);
     if req.version == current {
@@ -556,8 +633,12 @@ struct RebaseResult {
 /// Brings the changes made to the file in git since the copy started into
 /// the copy (a three-way merge), and moves the copy's starting point to the
 /// branch head. Refuses, changing nothing, when the changes conflict.
-async fn rebase(State(state): State<SharedState>, Path(id): Path<i64>) -> ApiResult<Response> {
-    let (copy, ours) = version_bytes(&state, id, None).await?;
+async fn rebase(
+    State(state): State<SharedState>,
+    user: CurrentUser,
+    Path(id): Path<i64>,
+) -> ApiResult<Response> {
+    let (copy, ours) = version_bytes(&state, &user, id, None, Use::Change).await?;
     require_open(&copy)?;
     let (repo, rel) = resolve(&state, &copy.path)?;
     let head = repo.head().await?;
@@ -657,6 +738,14 @@ async fn rebase(State(state): State<SharedState>, Path(id): Path<i64>) -> ApiRes
         .bind(id)
         .execute(&state.store.pool)
         .await?;
+    audit::record(
+        &state.store.pool,
+        Some(&user),
+        "copy_rebased",
+        Some(&copy.path),
+        serde_json::json!({ "copy": id, "onto": head }),
+    )
+    .await;
     Ok(Json(RebaseResult {
         origin_commit: head,
         version,

@@ -1,0 +1,321 @@
+// The map viewer and editor in a real browser, against the fixture maps in
+// e2e/server.mjs. Tile positions below are the fixture's.
+
+import { expect, test, type Page } from "@playwright/test";
+
+/** Opens a map in the viewer and waits until its arches are known. */
+async function openMap(page: Page, path: string) {
+  const url = `/#file=${encodeURIComponent(path)}`;
+  if (page.url() === "about:blank") {
+    // Exits and big objects are only known once the arch index is in.
+    const index = page.waitForResponse((r) =>
+      r.url().endsWith("/api/v1/arches"),
+    );
+    await page.goto(url);
+    await index;
+  } else {
+    // Only the hash changes: the page stays, and so does its arch index.
+    await page.goto(url);
+  }
+  await loaded(page, path);
+}
+
+/**
+ * Waits until `path` is the map shown. The heading changes at once, but
+ * the previous map stays drawn until the new one has loaded; its size line
+ * only shows then.
+ */
+async function loaded(page: Page, path: string) {
+  await expect(page.getByRole("heading", { name: path })).toBeVisible();
+  await expect(page.getByText(/^\d+ × \d+, \d+ objects$/)).toBeVisible();
+  await expect(page.locator(".scroll canvas")).toBeVisible();
+}
+
+/** The middle of tile (x, y) on the page, for a map `width` tiles wide. */
+async function tile(page: Page, width: number, x: number, y: number) {
+  const box = await page.locator(".scroll .area").boundingBox();
+  if (!box) throw new Error("no map area");
+  const size = box.width / width;
+  return { x: box.x + (x + 0.5) * size, y: box.y + (y + 0.5) * size };
+}
+
+const inspector = (page: Page) => page.locator("aside");
+/** The tile list's arch names, top first. */
+const listed = (page: Page) =>
+  inspector(page)
+    .locator("ol > li")
+    .evaluateAll((lis) =>
+      lis.map((li) => (li as HTMLElement).innerText.split("\n")[0]!.trim()),
+    );
+
+test.describe("map viewer", () => {
+  test("shows the map with its name, size and objects", async ({ page }) => {
+    await openMap(page, "maps/test/start");
+    // 30 floors, the exit, the cart, the chest, the tower and 6 walls.
+    await expect(page.getByText("6 × 5, 40 objects")).toBeVisible();
+    await expect(page.getByText("Start", { exact: true })).toBeVisible();
+  });
+
+  test("lists what is on the tile under the pointer", async ({ page }) => {
+    await openMap(page, "maps/test/start");
+    const t = await tile(page, 6, 4, 3);
+    await page.mouse.move(t.x, t.y);
+    await expect(inspector(page).getByRole("heading")).toHaveText(/Tile 4, 3/);
+    expect(await listed(page)).toEqual(["chest", "grass"]);
+  });
+
+  test("a click pins a tile and a second click lets go", async ({ page }) => {
+    await openMap(page, "maps/test/start");
+    const t = await tile(page, 6, 1, 1);
+    await page.mouse.click(t.x, t.y);
+    const unpin = inspector(page).getByRole("button", { name: "unpin" });
+    await expect(unpin).toBeVisible();
+    // The pinned tile stays shown while the pointer is elsewhere.
+    const other = await tile(page, 6, 4, 3);
+    await page.mouse.move(other.x, other.y);
+    await expect(inspector(page).getByRole("heading")).toHaveText(/Tile 1, 1/);
+    await page.mouse.click(t.x, t.y);
+    await expect(unpin).toHaveCount(0);
+  });
+
+  test("dragging moves the pinned tile", async ({ page }) => {
+    await openMap(page, "maps/test/start");
+    const from = await tile(page, 6, 1, 1);
+    const to = await tile(page, 6, 4, 3);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 8 });
+    await page.mouse.up();
+    await page.mouse.move(5, 5);
+    await expect(inspector(page).getByRole("heading")).toHaveText(/Tile 4, 3/);
+  });
+
+  test("big objects are listed on every tile they cover, as drawn", async ({
+    page,
+  }) => {
+    await openMap(page, "maps/test/start");
+    // The cart's head is on 3,0 and its second part on 4,0.
+    for (const x of [3, 4]) {
+      const t = await tile(page, 6, x, 0);
+      await page.mouse.move(t.x, t.y);
+      await expect(inspector(page).getByRole("heading")).toHaveText(
+        new RegExp(`Tile ${x}, 0`),
+      );
+      expect(await listed(page)).toEqual(["cart", "grass"]);
+    }
+    const part = await tile(page, 6, 4, 0);
+    await page.mouse.click(part.x, part.y);
+    await expect(inspector(page)).toContainText("part of a big object at");
+    await inspector(page).getByRole("button", { name: "3, 0" }).click();
+    await expect(inspector(page).getByRole("heading")).toHaveText(/Tile 3, 0/);
+  });
+
+  test("double-clicking an exit opens the map it leads to", async ({
+    page,
+  }) => {
+    await openMap(page, "maps/test/start");
+    const exit = await tile(page, 6, 2, 2);
+    await page.mouse.dblclick(exit.x, exit.y);
+    await expect(page).toHaveURL(/#file=maps%2Ftest%2Fdest&x=1&y=1$/);
+    await loaded(page, "maps/test/dest");
+    await expect(page.getByText("4 × 4, 17 objects")).toBeVisible();
+    // The tile the exit leads to is pointed out.
+    await expect(inspector(page).getByRole("heading")).toHaveText(/Tile 1, 1/);
+    // And back again.
+    await page.mouse.move(5, 5);
+    const back = await tile(page, 4, 0, 0);
+    await page.mouse.dblclick(back.x, back.y);
+    await expect(page).toHaveURL(/#file=maps%2Ftest%2Fstart&x=2&y=2$/);
+    await loaded(page, "maps/test/start");
+  });
+
+  test("double-clicking an exit works after clicking around", async ({
+    page,
+  }) => {
+    // Pinning, unpinning and dragging first must not break double-clicks.
+    await openMap(page, "maps/test/start");
+    const a = await tile(page, 6, 1, 1);
+    const b = await tile(page, 6, 4, 3);
+    await page.mouse.click(a.x, a.y);
+    await page.mouse.click(b.x, b.y);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(b.x, b.y, { steps: 5 });
+    await page.mouse.up();
+    const exit = await tile(page, 6, 2, 2);
+    await page.mouse.click(exit.x, exit.y);
+    await page.waitForTimeout(600);
+    await page.mouse.dblclick(exit.x, exit.y);
+    await expect(page).toHaveURL(/#file=maps%2Ftest%2Fdest&x=1&y=1$/);
+  });
+
+  test("double-clicking a big exit on any of its tiles follows it", async ({
+    page,
+  }) => {
+    // The tower's head is on 0,2; 1,3 is its far corner.
+    for (const [x, y] of [
+      [0, 2],
+      [1, 3],
+    ]) {
+      await openMap(page, "maps/test/start");
+      const t = await tile(page, 6, x!, y!);
+      await page.mouse.dblclick(t.x, t.y);
+      await expect(page).toHaveURL(/#file=maps%2Ftest%2Fdest&x=3&y=3$/);
+    }
+  });
+
+  test("double-clicking a big object that is not an exit stays", async ({
+    page,
+  }) => {
+    await openMap(page, "maps/test/start");
+    const cart = await tile(page, 6, 4, 0);
+    await page.mouse.dblclick(cart.x, cart.y);
+    await page.waitForTimeout(300);
+    await expect(page).toHaveURL(/#file=maps%2Ftest%2Fstart$/);
+  });
+
+  test("the View menu opens over the map, not under the file list", async ({
+    page,
+  }) => {
+    await openMap(page, "maps/test/start");
+    await page.getByRole("button", { name: "View", exact: true }).click();
+    const panel = page.getByRole("group", { name: "View settings" });
+    await expect(panel).toBeVisible();
+    const p = await panel.boundingBox();
+    const main = await page.locator("main").boundingBox();
+    expect(p && main).toBeTruthy();
+    expect(p!.x).toBeGreaterThanOrEqual(main!.x);
+    // Nothing covers it: the topmost element at its middle is inside it.
+    const onTop = await panel.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const hit = document.elementFromPoint(
+        r.left + r.width / 2,
+        r.top + r.height / 2,
+      );
+      return !!hit && el.contains(hit);
+    });
+    expect(onTop).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(panel).toHaveCount(0);
+  });
+
+  test("dragging with the middle button scrolls the map", async ({ page }) => {
+    await openMap(page, "maps/test/big");
+    const scroller = page.locator(".scroll");
+    const box = (await scroller.boundingBox())!;
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
+    await page.mouse.move(cx, cy);
+    await page.mouse.down({ button: "middle" });
+    await page.mouse.move(cx - 200, cy - 150, { steps: 5 });
+    await page.mouse.up({ button: "middle" });
+    const pos = await scroller.evaluate((el) => [el.scrollLeft, el.scrollTop]);
+    expect(pos[0]).toBeGreaterThanOrEqual(195);
+    expect(pos[0]).toBeLessThanOrEqual(205);
+    expect(pos[1]).toBeGreaterThanOrEqual(145);
+    expect(pos[1]).toBeLessThanOrEqual(155);
+    // It scrolled only: no tile was pinned.
+    await expect(
+      inspector(page).getByRole("button", { name: "unpin" }),
+    ).toHaveCount(0);
+  });
+});
+
+test.describe("map editor", () => {
+  /** Starts a copy of a new file holding a fixture map, unique per test. */
+  async function newCopy(
+    page: Page,
+    name: string,
+    from = "maps/test/big",
+  ): Promise<number> {
+    const text = await (
+      await page.request.get(`/api/v1/content/${from}`)
+    ).text();
+    const res = await page.request.post("/api/v1/copies", {
+      data: { path: `maps/test/${name}`, new: true, content: text },
+    });
+    expect(res.status()).toBe(201);
+    return ((await res.json()) as { id: number }).id;
+  }
+
+  test("dragging with the middle button scrolls without editing", async ({
+    page,
+  }, info) => {
+    const id = await newCopy(page, `e2e-${info.project.name}-${Date.now()}`);
+    const index = page.waitForResponse((r) =>
+      r.url().endsWith("/api/v1/arches"),
+    );
+    await page.goto(`/#copy=${id}`);
+    await index;
+    const scroller = page.locator(".scroll");
+    await expect(scroller.locator("canvas")).toBeVisible();
+    // Paint is the tool most likely to change the map if the press leaked.
+    await page.getByRole("button", { name: "Paint", exact: true }).click();
+    const box = (await scroller.boundingBox())!;
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
+    await page.mouse.move(cx, cy);
+    await page.mouse.down({ button: "middle" });
+    await page.mouse.move(cx - 120, cy - 90, { steps: 5 });
+    await page.mouse.up({ button: "middle" });
+    const pos = await scroller.evaluate((el) => [el.scrollLeft, el.scrollTop]);
+    expect(pos[0]).toBeGreaterThan(100);
+    expect(pos[1]).toBeGreaterThan(70);
+    await expect(
+      page.getByRole("button", { name: "Undo", exact: true }),
+    ).toBeDisabled();
+    const copy = await (await page.request.get(`/api/v1/copies/${id}`)).json();
+    expect(copy.versions).toHaveLength(1);
+  });
+
+  /** Opens a copy in the editor and waits for its map and arches. */
+  async function openCopy(page: Page, id: number) {
+    const index = page.waitForResponse((r) =>
+      r.url().endsWith("/api/v1/arches"),
+    );
+    await page.goto(`/#copy=${id}`);
+    await index;
+    await expect(page.locator(".scroll canvas")).toBeVisible();
+  }
+
+  test("double-clicking an exit with Select opens a copy of its map", async ({
+    page,
+  }, info) => {
+    // A copy next to the fixture maps, so its exit's `dest` is theirs.
+    const id = await newCopy(
+      page,
+      `e2e-exit-${info.project.name}-${Date.now()}`,
+      "maps/test/start",
+    );
+    await openCopy(page, id);
+    await expect(
+      page.getByRole("button", { name: "Select", exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    const exit = await tile(page, 6, 2, 2);
+    await page.mouse.dblclick(exit.x, exit.y);
+    await expect(page).toHaveURL(/#copy=\d+&x=1&y=1$/);
+    expect(page.url()).not.toContain(`#copy=${id}&`);
+    const copies = await (await page.request.get("/api/v1/copies")).json();
+    const next = Number(/#copy=(\d+)/.exec(page.url())![1]);
+    expect(
+      (copies as { id: number; path: string }[]).find((c) => c.id === next)
+        ?.path,
+    ).toBe("maps/test/dest");
+  });
+
+  test("double-clicking an exit with another tool does not follow it", async ({
+    page,
+  }, info) => {
+    const id = await newCopy(
+      page,
+      `e2e-paint-${info.project.name}-${Date.now()}`,
+      "maps/test/start",
+    );
+    await openCopy(page, id);
+    await page.getByRole("button", { name: "Line", exact: true }).click();
+    const exit = await tile(page, 6, 2, 2);
+    await page.mouse.dblclick(exit.x, exit.y);
+    await page.waitForTimeout(500);
+    await expect(page).toHaveURL(new RegExp(`#copy=${id}$`));
+  });
+});

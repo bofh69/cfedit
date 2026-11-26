@@ -9,9 +9,17 @@ describe("routes", () => {
       { kind: "file", path: "maps/x", tile: { x: 3, y: -1 } },
       { kind: "copy", id: 12 },
       { kind: "copy", id: 3, tile: { x: 0, y: 49 } },
+      { kind: "admin", tab: "users" },
+      { kind: "admin", tab: "log" },
     ] as const) {
       expect(parseHash(formatRoute(r))).toEqual(r);
     }
+  });
+
+  it("default unknown admin tabs and ignore setup links", () => {
+    expect(parseHash("#admin")).toEqual({ kind: "admin", tab: "users" });
+    expect(parseHash("#admin=nope")).toEqual({ kind: "admin", tab: "users" });
+    expect(parseHash("#setup=abc")).toEqual({ kind: "none" });
   });
 
   it("accept old plain-path links", () => {

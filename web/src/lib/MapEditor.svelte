@@ -137,7 +137,7 @@
       id: "select",
       label: "Select",
       key: "s",
-      hint: "Click a tile to inspect it, or drag to select an area (Shift adds, Ctrl takes away). Ctrl+C/X/V copy, cut and paste; Delete removes; the arrow keys move the selection",
+      hint: "Click a tile to inspect it, or drag to select an area (Shift adds, Ctrl takes away). Ctrl+C/X/V copy, cut and paste; Delete removes; the arrow keys move the selection. Double-click an exit to follow it",
     },
     {
       id: "wand",
@@ -2251,6 +2251,7 @@
               exit.path,
               exit.x !== undefined ? { x: exit.x, y: exit.y ?? 0 } : undefined,
             ))}
+        followExits={tool === "select"}
         cursor={readonly || tool === "select"
           ? "default"
           : tool === "move"

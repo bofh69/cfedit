@@ -1,4 +1,6 @@
-// Typed access to the cfedit-server API (read-only for now).
+// Typed access to the cfedit-server API.
+
+import { apiFetch, errorMessage } from "./session.svelte";
 
 export interface FileEntry {
   path: string;
@@ -52,17 +54,13 @@ export function encodePath(path: string): string {
   return path.split("/").map(encodeURIComponent).join("/");
 }
 
-async function request(url: string, init?: RequestInit): Promise<Response> {
-  const res = await fetch(url, init);
+export async function request(
+  url: string,
+  init?: RequestInit,
+): Promise<Response> {
+  const res = await apiFetch(url, init);
   if (!res.ok) {
-    let message = `${res.status} ${res.statusText}`;
-    try {
-      const body = (await res.json()) as { error?: string };
-      if (body.error) message = body.error;
-    } catch {
-      // Not JSON; keep the status text.
-    }
-    throw new Error(message);
+    throw new Error(await errorMessage(res));
   }
   return res;
 }
@@ -125,7 +123,7 @@ export interface ArchIndex {
 
 /** The arch index, or `null` when the server has no arch repository. */
 export async function archIndex(): Promise<ArchIndex | null> {
-  const res = await fetch(`${BASE}/arches`);
+  const res = await apiFetch(`${BASE}/arches`);
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`arch index: ${res.status} ${res.statusText}`);
   return (await res.json()) as ArchIndex;
@@ -173,12 +171,15 @@ export async function startCopy(
   path: string,
   commit?: string,
 ): Promise<{ id: number; existing: boolean }> {
-  const res = await fetch(`${BASE}/copies`, {
+  const res = await apiFetch(`${BASE}/copies`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({ path, commit }),
   });
-  const body = (await res.json()) as {
+  const body = (await res
+    .clone()
+    .json()
+    .catch(() => ({}))) as {
     id?: number;
     copy_id?: number;
     error?: string;
@@ -186,7 +187,7 @@ export async function startCopy(
   if (res.status === 409 && body.copy_id !== undefined)
     return { id: body.copy_id, existing: true };
   if (!res.ok || body.id === undefined)
-    throw new Error(body.error ?? `${res.status}`);
+    throw new Error(body.error ?? (await errorMessage(res)));
   return { id: body.id, existing: false };
 }
 
@@ -284,13 +285,16 @@ export async function rebaseCopy(
   | { ok: true; version: VersionInfo | null }
   | { ok: false; conflict: RebaseConflict }
 > {
-  const res = await fetch(`${BASE}/copies/${id}/rebase`, { method: "POST" });
-  const body = (await res.json()) as RebaseConflict & {
+  const res = await apiFetch(`${BASE}/copies/${id}/rebase`, { method: "POST" });
+  const body = (await res
+    .clone()
+    .json()
+    .catch(() => ({}))) as Partial<RebaseConflict> & {
     version?: VersionInfo | null;
   };
   if (res.status === 409 && body.conflicts !== undefined)
-    return { ok: false, conflict: body };
-  if (!res.ok) throw new Error(body.error ?? `${res.status}`);
+    return { ok: false, conflict: body as RebaseConflict };
+  if (!res.ok) throw new Error(body.error ?? (await errorMessage(res)));
   return { ok: true, version: body.version ?? null };
 }
 
@@ -370,7 +374,7 @@ const archDetails = new Map<string, Promise<ArchDetail | null>>();
 export function archDetail(name: string): Promise<ArchDetail | null> {
   let p = archDetails.get(name);
   if (!p) {
-    p = fetch(`${BASE}/arches/${encodeURIComponent(name)}`)
+    p = apiFetch(`${BASE}/arches/${encodeURIComponent(name)}`)
       .then((r) => (r.ok ? (r.json() as Promise<ArchDetail>) : null))
       .catch(() => null);
     archDetails.set(name, p);
@@ -398,7 +402,7 @@ let faceIndexPromise: Promise<FaceIndex | null> | null = null;
 
 /** Every face name and animation in the arch repository; loaded once. */
 export function faceIndex(): Promise<FaceIndex | null> {
-  faceIndexPromise ??= fetch(`${BASE}/face-index`)
+  faceIndexPromise ??= apiFetch(`${BASE}/face-index`)
     .then((r) => (r.ok ? (r.json() as Promise<FaceIndex>) : null))
     .catch(() => null);
   return faceIndexPromise;

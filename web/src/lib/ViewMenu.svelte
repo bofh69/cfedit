@@ -26,6 +26,41 @@
   const vs = viewSettings(kind);
   let open = $state(false);
   let root: HTMLElement | undefined = $state();
+  let panel: HTMLElement | undefined = $state();
+  /** Where the panel sits in the window (it is `position: fixed`). */
+  let place = $state({ top: 0, left: 0 });
+
+  /**
+   * Puts the panel under the button, kept inside the window. Fixed positioning keeps it out of the scrolling areas that
+   * would otherwise clip it or hide it behind the file panel.
+   */
+  function position() {
+    if (!root || !panel) return;
+    const b = root.getBoundingClientRect();
+    const w = panel.offsetWidth;
+    const h = panel.offsetHeight;
+    const margin = 8;
+    // Open rightwards from the button when there is room, so the panel
+    // stays over the map; otherwise leftwards from its right edge.
+    let left = b.left + w <= window.innerWidth - margin ? b.left : b.right - w;
+    left = Math.max(margin, Math.min(left, window.innerWidth - w - margin));
+    let top = b.bottom + 4;
+    // No room below: open upwards.
+    if (top + h > window.innerHeight - margin && b.top - 4 - h >= margin)
+      top = b.top - 4 - h;
+    place = { top, left };
+  }
+
+  $effect(() => {
+    if (!open || !panel) return;
+    position();
+    window.addEventListener("resize", position);
+    window.addEventListener("scroll", position, true);
+    return () => {
+      window.removeEventListener("resize", position);
+      window.removeEventListener("scroll", position, true);
+    };
+  });
   const id = `view-${Math.random().toString(36).slice(2, 8)}`;
 
   // Close on a click elsewhere or Escape.
@@ -58,7 +93,15 @@
     onclick={() => (open = !open)}
   />
   {#if open}
-    <div class="panel" {id} role="group" aria-label="View settings">
+    <div
+      class="panel"
+      {id}
+      role="group"
+      aria-label="View settings"
+      bind:this={panel}
+      style:top="{place.top}px"
+      style:left="{place.left}px"
+    >
       <label title="Ctrl+wheel over the map also zooms">
         <span>Zoom</span>
         <input
@@ -103,9 +146,7 @@
     display: inline-flex;
   }
   .panel {
-    position: absolute;
-    top: calc(100% + 4px);
-    right: 0;
+    position: fixed;
     z-index: 25;
     display: flex;
     flex-direction: column;

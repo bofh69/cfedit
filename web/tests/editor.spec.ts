@@ -272,6 +272,18 @@ describe("selections", () => {
     expect(on(2, 2)).toEqual([]);
   });
 
+  it("lists big objects on top on every tile they cover, as drawn", () => {
+    let doc = paint(blank(3, 3), "grass", 0, 0, index);
+    doc = paint(doc, "tower", 1, 1, index);
+    // Saved after the tower, but drawn under it.
+    doc = paint(doc, "chest", 1, 1, index);
+    doc = paint(doc, "chest", 0, 0, index);
+    const on = (x: number, y: number) =>
+      objectsCovering(doc, x, y, index).map((o) => o.arch);
+    expect(on(1, 1)).toEqual(["chest", "tower"]);
+    expect(on(0, 0)).toEqual(["grass", "chest", "tower"]);
+  });
+
   it("copies only the chosen objects when asked", () => {
     let doc = paint(blank(2, 1), "grass", 0, 0, index);
     doc = paint(doc, "chest", 0, 0, index);

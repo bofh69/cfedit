@@ -1,0 +1,662 @@
+//! Accounts and sign-in: local passwords (argon2id), session cookies with a
+//! CSRF token, one-time setup links for invitations and password resets,
+//! and the [`CurrentUser`] extractor every handler uses.
+//!
+//! In single-user mode (`single_user = true`) a request without a session
+//! acts as the built-in administrator, user 1, as before accounts existed.
+
+use crate::access::{self, Access, Permission};
+use crate::api::{ApiError, ApiResult, SharedState, bad_request};
+use crate::audit;
+use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
+use axum::{
+    Json, Router,
+    extract::{FromRequestParts, Query, State},
+    http::{HeaderMap, HeaderValue, Method, StatusCode, header, request::Parts},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use serde::{Deserialize, Serialize};
+use sqlx::SqlitePool;
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+pub const COOKIE: &str = "cfedit_session";
+pub const CSRF_HEADER: &str = "x-csrf-token";
+/// How long a sign-in lasts.
+const SESSION_DAYS: i64 = 14;
+/// How long an invitation or reset link works.
+pub const SETUP_DAYS: i64 = 7;
+const MIN_PASSWORD: usize = 8;
+const MAX_PASSWORD: usize = 1024;
+/// Failed sign-ins allowed per user name within [`FAILURE_WINDOW`].
+const MAX_FAILURES: usize = 5;
+const FAILURE_WINDOW: Duration = Duration::from_secs(15 * 60);
+
+pub fn router() -> Router<SharedState> {
+    Router::new()
+        .route("/auth/login", post(login))
+        .route("/auth/logout", post(logout))
+        .route("/auth/me", get(me))
+        .route("/auth/setup", post(setup))
+        .route("/auth/password", post(change_password))
+        .route("/auth/permissions", get(my_permissions))
+}
+
+/// The user a request acts for.
+#[derive(Debug, Clone)]
+pub struct CurrentUser {
+    pub id: i64,
+    pub name: String,
+    pub display_name: String,
+    pub is_admin: bool,
+    /// The session's CSRF token; `None` for the single-user fallback.
+    pub csrf: Option<String>,
+}
+
+impl CurrentUser {
+    /// The rules that decide what this user may do.
+    pub async fn access(&self, state: &SharedState) -> ApiResult<Access> {
+        if self.is_admin {
+            return Ok(Access::admin());
+        }
+        Ok(access::load(&state.store.pool, self.id, false).await?)
+    }
+
+    /// Refuses unless the user has `permission` on `path`. A missing
+    /// `read` answers 404, so files the user may not see do not show.
+    pub async fn require(
+        &self,
+        state: &SharedState,
+        path: &str,
+        permission: Permission,
+    ) -> ApiResult<Access> {
+        let access = self.access(state).await?;
+        require(&access, path, permission)?;
+        Ok(access)
+    }
+}
+
+/// See [`CurrentUser::require`].
+pub fn require(access: &Access, path: &str, permission: Permission) -> ApiResult<()> {
+    if !access.can(path, Permission::Read) {
+        return Err(ApiError::new(StatusCode::NOT_FOUND, "not found"));
+    }
+    if !access.can(path, permission) {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            format!("you do not have {} access to {path}", permission.name()),
+        ));
+    }
+    Ok(())
+}
+
+pub fn unauthorized() -> ApiError {
+    ApiError::new(StatusCode::UNAUTHORIZED, "sign in first")
+}
+
+fn session_token(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .find_map(|c| c.trim().strip_prefix(COOKIE)?.strip_prefix('='))
+        .filter(|t| !t.is_empty())
+}
+
+#[derive(sqlx::FromRow)]
+struct SessionRow {
+    id: i64,
+    name: String,
+    display_name: String,
+    is_admin: bool,
+    csrf: String,
+}
+
+/// Compares secrets in time that does not depend on where they differ.
+fn same_secret(a: &str, b: &str) -> bool {
+    a.len() == b.len()
+        && a.bytes()
+            .zip(b.bytes())
+            .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+            == 0
+}
+
+impl FromRequestParts<SharedState> for CurrentUser {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &SharedState) -> ApiResult<Self> {
+        if let Some(token) = session_token(&parts.headers) {
+            let row: Option<SessionRow> = sqlx::query_as(
+                "SELECT u.id, u.name, u.display_name, u.is_admin, s.csrf \
+                 FROM session s JOIN user u ON u.id = s.user_id \
+                 WHERE s.token_hash = ? AND u.disabled = 0 \
+                 AND s.expires_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now')",
+            )
+            .bind(crate::store::sha256_hex(token.as_bytes()))
+            .fetch_optional(&state.store.pool)
+            .await?;
+            if let Some(row) = row {
+                let safe = matches!(parts.method, Method::GET | Method::HEAD | Method::OPTIONS);
+                if !safe {
+                    let sent = parts
+                        .headers
+                        .get(CSRF_HEADER)
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or("");
+                    if !same_secret(sent, &row.csrf) {
+                        return Err(ApiError::new(
+                            StatusCode::FORBIDDEN,
+                            "missing or wrong CSRF token; reload the page",
+                        ));
+                    }
+                }
+                return Ok(CurrentUser {
+                    id: row.id,
+                    name: row.name,
+                    display_name: row.display_name,
+                    is_admin: row.is_admin,
+                    csrf: Some(row.csrf),
+                });
+            }
+        }
+        if state.single_user {
+            let (name, display_name): (String, String) =
+                sqlx::query_as("SELECT name, display_name FROM user WHERE id = 1")
+                    .fetch_one(&state.store.pool)
+                    .await?;
+            return Ok(CurrentUser {
+                id: 1,
+                name,
+                display_name,
+                is_admin: true,
+                csrf: None,
+            });
+        }
+        Err(unauthorized())
+    }
+}
+
+/// 32 random bytes as hex.
+pub fn random_token() -> String {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).expect("the system random source works");
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// Hashes a password with argon2id, off the async workers.
+pub async fn hash_password(password: &str) -> ApiResult<String> {
+    let password = password.to_string();
+    tokio::task::spawn_blocking(move || {
+        let mut salt = [0u8; 16];
+        getrandom::fill(&mut salt).expect("the system random source works");
+        let salt = SaltString::encode_b64(&salt).expect("16 bytes is a valid salt");
+        argon2::Argon2::default()
+            .hash_password(password.as_bytes(), &salt)
+            .map(|h| h.to_string())
+    })
+    .await
+    .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    .map_err(|e| ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))
+}
+
+/// Checks a password against a stored hash; with no hash, still does the
+/// work, so the time taken does not tell whether the user exists.
+async fn verify_password(password: &str, hash: Option<String>) -> bool {
+    static DUMMY: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let password = password.to_string();
+    tokio::task::spawn_blocking(move || {
+        let known = hash.is_some();
+        let hash = hash.unwrap_or_else(|| {
+            DUMMY
+                .get_or_init(|| {
+                    let salt = SaltString::encode_b64(&[7u8; 16]).expect("valid salt");
+                    argon2::Argon2::default()
+                        .hash_password(b"no such user", &salt)
+                        .expect("hashing works")
+                        .to_string()
+                })
+                .clone()
+        });
+        let ok = PasswordHash::new(&hash).is_ok_and(|h| {
+            argon2::Argon2::default()
+                .verify_password(password.as_bytes(), &h)
+                .is_ok()
+        });
+        known && ok
+    })
+    .await
+    .unwrap_or(false)
+}
+
+fn check_password(password: &str) -> ApiResult<()> {
+    let n = password.chars().count();
+    if n < MIN_PASSWORD {
+        return Err(bad_request("the password must be at least 8 characters"));
+    }
+    if password.len() > MAX_PASSWORD {
+        return Err(bad_request("the password is too long"));
+    }
+    Ok(())
+}
+
+/// Sets a user's password and ends their other sessions.
+pub async fn set_password(pool: &SqlitePool, user_id: i64, password: &str) -> ApiResult<()> {
+    check_password(password)?;
+    let hash = hash_password(password).await?;
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "UPDATE user SET password_hash = ?, setup_token_hash = NULL, setup_expires_at = NULL \
+         WHERE id = ?",
+    )
+    .bind(hash)
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("DELETE FROM session WHERE user_id = ?")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Makes a one-time setup token for a user, replacing any earlier one.
+/// The user follows `#setup=<token>` to choose a password.
+pub async fn issue_setup_token(pool: &SqlitePool, user_id: i64) -> sqlx::Result<String> {
+    let token = random_token();
+    sqlx::query(
+        "UPDATE user SET setup_token_hash = ?, \
+         setup_expires_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?) WHERE id = ?",
+    )
+    .bind(crate::store::sha256_hex(token.as_bytes()))
+    .bind(format!("+{SETUP_DAYS} days"))
+    .bind(user_id)
+    .execute(pool)
+    .await?;
+    Ok(token)
+}
+
+/// In multi-user mode, makes sure an administrator can sign in: when none
+/// has a password, prints a setup link for the first one (creating an
+/// `admin` user if there is no administrator at all).
+pub async fn bootstrap(pool: &SqlitePool, base_url: &str) -> anyhow::Result<()> {
+    let ready: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM user WHERE is_admin = 1 AND disabled = 0 \
+         AND password_hash IS NOT NULL",
+    )
+    .fetch_one(pool)
+    .await?;
+    if ready > 0 {
+        return Ok(());
+    }
+    let existing: Option<i64> = sqlx::query_scalar(
+        "SELECT id FROM user WHERE is_admin = 1 AND disabled = 0 ORDER BY id LIMIT 1",
+    )
+    .fetch_optional(pool)
+    .await?;
+    let id = match existing {
+        Some(id) => id,
+        None => {
+            sqlx::query_scalar(
+                "INSERT INTO user (name, display_name, is_admin) \
+                 VALUES ('admin', 'Administrator', 1) \
+                 ON CONFLICT (name) DO UPDATE SET is_admin = 1, disabled = 0 RETURNING id",
+            )
+            .fetch_one(pool)
+            .await?
+        }
+    };
+    let token = issue_setup_token(pool, id).await?;
+    let name: String = sqlx::query_scalar("SELECT name FROM user WHERE id = ?")
+        .bind(id)
+        .fetch_one(pool)
+        .await?;
+    tracing::warn!(
+        "no administrator can sign in yet; set a password for user `{name}` within \
+         {SETUP_DAYS} days at {base_url}/#setup={token}"
+    );
+    Ok(())
+}
+
+/// Starts a session for a user and returns the cookie to set and the
+/// session's CSRF token.
+async fn start_session(state: &SharedState, user_id: i64) -> ApiResult<(HeaderValue, String)> {
+    let token = random_token();
+    let csrf = random_token();
+    sqlx::query(
+        "INSERT INTO session (token_hash, user_id, csrf, expires_at) \
+         VALUES (?, ?, ?, strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?))",
+    )
+    .bind(crate::store::sha256_hex(token.as_bytes()))
+    .bind(user_id)
+    .bind(&csrf)
+    .bind(format!("+{SESSION_DAYS} days"))
+    .execute(&state.store.pool)
+    .await?;
+    // Old sessions go as new ones start.
+    sqlx::query("DELETE FROM session WHERE expires_at <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now')")
+        .execute(&state.store.pool)
+        .await?;
+    let cookie = cookie(state, &token, SESSION_DAYS * 24 * 3600);
+    Ok((cookie, csrf))
+}
+
+fn cookie(state: &SharedState, value: &str, max_age: i64) -> HeaderValue {
+    let secure = if state.secure_cookies { "; Secure" } else { "" };
+    HeaderValue::from_str(&format!(
+        "{COOKIE}={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{secure}"
+    ))
+    .expect("cookie values are ASCII")
+}
+
+/// What the client needs to know about who is signed in.
+#[derive(Serialize)]
+pub struct Me {
+    pub id: i64,
+    pub name: String,
+    pub display_name: String,
+    pub is_admin: bool,
+    /// Send this in the `X-CSRF-Token` header with every change.
+    pub csrf: Option<String>,
+    /// The server runs without accounts.
+    pub single_user: bool,
+    /// Whether the user may change some grants (shows the grants screen).
+    pub can_grant: bool,
+}
+
+async fn me_for(state: &SharedState, user: CurrentUser) -> ApiResult<Me> {
+    let can_grant = user.access(state).await?.grants_anything();
+    Ok(Me {
+        id: user.id,
+        name: user.name,
+        display_name: user.display_name,
+        is_admin: user.is_admin,
+        csrf: user.csrf,
+        single_user: state.single_user,
+        can_grant,
+    })
+}
+
+async fn me(State(state): State<SharedState>, user: CurrentUser) -> ApiResult<Json<Me>> {
+    Ok(Json(me_for(&state, user).await?))
+}
+
+#[derive(Deserialize)]
+struct Login {
+    name: String,
+    password: String,
+}
+
+#[derive(sqlx::FromRow)]
+struct LoginRow {
+    id: i64,
+    name: String,
+    display_name: String,
+    is_admin: bool,
+    disabled: bool,
+    password_hash: Option<String>,
+}
+
+/// Failed sign-ins per user name, for rate limiting.
+#[derive(Default)]
+pub struct LoginFailures(std::sync::Mutex<HashMap<String, Vec<Instant>>>);
+
+impl LoginFailures {
+    fn recent(&self, name: &str) -> usize {
+        let mut map = self.0.lock().expect("not poisoned");
+        let now = Instant::now();
+        map.retain(|_, v| {
+            v.retain(|t| now.duration_since(*t) < FAILURE_WINDOW);
+            !v.is_empty()
+        });
+        map.get(name).map_or(0, Vec::len)
+    }
+    fn add(&self, name: &str) {
+        let mut map = self.0.lock().expect("not poisoned");
+        map.entry(name.to_string())
+            .or_default()
+            .push(Instant::now());
+    }
+    fn clear(&self, name: &str) {
+        self.0.lock().expect("not poisoned").remove(name);
+    }
+}
+
+async fn login(State(state): State<SharedState>, Json(req): Json<Login>) -> ApiResult<Response> {
+    let key = req.name.trim().to_lowercase();
+    if key.is_empty() || key.len() > 200 || req.password.len() > MAX_PASSWORD {
+        return Err(bad_request("enter a user name and password"));
+    }
+    if state.login_failures.recent(&key) >= MAX_FAILURES {
+        return Err(ApiError::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too many failed sign-ins; wait 15 minutes",
+        ));
+    }
+    let row: Option<LoginRow> = sqlx::query_as(
+        "SELECT id, name, display_name, is_admin, disabled, password_hash \
+         FROM user WHERE name = ? COLLATE NOCASE",
+    )
+    .bind(req.name.trim())
+    .fetch_optional(&state.store.pool)
+    .await?;
+    let hash = row.as_ref().and_then(|r| r.password_hash.clone());
+    let ok = verify_password(&req.password, hash).await;
+    let Some(row) = row.filter(|r| ok && !r.disabled) else {
+        state.login_failures.add(&key);
+        audit::record(
+            &state.store.pool,
+            None,
+            "login_failed",
+            None,
+            serde_json::json!({ "name": req.name.trim() }),
+        )
+        .await;
+        return Err(ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "wrong user name or password",
+        ));
+    };
+    state.login_failures.clear(&key);
+    let (cookie, csrf) = start_session(&state, row.id).await?;
+    let user = CurrentUser {
+        id: row.id,
+        name: row.name,
+        display_name: row.display_name,
+        is_admin: row.is_admin,
+        csrf: Some(csrf),
+    };
+    audit::record(
+        &state.store.pool,
+        Some(&user),
+        "login",
+        None,
+        serde_json::json!({}),
+    )
+    .await;
+    let me = me_for(&state, user).await?;
+    Ok(([(header::SET_COOKIE, cookie)], Json(me)).into_response())
+}
+
+async fn logout(
+    State(state): State<SharedState>,
+    headers: HeaderMap,
+    user: CurrentUser,
+) -> ApiResult<Response> {
+    if let Some(token) = session_token(&headers) {
+        sqlx::query("DELETE FROM session WHERE token_hash = ?")
+            .bind(crate::store::sha256_hex(token.as_bytes()))
+            .execute(&state.store.pool)
+            .await?;
+        audit::record(
+            &state.store.pool,
+            Some(&user),
+            "logout",
+            None,
+            serde_json::json!({}),
+        )
+        .await;
+    }
+    Ok((
+        StatusCode::NO_CONTENT,
+        [(header::SET_COOKIE, cookie(&state, "", 0))],
+    )
+        .into_response())
+}
+
+#[derive(Deserialize)]
+struct Setup {
+    token: String,
+    password: String,
+}
+
+/// Follows an invitation or reset link: sets the password and signs in.
+async fn setup(State(state): State<SharedState>, Json(req): Json<Setup>) -> ApiResult<Response> {
+    check_password(&req.password)?;
+    if req.token.len() != 64 {
+        return Err(bad_request("this link is not valid"));
+    }
+    let row: Option<LoginRow> = sqlx::query_as(
+        "SELECT id, name, display_name, is_admin, disabled, password_hash FROM user \
+         WHERE setup_token_hash = ? AND disabled = 0 \
+         AND setup_expires_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now')",
+    )
+    .bind(crate::store::sha256_hex(req.token.as_bytes()))
+    .fetch_optional(&state.store.pool)
+    .await?;
+    let row = row.ok_or_else(|| {
+        ApiError::new(
+            StatusCode::GONE,
+            "this link has expired or was already used; ask an administrator for a new one",
+        )
+    })?;
+    set_password(&state.store.pool, row.id, &req.password).await?;
+    let (cookie, csrf) = start_session(&state, row.id).await?;
+    let user = CurrentUser {
+        id: row.id,
+        name: row.name,
+        display_name: row.display_name,
+        is_admin: row.is_admin,
+        csrf: Some(csrf),
+    };
+    audit::record(
+        &state.store.pool,
+        Some(&user),
+        "password_set",
+        None,
+        serde_json::json!({ "via": "setup link" }),
+    )
+    .await;
+    let me = me_for(&state, user).await?;
+    Ok(([(header::SET_COOKIE, cookie)], Json(me)).into_response())
+}
+
+#[derive(Deserialize)]
+struct ChangePassword {
+    current: String,
+    new: String,
+}
+
+/// Changes the user's own password; other sessions end, this one goes on.
+async fn change_password(
+    State(state): State<SharedState>,
+    user: CurrentUser,
+    Json(req): Json<ChangePassword>,
+) -> ApiResult<Response> {
+    if user.csrf.is_none() {
+        return Err(bad_request("sign in to change a password"));
+    }
+    let hash: Option<String> = sqlx::query_scalar("SELECT password_hash FROM user WHERE id = ?")
+        .bind(user.id)
+        .fetch_one(&state.store.pool)
+        .await?;
+    if !verify_password(&req.current, hash).await {
+        return Err(ApiError::new(
+            StatusCode::FORBIDDEN,
+            "the current password is wrong",
+        ));
+    }
+    set_password(&state.store.pool, user.id, &req.new).await?;
+    let (cookie, csrf) = start_session(&state, user.id).await?;
+    let user = CurrentUser {
+        csrf: Some(csrf),
+        ..user
+    };
+    audit::record(
+        &state.store.pool,
+        Some(&user),
+        "password_set",
+        None,
+        serde_json::json!({ "via": "change" }),
+    )
+    .await;
+    let me = me_for(&state, user).await?;
+    Ok(([(header::SET_COOKIE, cookie)], Json(me)).into_response())
+}
+
+#[derive(Deserialize)]
+struct PathQuery {
+    path: String,
+}
+
+#[derive(Serialize)]
+struct MyPermissions {
+    path: String,
+    permissions: Vec<Permission>,
+}
+
+/// The current user's permissions on one path, so the client can hide
+/// what the user cannot do (the server checks again on every request).
+async fn my_permissions(
+    State(state): State<SharedState>,
+    user: CurrentUser,
+    Query(q): Query<PathQuery>,
+) -> ApiResult<Json<MyPermissions>> {
+    if !crate::paths::valid_path(&q.path) {
+        return Err(bad_request("invalid path"));
+    }
+    let access = user.access(&state).await?;
+    Ok(Json(MyPermissions {
+        permissions: access.permissions(&q.path),
+        path: q.path,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_the_session_cookie() {
+        let mut h = HeaderMap::new();
+        h.insert(
+            header::COOKIE,
+            HeaderValue::from_static("a=1; cfedit_session=abc; b=2"),
+        );
+        assert_eq!(session_token(&h), Some("abc"));
+        let mut h = HeaderMap::new();
+        h.insert(
+            header::COOKIE,
+            HeaderValue::from_static("cfedit_sessionx=1"),
+        );
+        assert_eq!(session_token(&h), None);
+    }
+
+    #[tokio::test]
+    async fn passwords_verify() {
+        let hash = hash_password("correct horse").await.ok().unwrap();
+        assert!(hash.starts_with("$argon2id$"));
+        assert!(verify_password("correct horse", Some(hash.clone())).await);
+        assert!(!verify_password("wrong", Some(hash)).await);
+        assert!(!verify_password("anything", None).await);
+    }
+
+    #[test]
+    fn secrets_compare() {
+        assert!(same_secret("abc", "abc"));
+        assert!(!same_secret("abc", "abd"));
+        assert!(!same_secret("abc", "ab"));
+    }
+}

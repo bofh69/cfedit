@@ -38,8 +38,14 @@ pub fn commit_file(repo: &Path, rel: &str, content: &str, message: &str) -> Stri
     git(repo, &["rev-parse", "HEAD"])
 }
 
+/// An app in single-user mode: requests act as the built-in administrator.
 pub async fn app_for(data: &Path, repos_toml: &str) -> axum::Router {
-    let toml = format!("data_dir = {:?}\n{repos_toml}", data.display().to_string());
+    app_with(data, &format!("single_user = true\n{repos_toml}")).await
+}
+
+/// An app with accounts; `extra` is more configuration (repositories).
+pub async fn app_with(data: &Path, extra: &str) -> axum::Router {
+    let toml = format!("data_dir = {:?}\n{extra}", data.display().to_string());
     let config = cfedit_server::config::Config::from_toml(&toml).unwrap();
     cfedit_server::app(&config).await.unwrap()
 }

@@ -3,6 +3,7 @@
 // between them as if they were one map (the world maps work this way).
 // This works out which maps surround a map and where they sit.
 
+import { apiFetch } from "./session.svelte";
 import { mapView, type MapView } from "./api";
 import { resolveMapPath } from "./exits";
 
@@ -165,7 +166,7 @@ const known = new Map<string, Promise<boolean>>();
 export function fileExists(path: string): Promise<boolean> {
   let p = known.get(path);
   if (!p) {
-    p = fetch(
+    p = apiFetch(
       `/api/v1/content/${path.split("/").map(encodeURIComponent).join("/")}`,
       {
         method: "HEAD",

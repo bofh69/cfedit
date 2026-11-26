@@ -4,3 +4,5 @@ node_modules/
 *.local.toml
 /cfedit.toml
 /data/
+/web/test-results/
+/web/playwright-report/

@@ -230,6 +230,16 @@ This gives per-text-file control directly, e.g.:
 - API tokens for sync agents and scripts are scoped: a token carries a subset of the user's permissions (typically read on one sync profile) and can be revoked individually.
 - Every grant change, login and permission-relevant action is written to the `event` audit log.
 
+### As built (milestone 5)
+
+- Grants have no *kinds* yet: a pattern such as `arch/**/*.arc` does the same job.
+- Specificity: a pattern without wildcards beats any with them; then the one with more literal characters wins, then the one with more segments. It is decided per permission, so `lib/config/*` can allow `edit` while `lib/**` allows only `read`.
+- Roles hold their own rules and are assigned to users and groups; direct grants sit beside them. Admin is a flag on the user, not a role.
+- A user with `grant` may add or remove grants on patterns provably inside theirs (the same pattern, or inside `prefix/**`), and not where `grant` is denied to them on the pattern's fixed part.
+- The arch index, faces and arch details are readable by every signed-in user, since every map is drawn with them.
+- `single_user = true` keeps the old behaviour for one person on a trusted machine: requests without a session act as the first administrator.
+- Not yet: TOTP, API tokens, OIDC, admin-visible session lists, and trusting `X-Forwarded-For` for per-address sign-in limits (the limit is per user name for now).
+
 ## Review and approval
 
 A map reaches git only through a review request; one approval from someone other than the author makes cfedit commit the copy to the repository and remove the copy.
@@ -555,7 +565,7 @@ The server treats every uploaded file as untrusted text, enforces permissions se
 - Configuration in one TOML file: listen address, database URL, blob store, OIDC providers, review rules per path, quotas.
 - Backups: SQLite online backup + copy of the blob directory (blobs are immutable, so incremental copies are safe).
 - Migrations with `sqlx migrate`, run on start-up.
-- Metrics in Prometheus format at `/metrics` (requests, saves, git fetches; later reviews, connected agents and sync lag) and structured logs via `tracing`. Until accounts exist anyone who can reach the server can read them; `metrics = false` turns them off.
+- Metrics in Prometheus format at `/metrics` (requests, saves, git fetches; later reviews, connected agents and sync lag) and structured logs via `tracing`. They are not behind sign-in (scrapers have no account), so `/metrics` should stay off the public side of the proxy; `metrics = false` turns them off.
 - Garbage collection removes blobs no longer referenced by any version, only after a grace period.
 
 ### Testing

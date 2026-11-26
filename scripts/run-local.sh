@@ -13,6 +13,8 @@
 #   CF_ARCH_DIR   crossfire-arch clone (default: ../crossfire-arch)
 #   PORT          server port (default: 8080); --dev serves the client on 5173
 #   RELEASE=1     build the server in release mode
+#   MULTI_USER=1  run with accounts instead of single-user mode; the first
+#                 start prints a link for the administrator's password
 
 set -euo pipefail
 
@@ -91,6 +93,9 @@ toml() {
 {
     echo "listen = $(toml "127.0.0.1:$port")"
     echo "data_dir = $(toml "$root/target/run-local-data")"
+    if [[ "${MULTI_USER:-0}" != 1 ]]; then
+        echo "single_user = true"
+    fi
     if [[ $dev == 0 ]]; then
         echo "web_dir = $(toml "$root/web/dist")"
     fi
