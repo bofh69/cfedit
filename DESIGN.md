@@ -10,7 +10,8 @@ Crossfire Map Editor (working name **cfedit**) is a browser-based workbench wher
 
 - **Git is the source of truth.** Official content is read from `crossfire-maps`, `crossfire-arch` and `crossfire-server` (`lib/`). Approved files are committed to the checked-out branch, and optionally pushed. The repositories may also change from elsewhere, and cfedit follows them.
 - View and edit maps (`arch map` files) visually and as text, with round-trip fidelity to the on-disk format.
-- View and edit archetypes (`.arc` files with `Object … end` blocks), their images (`.png`), face/animation files (`.face`, `.anim`) and treasure lists (`.trs`).
+- View and edit archetypes (`.arc` files with `Object … end` blocks), their images (`.png`) and image licences (`.LICENSE`), face/animation files (`.face`) and treasure lists (`.trs`).
+- View and edit what goes with maps: NPC dialogues (`.msg`), quests (`.quests`) and scenes (`.animation`, `.anim`).
 - Give controlled access to server text files: `lib/config` (`settings`, `motd`, `news`, `rules`, `dm_file`, `ban_file`, `exp_table`, …), `lib/help`, `lib/wizhelp`, `regions.reg`, `*.quests`, `*.msg`, `artifacts`, `formulae`, `messages`, `attackmess`.
 - Multiple users, groups, roles, and per-path access rights, including which text files each user may read or change.
 - **Private copies.** All editing happens in the user's own copy of a file, started from a git version the user picks, or from scratch. The copy remembers where it came from (path and commit), and reviewers see it.
@@ -31,7 +32,7 @@ Crossfire Map Editor (working name **cfedit**) is a browser-based workbench wher
 | --- | --- |
 | Repository | A configured git repository and branch, cloned by the server and mounted at a path prefix: `crossfire-maps` → `maps/`, `crossfire-arch` → `arch/`, `crossfire-server/lib` → `lib/` |
 | Path | A file's location under those prefixes, e.g. `maps/scorn/kar/basement` or `arch/light/lantern2.arc` |
-| Kind | The file type: `map`, `arch`, `face`, `anim`, `treasure`, `image`, `text` |
+| Kind | The file type: `map`, `arch`, `face`, `treasure`, `dialogue`, `quest`, `scene`, `licence`, `image`, `text` |
 | Official version | A commit on the configured branch that changed the file, shown as short hash, date, author and message |
 | Private copy | A user's working copy of one file, started from an official version or empty |
 | Copy version | A saved state of a private copy, numbered 1, 2, 3 …; one of them is the copy's current version |
@@ -45,7 +46,7 @@ cfedit is three deliverables sharing one Rust format library: a single-page web 
 
 | Component | Language / stack | Responsibility |
 | --- | --- | --- |
-| `cf-formats` (crate) | Rust, also built to WebAssembly with `wasm-bindgen` | Lossless parse/serialise of maps, `.arc`, `.face`, `.anim`, `.trs`; structural diff; validation |
+| `cf-formats` (crate) | Rust, also built to WebAssembly with `wasm-bindgen` | Lossless parse/serialise of maps, `.arc`, `.face`, `.trs`, `.quests`, scenes and `.LICENSE` files (dialogues are JSON); structural diff; validation |
 | `cfedit-web` | TypeScript, Svelte 5, Vite, CodeMirror 6, Canvas2D/WebGL map renderer | All UI: browse git content, map/arch/text editors, private copies, reviews, admin |
 | `cfedit-server` | Rust, `axum` + `tokio`, `gix`/`git2`, `sqlx`, `argon2`, `zstd` | Auth, access control, git mirror and commits, private copies, reviews, sync API, notifications |
 | `cfsync` (agent) | Rust, single static binary | Mirrors a sync profile into a server's `datadir`/`mapdir`, runs post-sync hooks |
@@ -105,10 +106,16 @@ Every file has a path and a kind; history, rights and sync all work on paths, wh
 | --- | --- | --- | --- |
 | `map` | Files starting with `arch map` under `maps/` | Visual map editor + text | Parses; `width`/`height` bounds; every `arch` name exists; exits point to existing maps (warning) |
 | `arch` | `*.arc` under `arch/` | Object form editor + text | Parses; unique `Object` names across the branch head plus the user's copies; `face`/`other_arch` references resolve |
-| `face`, `anim` | `*.face`, `*.anim` | Face form (faces with image and magic map settings; animations with their frames) + text | Referenced images exist |
-| `treasure` | `*.trs`, `treasures.trs` | Text | Parses; referenced arches and lists exist |
+| `face` | `*.face` under `arch/` | Face form (faces with image and magic map settings; animations with their frames) + text | Referenced images exist |
+| `treasure` | `*.trs` (246 in crossfire-arch), `treasures.trs` | Treasure list editor: each `treasure` or `treasureone` list with its entries in order (an arch or another list, `chance` also shown as a share of the list, `magic`, `nrof`, and the `yes`/`no` branches as nested entries), arches chosen with the arch picker and shown with their faces; lists that use or are used by this one linked + text | Parses; referenced arches and lists exist |
+| `dialogue` | `*.msg` under `maps/` (103): NPC dialogue in JSON | Dialogue editor: the `location` and the rules in order, each with its match words, conditions (`pre`: quest steps, items, tokens), effects (`post`), replies and the answers offered to the player; quests and steps it reads or sets linked to their quest files + text | Valid JSON of the dialogue shape; the `location` map exists; quests and steps it names exist (warning) |
+| `quest` | `*.quests` under `maps/` (21) | Quest editor: each quest with title, face (with preview), parent, description and its steps in order (number, description, `finishes_quest`, `setwhen` conditions); the dialogues and maps that refer to each step listed + text | Parses; step numbers unique within a quest; faces and parent quests exist |
+| `scene` | `*.animation`, `*.anim` under `maps/` (7): scenes for the CFAnim plugin | Scene editor: the `[Config]` settings as a form (victim, time unit, flags), and one timeline per actor with its timed actions (`say`, `moveto`, `north`…`west`, `message`, `stop`, `trigger`, …) + text | Parses; known actions; times are numbers |
+| `licence` | `*.LICENSE` next to images (466 in crossfire-arch) | Licence form shown beside the image it covers: comment, licence (chosen from the ones in use, e.g. `cc-by-3.0`, `cc0`, `cc-by-sa-4.0`, `GPL`), licence URL, source name and URL, attribution + text | Known keys; the licence is a known one (warning otherwise); the image exists |
 | `image` | `*.png` | Upload/preview, no in-app painting | PNG, size a multiple of 32 px, naming `name.NNN.png` |
-| `text` | Everything else: `lib/config/*`, `lib/help/*`, `regions.reg`, `*.quests`, `*.msg`, `artifacts`, `formulae`, Python map scripts | Text (CodeMirror) | UTF-8; optional per-file syntax check (e.g. Python compiles, `regions.reg` parses) |
+| `text` | Everything else: `lib/config/*`, `lib/help/*`, `regions.reg`, `artifacts`, `formulae`, Python (`*.py`) and Perl map scripts, `*.sql`, `*.txt` notes | Text (CodeMirror) | UTF-8; optional per-file syntax check (e.g. Python compiles, `regions.reg` parses) |
+
+Most kinds come from the file name, but map files go by their `arch map` first line whatever their name (`*.tpl` templates, `*.shoppe`, and the many maps named like `*.1` or `*.B3`), so they open in the map editor. Image sources (`*.xcf`, `*.pxo` in crossfire-arch) are kept as they are, with no editor.
 
 ### Parsing and round-tripping
 
@@ -275,7 +282,7 @@ A request can also be rejected or withdrawn while Submitted. If the commit canno
 
 ### Arch impact check
 
-Whenever a request changes an `.arc`, `.face`, `.anim` or `.trs` file, the review page lists everything that uses the affected archetypes, so the reviewer can judge the blast radius before approving.
+Whenever a request changes an `.arc`, `.face` or `.trs` file, the review page lists everything that uses the affected archetypes, so the reviewer can judge the blast radius before approving.
 
 - **What counts as affected:** `Object`s that are removed or renamed, and `Object`s whose attributes changed (each with the list of changed attributes, e.g. `face`, `type`, `move_block`, `level`). Multi-part arches count as changed when any `More` part changes.
 - **Where uses are found:** every map the game server uses, not only the files cfedit edits. That is the maps at the branch head, plus any extra map sources an admin registers as read-only scan sources (for example a server's overlay maps under `localdir/maps`, or another map repository). Also every open private copy (counted, not named, for copies the reviewer cannot see), treasure lists, `other_arch` references in other arches, `artifacts` and `formulae`.
@@ -355,6 +362,12 @@ The client is a Vite-built TypeScript single-page app whose editors all work on 
 | Browser | Tree of files from git and the user's private copies, search by path, map name, region or arch name; badges for open reviews |
 | Map editor | Visual editing (below) with a synced text pane |
 | Arch editor | List of `Object`s in a `.arc` file; form view of attributes with types and help; image/animation preview; text view |
+| Face editor | Faces of a `.face` file with their images and magic map settings; animations with their frames |
+| Treasure editor | Lists of a `.trs` file as trees of entries, with arch picker, face previews and chances as shares |
+| Dialogue editor | Rules of an NPC's `.msg` dialogue as cards (match, conditions, replies, effects), linked to the quests they use |
+| Quest editor | Quests of a `.quests` file with their steps in order, and what refers to each step |
+| Scene editor | A CFAnim scene's settings and a timeline per actor |
+| Licence form | An image's `.LICENSE` next to the image, with the licence chosen from a list |
 | Text editor | CodeMirror for `lib/**`, `regions.reg`, `*.quests`, `*.msg`, Python scripts |
 | History | Git history per file (commit, author, date, message); diff any two commits; “start a copy from this version”. For a private copy: its versions, origin and “make current” |
 | Reviews | Inbox (mine / to review), request page as described in Review and approval |
