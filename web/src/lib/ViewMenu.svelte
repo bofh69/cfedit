@@ -63,6 +63,18 @@
   });
   const id = `view-${Math.random().toString(36).slice(2, 8)}`;
 
+  // Opening moves focus to the first setting, so the keyboard is there.
+  $effect(() => {
+    if (!open || !panel) return;
+    panel.querySelector<HTMLElement>("input, select, button")?.focus();
+  });
+
+  /** Tabbing out of the menu closes it. */
+  function onfocusout(e: FocusEvent) {
+    const to = e.relatedTarget;
+    if (open && to instanceof Node && !root?.contains(to)) open = false;
+  }
+
   // Close on a click elsewhere or Escape.
   $effect(() => {
     if (!open) return;
@@ -71,8 +83,12 @@
     };
     const esc = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        // Focus goes back to the View button if it was in the panel.
+        const inside = panel?.contains(document.activeElement);
         open = false;
         e.stopPropagation();
+        e.preventDefault();
+        if (inside) root?.querySelector<HTMLElement>("button")?.focus();
       }
     };
     window.addEventListener("pointerdown", away, true);
@@ -84,7 +100,7 @@
   });
 </script>
 
-<span class="menu" bind:this={root}>
+<span class="menu" bind:this={root} {onfocusout}>
   <IconButton
     icon="view"
     label="View"

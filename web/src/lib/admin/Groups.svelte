@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { takeFocus } from "../keys";
   // Groups of users. `everyone` holds every user and cannot be changed
   // beyond its description.
   import {
@@ -124,7 +125,7 @@
 </div>
 
 {#if editing}
-  <form class="box" onsubmit={save}>
+  <form class="box" onsubmit={save} use:takeFocus={"[data-new]"}>
     <h3>{editing.id ? `Edit ${editing.name}` : "New group"}</h3>
     <div class="row">
       <label>
@@ -162,7 +163,7 @@
     </div>
   </form>
 {:else}
-  <button class="primary" onclick={() => edit(null)}>New group</button>
+  <button class="primary" data-new onclick={() => edit(null)}>New group</button>
 {/if}
 
 <style>

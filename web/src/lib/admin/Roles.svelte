@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keepFocus, takeFocus } from "../keys";
   // Roles: named bundles of rules, assigned to users and groups.
   import {
     createRole,
@@ -142,7 +143,7 @@
 </div>
 
 {#if editing}
-  <form class="box" onsubmit={save}>
+  <form class="box" onsubmit={save} use:takeFocus={"[data-new]"}>
     <h3>{editing.id ? `Edit ${editing.name}` : "New role"}</h3>
     <div class="row">
       <label>Name <input bind:value={editing.name} required /></label>
@@ -156,28 +157,30 @@
       <code>?</code> and <code>**</code> (any depth), such as
       <code>maps/scorn/**</code> or <code>lib/config/motd</code>.
     </p>
-    {#each editing.rules as rule, i (i)}
-      <div class="row rule">
-        <input
-          bind:value={rule.pattern}
-          required
-          aria-label="Pattern"
-          size="28"
-        />
-        <select bind:value={rule.effect} aria-label="Allow or deny">
-          <option value="allow">allow</option>
-          <option value="deny">deny</option>
-        </select>
-        <PermissionPicker bind:value={rule.permissions} />
-        <button
-          type="button"
-          aria-label="Remove rule"
-          onclick={() => editing?.rules.splice(i, 1)}
-        >
-          Remove
-        </button>
-      </div>
-    {/each}
+    <div class="rules" use:keepFocus={'button[aria-label="Remove rule"]'}>
+      {#each editing.rules as rule, i (i)}
+        <div class="row rule">
+          <input
+            bind:value={rule.pattern}
+            required
+            aria-label="Pattern"
+            size="28"
+          />
+          <select bind:value={rule.effect} aria-label="Allow or deny">
+            <option value="allow">allow</option>
+            <option value="deny">deny</option>
+          </select>
+          <PermissionPicker bind:value={rule.permissions} />
+          <button
+            type="button"
+            aria-label="Remove rule"
+            onclick={() => editing?.rules.splice(i, 1)}
+          >
+            Remove
+          </button>
+        </div>
+      {/each}
+    </div>
     <button
       type="button"
       onclick={() =>
@@ -222,10 +225,14 @@
     </div>
   </form>
 {:else}
-  <button class="primary" onclick={() => edit(null)}>New role</button>
+  <button class="primary" data-new onclick={() => edit(null)}>New role</button>
 {/if}
 
 <style>
+  /* Only groups the rules for keepFocus; the layout is as before. */
+  .rules {
+    display: contents;
+  }
   h3 {
     margin: 0 0 8px;
     font-size: 15px;

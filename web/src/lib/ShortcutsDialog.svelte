@@ -1,7 +1,13 @@
 <script lang="ts">
-  // The keyboard shortcuts, opened with `?` anywhere outside a field, or
-  // from the header. Closing it puts focus back where it was.
+  // The keyboard shortcuts of the view on screen, opened with `?` anywhere
+  // outside a field, or from the header. Closing it puts focus back where
+  // it was.
   import { inDialog, inField } from "./keys";
+  import {
+    currentShortcuts,
+    useShortcuts,
+    type ShortcutGroup,
+  } from "./shortcuts.svelte";
 
   let dialog: HTMLDialogElement | undefined = $state();
   let before: Element | null = null;
@@ -9,11 +15,17 @@
   export function open() {
     if (dialog?.open) return;
     before = document.activeElement;
+    groups = currentShortcuts().filter((g) => g.keys.length > 0);
     dialog?.showModal();
   }
 
   function onclose() {
-    if (before instanceof HTMLElement && before.isConnected) before.focus();
+    // The close event comes a moment after the dialog closes; a key
+    // pressed since may already have moved focus, which then stays.
+    const now = document.activeElement;
+    const lost = !now || now === document.body || dialog?.contains(now);
+    if (lost && before instanceof HTMLElement && before.isConnected)
+      before.focus();
     before = null;
   }
 
@@ -24,62 +36,20 @@
     open();
   }
 
-  const GROUPS: { title: string; keys: [string, string][] }[] = [
+  /** Read when the dialog opens, so it shows the keys of the view then. */
+  let groups = $state<ShortcutGroup[]>([]);
+
+  useShortcuts(() => [
     {
       title: "Anywhere",
       keys: [
         ["?", "This list"],
-        ["Ctrl+S", "Save the copy"],
+        ["/", "Search the files"],
+        ["G", "Go to the map, or the page"],
         ["Escape", "Close a dialog or menu"],
       ],
     },
-    {
-      title: "Map editor: tools",
-      keys: [
-        ["S", "Select"],
-        ["W", "Wand"],
-        ["M", "Move"],
-        ["B", "Paint"],
-        ["L", "Line"],
-        ["R", "Rectangle"],
-        ["E", "Erase"],
-        ["F", "Fill"],
-        ["I", "Pick"],
-      ],
-    },
-    {
-      title: "Map editor: the cursor",
-      keys: [
-        ["Tab", "Focus the map"],
-        ["Arrows", "Move the cursor; with Select, the selection follows"],
-        ["Shift+arrows", "Grow the selection (Select)"],
-        ["Ctrl+arrows", "Move the cursor to the map's edge"],
-        ["Space", "The mouse button: hold it and use the arrows to drag"],
-        ["Enter", "Click at the cursor; with Select, follow an exit"],
-        ["Shift+Space, Ctrl+Space", "Press with Shift or Ctrl held"],
-        ["+  -", "Zoom in and out"],
-      ],
-    },
-    {
-      title: "Map editor: editing",
-      keys: [
-        ["Ctrl+Z", "Undo"],
-        ["Ctrl+Y, Ctrl+Shift+Z", "Redo"],
-        ["Ctrl+C, Ctrl+X, Ctrl+V", "Copy, cut and paste"],
-        ["Delete", "Remove what is selected"],
-        ["Arrows (Move)", "Move what is selected"],
-        ["Shift+F", "Fill from the cursor, or every area of the selection"],
-        ["Escape", "Select nothing"],
-      ],
-    },
-    {
-      title: "Map viewer",
-      keys: [
-        ["Arrows", "Scroll (Shift: faster)"],
-        ["+  -", "Zoom in and out"],
-      ],
-    },
-  ];
+  ]);
 </script>
 
 <svelte:window {onkeydown} />
@@ -88,7 +58,7 @@
   <div class="body">
     <h2 id="keys-title">Keyboard shortcuts</h2>
     <div class="groups">
-      {#each GROUPS as g (g.title)}
+      {#each groups as g (g.title)}
         <section>
           <h3>{g.title}</h3>
           <dl>

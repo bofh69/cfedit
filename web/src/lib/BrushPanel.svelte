@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keepFocus, listKeys } from "./keys";
   // The editor's brush picker: arches, groups (random and shape, saved or
   // built in from the wall families), prefabs, palettes and content types.
   import ArchPalette from "./ArchPalette.svelte";
@@ -442,7 +443,12 @@
   </p>
 {/if}
 
-<div class="tabs" role="group" aria-label="Brushes">
+<div
+  class="tabs"
+  role="group"
+  aria-label="Brushes"
+  use:listKeys={{ grid: true }}
+>
   <button aria-pressed={tab === "arches"} onclick={() => (tab = "arches")}>
     Arches
   </button>
@@ -474,7 +480,7 @@
     <button onclick={newType}>New content type</button>
   </div>
   {#if library.error}<p class="error">{library.error}</p>{/if}
-  <ul>
+  <ul use:listKeys={{ items: "li > button:first-child" }}>
     {#each typeTree as { o, depth } (o.id)}
       {@const b = contentBrush(o.id)}
       <li class:selected={sameBrush(brush, b)}>
@@ -540,7 +546,7 @@
   {/if}
   {#if examples.length > 0}
     <h4>Examples</h4>
-    <ul>
+    <ul use:listKeys={{ items: "li > button:first-child" }}>
       {#each examples as o (o.id)}
         {@const ex = o.data as Example}
         <li>
@@ -662,7 +668,11 @@
         Empty. Choose something to draw with, then “Add the brush”.
       </p>
     {/if}
-    <div class="grid">
+    <div
+      class="grid"
+      use:keepFocus={".cell"}
+      use:listKeys={{ items: ".cell", grid: true }}
+    >
       {#each current.items as item, i (i)}
         {@const src = itemThumb(item)}
         <button
@@ -723,7 +733,7 @@
       <button onclick={() => newGroup("random")}>New random group</button>
       <button onclick={() => newGroup("shape")}>New shape group</button>
     </div>
-    <ul>
+    <ul use:listKeys={{ items: "li > button:first-child" }}>
       {#each randoms as o (o.id)}
         {@const n = (o.data as RandomGroup).entries.length}
         {@render row(
@@ -744,7 +754,7 @@
     {/if}
     {#if shownBuiltins.length > 0}
       <h4>Built-in shape groups</h4>
-      <ul>
+      <ul use:listKeys={{ items: "li > button:first-child" }}>
         {#each shownBuiltins as b (b.family)}
           {@const brushOf = familyBrush(b.family)}
           <li class:selected={sameBrush(brush, brushOf)}>
@@ -775,7 +785,7 @@
       </ul>
     {/if}
   {:else}
-    <ul>
+    <ul use:listKeys={{ items: "li > button:first-child" }}>
       {#each prefabs as o (o.id)}
         {@const c = o.data as { width: number; height: number }}
         {@render row(

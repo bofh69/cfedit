@@ -345,16 +345,8 @@
   $effect(() => {
     const t = keyTile;
     if (!t || !scroller) return;
-    const s = vs.zoom;
-    const el = untrack(() => scroller)!;
-    const x = (untrack(() => margin.left) + t.x) * s;
-    const y = (untrack(() => margin.top) + t.y) * s;
-    if (x - s < el.scrollLeft) el.scrollLeft = x - s;
-    else if (x + 2 * s > el.scrollLeft + el.clientWidth)
-      el.scrollLeft = x + 2 * s - el.clientWidth;
-    if (y - s < el.scrollTop) el.scrollTop = y - s;
-    else if (y + 2 * s > el.scrollTop + el.clientHeight)
-      el.scrollTop = y + 2 * s - el.clientHeight;
+    void vs.zoom;
+    untrack(() => reveal(t));
   });
 
   /** Moves keyboard focus to the map. */
@@ -399,14 +391,15 @@
 
   /**
    * Keys on the focused map: + and - zoom (round the keyboard's cursor,
-   * else the middle); in the viewer, the arrow keys scroll.
+   * else the middle); in the viewer, the arrow keys move the inspected
+   * tile.
    */
   function onkeydown(e: KeyboardEvent) {
     const el = scroller;
-    if (!el || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key === "+" || e.key === "=" || e.key === "-") {
+    if (!el || e.metaKey || e.altKey) return;
+    if (!e.ctrlKey && (e.key === "+" || e.key === "=" || e.key === "-")) {
       e.preventDefault();
-      const k = keyTile;
+      const k = keyTile ?? (onpointer ? null : pinned);
       const px = k
         ? (margin.left + k.x + 0.5) * vs.zoom - el.scrollLeft
         : el.clientWidth / 2;
@@ -422,12 +415,58 @@
       ArrowUp: [0, -1],
       ArrowDown: [0, 1],
     }[e.key];
-    if (d && !onpointer) {
+    if (onpointer || (e.ctrlKey && !d)) return;
+    // The viewer: the arrow keys move the inspected tile, which is kept in
+    // view; Enter follows an exit on it, Escape lets it go.
+    if (d) {
       e.preventDefault();
-      const step = vs.zoom * (e.shiftKey ? 8 : 2);
-      el.scrollLeft += d[0]! * step;
-      el.scrollTop += d[1]! * step;
+      const from = pinned ?? (hover ? { x: hover.x, y: hover.y } : null);
+      const far = e.ctrlKey ? Math.max(map.width, map.height) : 1;
+      const to = from
+        ? {
+            x: Math.max(0, Math.min(map.width - 1, from.x + d[0]! * far)),
+            y: Math.max(0, Math.min(map.height - 1, from.y + d[1]! * far)),
+          }
+        : firstTile();
+      pinned = to;
+      reveal(to);
+    } else if (e.key === "Enter" && pinned) {
+      const exits = exitsAt(pinned);
+      if (exits.length > 0) {
+        e.preventDefault();
+        follow(exits.at(-1)!.exit);
+      }
+    } else if (e.key === "Escape" && pinned) {
+      e.preventDefault();
+      pinned = null;
     }
+  }
+
+  /** Where the keyboard starts: the top left tile in view. */
+  function firstTile(): { x: number; y: number } {
+    const el = scroller;
+    const s = vs.zoom;
+    const x = el ? Math.ceil(el.scrollLeft / s) - margin.left : 0;
+    const y = el ? Math.ceil(el.scrollTop / s) - margin.top : 0;
+    return {
+      x: Math.max(0, Math.min(map.width - 1, x)),
+      y: Math.max(0, Math.min(map.height - 1, y)),
+    };
+  }
+
+  /** Scrolls just enough to show tile `t`, with a tile to spare round it. */
+  function reveal(t: { x: number; y: number }) {
+    const el = scroller;
+    if (!el) return;
+    const s = vs.zoom;
+    const x = (margin.left + t.x) * s;
+    const y = (margin.top + t.y) * s;
+    if (x - s < el.scrollLeft) el.scrollLeft = x - s;
+    else if (x + 2 * s > el.scrollLeft + el.clientWidth)
+      el.scrollLeft = x + 2 * s - el.clientWidth;
+    if (y - s < el.scrollTop) el.scrollTop = y - s;
+    else if (y + 2 * s > el.scrollTop + el.clientHeight)
+      el.scrollTop = y + 2 * s - el.clientHeight;
   }
 
   // Ctrl+wheel (and pinch on touchpads) zooms the map instead of the page,

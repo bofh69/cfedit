@@ -132,29 +132,41 @@ fill, users and rights) are done apart from what is listed here.
   - [ ] the tile list and inspector should follow the cursor with every
         tool, not just Select, and a screen reader should hear what is on
         the tile;
-  - [ ] shortcuts for every mode and common command (the tools have
-        them, and `?` lists them), and an entry in the overview for each;
+  - [x] shortcuts for the tools and common commands, and a `?` overview
+        that lists only the keys of the view on screen;
+  - [ ] shortcuts for the remaining modes and commands (the copy
+        editor's Map/Form/Text modes, Save as prefab, Generate, …);
   - [ ] a command palette (Ctrl+K) for commands, files, arches, groups
         and prefabs;
-  - [ ] shortcuts to jump between the file panel, the map, the tool
-        panel and the inspector, and a sensible Tab order;
-  - [ ] arrow keys, Home/End, type-to-find, Enter and Delete in every
-        list, tree and table;
-  - [ ] keyboard equivalents for every drag and drop (inventory items,
-        objects between tiles, palette entries, the splitters);
-  - [ ] dialogs: focus on the first field, Enter for the main action,
-        Escape to cancel, focus back where it was;
+  - [x] jumps: `/` to the file search, `G` to the map, and in the map
+        editor A, T, O and P to the brushes, tile list, object fields and
+        map fields;
+  - [x] the file tree: arrows, Home/End, Page Up/Down, type-to-find,
+        Enter, `*`; arrow keys in the tile list, inventory, arch palette,
+        brush lists and palette grid, copy list, arch list and the tab
+        groups;
+  - [ ] arrow keys in the tables (versions, history, the admin tables),
+        and Delete to remove in lists;
+  - [x] keyboard equivalents for drag and drop: Pick up / Put inside for
+        inventories and tile objects, Space-drag on the map, arrow keys on
+        the splitters;
+  - [x] dialogs and forms in place give focus to their first field and
+        back when they close; removing a row keeps focus in the list;
   - [x] a Playwright test that edits a map (erase, pick, paint, drag,
         select, move, save) with the keyboard only;
-  - [ ] the same test should also open the map and start the copy from
-        the keyboard, once the file list and copy list allow it.
+  - [x] tests that open a map from the file tree, move the viewer's
+        tile, follow an exit, start a copy with Ctrl+S and put an object
+        inside another, from the keyboard;
+  - [ ] the tile list's multi-choice (Ctrl+Enter, Shift+Enter) and the
+        admin screens are not covered by tests.
 - [ ] Choice fields: arrowing through a closed dropdown commits each
       value it passes. Commit only on blur or Enter.
 
 ## Tests
 
 - [ ] More end-to-end tests with Playwright (`web/e2e/`; the map viewer,
-      a keyboard-only edit and passkeys are covered): start a copy, edit, save, undo, fill,
+      keyboard use and passkeys are covered): start a copy, edit, save,
+      undo, fill,
       generate; sign in with a password, grant and check access.
 - [ ] Server tests:
   - [ ] rebase when the file was deleted in git;

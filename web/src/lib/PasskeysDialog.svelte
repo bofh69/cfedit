@@ -3,6 +3,7 @@
   // the password once there is a passkey. Adding and removing need a
   // recent sign-in; otherwise the password is asked for first (or, without
   // one, a passkey sign-in).
+  import { tick } from "svelte";
   import {
     addPasskey,
     browserSupportsPasskeys,
@@ -36,6 +37,29 @@
     newName = defaultPasskeyName();
     dialog?.showModal();
     await load();
+    // Focus what comes next: the password to confirm, or the new name.
+    await tick();
+    dialog
+      ?.querySelector<HTMLElement>(
+        '.box input, .box button, input[aria-label="Name for the new passkey"]',
+      )
+      ?.focus();
+  }
+
+  /** Starts renaming passkey `id`, with focus in its name. */
+  async function startRename(id: number, name: string) {
+    renaming = { id, name };
+    await tick();
+    dialog
+      ?.querySelector<HTMLInputElement>('input[aria-label="Passkey name"]')
+      ?.select();
+  }
+
+  /** Stops renaming, and gives the row's Rename button focus back. */
+  async function endRename(id: number) {
+    renaming = null;
+    await tick();
+    dialog?.querySelector<HTMLElement>(`button[data-rename="${id}"]`)?.focus();
   }
 
   async function load() {
@@ -95,7 +119,7 @@
     if (!r) return;
     act(async () => {
       await renamePasskey(r.id, r.name.trim());
-      renaming = null;
+      await endRename(r.id);
     });
   }
 
@@ -152,9 +176,16 @@
                     aria-label="Passkey name"
                     maxlength="100"
                     required
+                    onkeydown={(e) => {
+                      // Escape cancels the rename, not the whole dialog.
+                      if (e.key === "Escape") {
+                        e.preventDefault();
+                        void endRename(p.id);
+                      }
+                    }}
                   />
                   <button class="primary" disabled={busy}>Save</button>
-                  <button type="button" onclick={() => (renaming = null)}>
+                  <button type="button" onclick={() => endRename(p.id)}>
                     Cancel
                   </button>
                 </form>
@@ -163,7 +194,8 @@
                   <strong class="name">{p.name}</strong>
                   <button
                     type="button"
-                    onclick={() => (renaming = { id: p.id, name: p.name })}
+                    data-rename={p.id}
+                    onclick={() => startRename(p.id, p.name)}
                   >
                     Rename
                   </button>

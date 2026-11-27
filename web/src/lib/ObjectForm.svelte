@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { keepFocus } from "./keys";
   // An object's attributes as a form, from the type schema: the attributes
   // its type uses, with labels, descriptions, and what the arch sets when
   // the object does not.
@@ -364,7 +365,10 @@
       bind:value={query}
     />
     {#if error}<p class="error small">{error}</p>{/if}
-    <table class="form">
+    <table
+      class="form"
+      use:keepFocus={'button[aria-label^="Remove"], button[aria-label^="Use the arch"]'}
+    >
       <tbody>
         {#if setHere.length}
           <tr>
@@ -391,7 +395,10 @@
     {#if others.length}
       <details open={query.trim() !== ""}>
         <summary class="group">Other attributes ({others.length})</summary>
-        <table class="form">
+        <table
+          class="form"
+          use:keepFocus={'button[aria-label^="Remove"], button[aria-label^="Use the arch"]'}
+        >
           <tbody>
             {#each others as r (r.key)}{@render row(r)}{/each}
           </tbody>

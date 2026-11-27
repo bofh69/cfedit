@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
+  import { useShortcuts } from "./shortcuts.svelte";
   import { listFiles } from "./api";
   import { ancestors, buildTree, visibleRows, type TreeNode } from "./filetree";
 
@@ -49,6 +50,169 @@
   function collapseAll() {
     expanded = new Set();
   }
+
+  let list: HTMLUListElement | undefined = $state();
+  /**
+   * The row the keyboard is on: the one Tab stops at in the tree (the
+   * others are skipped), moved with the arrow keys.
+   */
+  let current = $state<string | null>(null);
+  const shownRows = $derived(rows.slice(0, MAX_ROWS));
+  /** The row Tab enters the tree at: the current one, else the open file. */
+  const tabStop = $derived(
+    shownRows.find((r) => r.node.path === current)?.node.path ??
+      shownRows.find((r) => r.node.path === selected)?.node.path ??
+      shownRows[0]?.node.path ??
+      null,
+  );
+
+  /** Moves the keyboard to row `path` and focuses it. */
+  async function moveTo(path: string) {
+    current = path;
+    await tick();
+    list
+      ?.querySelector<HTMLElement>(`[data-path="${CSS.escape(path)}"]`)
+      ?.focus();
+  }
+
+  /** Opens a file, or opens or closes a folder. */
+  function activate(row: (typeof rows)[number]) {
+    current = row.node.path;
+    if (row.node.isDir) {
+      if (query === "") toggle(row.node.path);
+    } else onselect(row.node.path);
+  }
+
+  /** Letters typed in a row, to find the next row starting with them. */
+  let typed = "";
+  let typedAt = 0;
+
+  function onkeydown(e: KeyboardEvent) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const i = shownRows.findIndex((r) => r.node.path === current);
+    const row = shownRows[i];
+    if (!row) return;
+    const at = (j: number) =>
+      shownRows[Math.max(0, Math.min(shownRows.length - 1, j))]!;
+    const parent = () => {
+      for (let j = i - 1; j >= 0; j--)
+        if (shownRows[j]!.depth < row.depth) return shownRows[j]!;
+      return null;
+    };
+    let to: string | null = null;
+    // Any other key ends a word being typed to find a row.
+    if (e.key.length !== 1 || e.key === " " || e.key === "*") typed = "";
+    switch (e.key) {
+      case "ArrowDown":
+        to = at(i + 1).node.path;
+        break;
+      case "ArrowUp":
+        if (i === 0) {
+          e.preventDefault();
+          list?.parentElement
+            ?.querySelector<HTMLElement>('input[type="search"]')
+            ?.focus();
+          return;
+        }
+        to = at(i - 1).node.path;
+        break;
+      case "Home":
+        to = at(0).node.path;
+        break;
+      case "End":
+        to = at(shownRows.length - 1).node.path;
+        break;
+      case "PageDown":
+        to = at(i + 20).node.path;
+        break;
+      case "PageUp":
+        to = at(i - 20).node.path;
+        break;
+      case "ArrowRight":
+        if (row.node.isDir && !row.open && query === "") toggle(row.node.path);
+        else if (row.node.isDir && row.open) to = at(i + 1).node.path;
+        break;
+      case "ArrowLeft":
+        if (row.node.isDir && row.open && query === "") toggle(row.node.path);
+        else to = parent()?.node.path ?? null;
+        break;
+      case "Enter":
+      case " ":
+        activate(row);
+        break;
+      case "*": {
+        // Opens every folder beside this one: the rows at its depth
+        // between its parent and the parent's next sibling.
+        if (query !== "") break;
+        const p = parent();
+        const from = p ? shownRows.indexOf(p) + 1 : 0;
+        const dirs: string[] = [];
+        for (let j = from; j < shownRows.length; j++) {
+          const r = shownRows[j]!;
+          if (r.depth < row.depth) break;
+          if (r.depth === row.depth && r.node.isDir) dirs.push(r.node.path);
+        }
+        expanded = new Set([...expanded, ...dirs]);
+        break;
+      }
+      default:
+        if (e.key.length !== 1 || e.key === " ") return;
+        {
+          // Type to find: the next row whose name starts with what was
+          // typed in the last second.
+          const now = Date.now();
+          typed =
+            now - typedAt < 1000
+              ? typed + e.key.toLowerCase()
+              : e.key.toLowerCase();
+          typedAt = now;
+          const start = typed.length > 1 ? i : i + 1;
+          for (let k = 0; k < shownRows.length; k++) {
+            const r = shownRows[(start + k) % shownRows.length]!;
+            if (r.node.name.toLowerCase().startsWith(typed)) {
+              to = r.node.path;
+              break;
+            }
+          }
+          if (!to) return;
+        }
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    if (to) void moveTo(to);
+  }
+
+  /** From the search field, the down arrow goes into the tree. */
+  function searchKey(e: KeyboardEvent) {
+    if (e.key === "ArrowDown" && tabStop) {
+      e.preventDefault();
+      void moveTo(tabStop);
+    } else if (e.key === "Enter" && query.trim() !== "") {
+      // Opens the first file found.
+      const first = shownRows.find((r) => !r.node.isDir);
+      if (first) {
+        e.preventDefault();
+        onselect(first.node.path);
+        void moveTo(first.node.path);
+      }
+    }
+  }
+
+  useShortcuts(() => [
+    {
+      title: "File panel",
+      keys: [
+        ["Down (in the search)", "Go into the tree"],
+        ["Enter (in the search)", "Open the first file found"],
+        ["Up, Down", "Move between files and folders"],
+        ["Right, Left", "Open or close a folder; go in or out"],
+        ["Home, End, Page Up/Down", "First, last, or 20 rows on"],
+        ["Enter, Space", "Open the file, or open or close the folder"],
+        ["Letters", "Go to the next name starting with them"],
+        ["*", "Open every folder beside this one"],
+      ],
+    },
+  ]);
 </script>
 
 <div class="files">
@@ -58,6 +222,7 @@
       placeholder="Search files"
       bind:value={query}
       aria-label="Search files"
+      onkeydown={searchKey}
     />
     <button
       class="link"
@@ -75,28 +240,28 @@
   {:else if rows.length === 0}
     <p class="muted">{query ? "No file matches." : "No files."}</p>
   {/if}
-  <ul role="tree" aria-label="Files">
-    {#each rows.slice(0, MAX_ROWS) as row (row.node.path)}
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+  <ul role="tree" aria-label="Files" bind:this={list} {onkeydown}>
+    {#each shownRows as row (row.node.path)}
+      <!-- svelte-ignore a11y_click_events_have_key_events -->
       <li
         role="treeitem"
         aria-expanded={row.node.isDir ? row.open : undefined}
         aria-selected={row.node.path === selected}
+        aria-level={row.depth + 1}
+        data-path={row.node.path}
+        tabindex={row.node.path === tabStop ? 0 : -1}
+        class:selected={row.node.path === selected}
+        class:dir={row.node.isDir}
+        style:padding-left={`${8 + row.depth * 14}px`}
+        title={row.node.path}
+        onfocus={() => (current = row.node.path)}
+        onclick={() => activate(row)}
       >
-        <button
-          class:selected={row.node.path === selected}
-          class:dir={row.node.isDir}
-          style:padding-left={`${8 + row.depth * 14}px`}
-          title={row.node.path}
-          onclick={() =>
-            row.node.isDir
-              ? query === "" && toggle(row.node.path)
-              : onselect(row.node.path)}
-        >
-          <span class="twisty" aria-hidden="true">
-            {row.node.isDir ? (row.open ? "▾" : "▸") : ""}
-          </span>
-          {row.node.name}
-        </button>
+        <span class="twisty" aria-hidden="true">
+          {row.node.isDir ? (row.open ? "▾" : "▸") : ""}
+        </span>
+        {row.node.name}
       </li>
     {/each}
   </ul>
@@ -136,7 +301,7 @@
     overflow: auto;
     flex: 1;
   }
-  li button {
+  li {
     display: flex;
     align-items: center;
     gap: 4px;
@@ -151,11 +316,16 @@
     overflow: hidden;
     text-overflow: ellipsis;
     cursor: pointer;
+    user-select: none;
   }
-  li button:hover {
+  li:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
+  li:hover {
     background: var(--border);
   }
-  li button.selected {
+  li.selected {
     background: var(--accent);
     color: white;
   }

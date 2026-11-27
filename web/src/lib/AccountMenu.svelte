@@ -1,6 +1,7 @@
 <script lang="ts">
   // The signed-in user's name in the header, with administration, a
   // password change, passkeys and signing out.
+  import { tick } from "svelte";
   import { changePassword, logout } from "./admin";
   import PasskeysDialog from "./PasskeysDialog.svelte";
   import { go, mayLeave, parseHash } from "./route";
@@ -35,6 +36,9 @@
     try {
       await changePassword(current, next);
       done = true;
+      // The form went; its Close button takes focus.
+      await tick();
+      dialog?.querySelector<HTMLElement>("button.primary")?.focus();
     } catch (err) {
       error = (err as Error).message;
     }

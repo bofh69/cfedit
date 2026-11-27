@@ -10,6 +10,8 @@
   import SignIn from "./lib/SignIn.svelte";
   import { session } from "./lib/session.svelte";
   import { archIndex, type ArchIndex } from "./lib/api";
+  import { inDialog, inField, listKeys } from "./lib/keys";
+  import { tick } from "svelte";
   import {
     formatRoute,
     go,
@@ -89,6 +91,35 @@
     e.preventDefault();
   }
 
+  /**
+   * `/` searches the files; `G` goes to the map on the page (or the page
+   * itself), so neither panel is many Tab presses away.
+   */
+  async function onkeydown(e: KeyboardEvent) {
+    // Ctrl+S saves or edits where there is something to; elsewhere it does
+    // nothing, rather than the browser's "save page".
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+    if (inField(e) || inDialog(e) || !session.me) return;
+    if (e.key === "/") {
+      e.preventDefault();
+      tab = "files";
+      await tick();
+      document
+        .querySelector<HTMLElement>('input[aria-label="Search files"]')
+        ?.focus();
+    } else if (e.key === "g" || e.key === "G") {
+      e.preventDefault();
+      const main = document.querySelector<HTMLElement>("main");
+      const target =
+        main?.querySelector<HTMLElement>('[role="application"]') ?? main;
+      target?.focus();
+    }
+  }
+
   /** The token of an invitation or reset link being followed. */
   let setupToken = $state(setupFrom(location.hash));
 
@@ -133,6 +164,8 @@
   });
 </script>
 
+<svelte:window {onkeydown} />
+
 {#if !session.ready}
   <p class="loading muted">Loading…</p>
 {:else if session.error}
@@ -167,7 +200,12 @@
       <ShortcutsDialog bind:this={shortcuts} />
     </header>
     <nav>
-      <div class="tabs" role="group" aria-label="Side panel">
+      <div
+        class="tabs"
+        role="group"
+        aria-label="Side panel"
+        use:listKeys={{ grid: true }}
+      >
         <button aria-pressed={tab === "files"} onclick={() => (tab = "files")}>
           Files
         </button>
@@ -206,7 +244,7 @@
         onkeydown={resizeKey}
       ></div>
     </nav>
-    <main>
+    <main tabindex="-1">
       {#if route.kind === "file"}
         <FileView path={route.path} at={route.at} tile={route.tile} {index} />
       {:else if route.kind === "copy"}

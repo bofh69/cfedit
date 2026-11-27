@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { listKeys } from "./keys";
   import { listCopies, type CopyInfo } from "./api";
   import { go } from "./route";
 
@@ -34,7 +35,7 @@
       copy)”.
     </p>
   {/if}
-  <ul>
+  <ul use:listKeys>
     {#each copies as c (c.id)}
       <li>
         <button

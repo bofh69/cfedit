@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { listKeys } from "./keys";
   // An arch file (`.arc`) as a form: the arches it defines, each with its
   // faces and its attributes laid out by object type, with descriptions.
   // Multi-part arches show their parts (`More`) under the head.
@@ -143,7 +144,7 @@
   <p class="muted">No arches in this file.</p>
 {:else}
   <div class="arches">
-    <ul class="list" aria-label="Arches in this file">
+    <ul class="list" aria-label="Arches in this file" use:listKeys>
       {#each arches as a, i (i)}
         <li>
           <button
@@ -257,7 +258,12 @@
           {/if}
         </section>
 
-        <div class="seg" role="group" aria-label="Attribute view">
+        <div
+          class="seg"
+          role="group"
+          aria-label="Attribute view"
+          use:listKeys={{ grid: true }}
+        >
           <button
             aria-pressed={view === "form"}
             onclick={() => (view = "form")}

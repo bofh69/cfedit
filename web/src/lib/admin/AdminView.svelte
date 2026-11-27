@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { listKeys } from "../keys";
   // The administration screen: users, groups, roles, grants, the access
   // checker and the audit log. Delegated administrators (who may change
   // some grants but are not administrators) see grants and the checker.
@@ -34,7 +35,12 @@
 
 <div class="admin">
   <h2>Administration</h2>
-  <div class="tabs" role="tablist" aria-label="Administration">
+  <div
+    class="tabs"
+    role="tablist"
+    aria-label="Administration"
+    use:listKeys={{ grid: true }}
+  >
     {#each tabs as t (t)}
       <button
         role="tab"

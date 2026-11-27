@@ -2,6 +2,7 @@
   // A `.face` file as a form: each face with its image and how the server
   // shows it (magic map colour, visibility, floor, smoothing face), and each
   // animation with its frames, which can be reordered, added and removed.
+  import { tick } from "svelte";
   import ChoiceField from "./ChoiceField.svelte";
   import FacePreview from "./FacePreview.svelte";
   import { faceIndex, type ArchIndex, type FaceIndex } from "./api";
@@ -136,7 +137,23 @@
   function remove(at: number) {
     if (!file || readonly) return;
     // Undo brings it back, so no question first.
+    const blocks = file.items.filter((b) => typeof b !== "string");
+    const gone = file.items[at];
     emit(file.remove(at));
+    if (typeof gone !== "object") return;
+    // Focus the next one's ✕ (or the one before, or the add field).
+    const kind = gone.kind;
+    const same = blocks.filter((b) => b.kind === kind);
+    const k = same.indexOf(gone);
+    const label = (b: (typeof blocks)[number]) =>
+      b.kind === "face"
+        ? `Remove the face ${b.name}`
+        : `Remove the animation ${b.name}`;
+    const near = [same[k + 1], same[k - 1]].filter((b) => b !== undefined);
+    void refocus(
+      ...near.map(label),
+      kind === "face" ? "New face name" : "New animation name",
+    );
   }
 
   let newFace = $state("");
@@ -169,6 +186,20 @@
     adding = { ...adding, [at]: "" };
   }
 
+  /**
+   * After a change re-draws the list, focuses the first enabled element
+   * labelled one of `labels`, so the keyboard stays with what moved.
+   */
+  async function refocus(...labels: string[]) {
+    await tick();
+    for (const l of labels) {
+      const el = document.querySelector<HTMLElement>(
+        `[aria-label="${CSS.escape(l)}"]`,
+      );
+      if (el && !(el as HTMLButtonElement).disabled) return el.focus();
+    }
+  }
+
   function moveFrame(at: number, a: AnimationBlock, i: number, by: number) {
     const cur = animationFrames(a);
     const frames = [...cur.frames];
@@ -176,11 +207,20 @@
     if (j < 0 || j >= frames.length) return;
     [frames[i], frames[j]] = [frames[j]!, frames[i]!];
     setFrames(at, a, { ...cur, frames });
+    // Stay with the frame, so it can be moved on.
+    const dir = by < 0 ? "earlier" : "later";
+    const back = by < 0 ? "later" : "earlier";
+    void refocus(`Move frame ${j + 1} ${dir}`, `Move frame ${j + 1} ${back}`);
   }
 
   function removeFrame(at: number, a: AnimationBlock, i: number) {
     const cur = animationFrames(a);
     setFrames(at, a, { ...cur, frames: cur.frames.filter((_, k) => k !== i) });
+    void refocus(
+      `Remove frame ${i + 1}`,
+      `Remove frame ${i}`,
+      `Frame to add to ${a.name}`,
+    );
   }
 
   function setFacings(at: number, a: AnimationBlock, raw: string) {

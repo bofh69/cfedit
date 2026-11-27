@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import { tick } from "svelte";
   import type { Clip } from "./editor";
   import type { MapInfo } from "./api";
   /** Copied objects, shared by every map editor in the page. */
@@ -11,7 +12,8 @@
   import ObjectForm from "./ObjectForm.svelte";
   import MapCanvas from "./MapCanvas.svelte";
   import Splitter from "./Splitter.svelte";
-  import { inDialog, inField } from "./keys";
+  import { inDialog, inField, keepFocus, listKeys } from "./keys";
+  import { useShortcuts } from "./shortcuts.svelte";
   import ViewMenu from "./ViewMenu.svelte";
   import { isTiled } from "./neighbours";
   import { copyOverlay, faceUrl, saveCopyOverlay, type ArchIndex } from "./api";
@@ -395,6 +397,30 @@
   let spaceDown = false;
   let canvasRef: ReturnType<typeof MapCanvas> | undefined = $state();
   let mapPane: HTMLDivElement | undefined = $state();
+  let panelEl: HTMLElement | undefined = $state();
+
+  /**
+   * Jumps from the map to a part of the panel: A the brushes (their
+   * search), T the tile list, O the object's fields, P the map's.
+   */
+  function jump(key: string): boolean {
+    const q = (sel: string) => panelEl?.querySelector<HTMLElement>(sel);
+    const el =
+      key === "a"
+        ? (q('.brushes input[type="search"]') ??
+          q(".brushes input, .brushes button"))
+        : key === "t"
+          ? (q(".tiles ol button.selected") ?? q(".tiles ol button"))
+          : key === "o"
+            ? q(
+                ".object input, .object textarea, .object select, .object button",
+              )
+            : key === "p"
+              ? q(".mapprops input")
+              : null;
+    el?.focus();
+    return !!el;
+  }
   let notice = $state<string | null>(null);
   /** A short message shown over the map that fades away by itself. */
   let toast = $state<{ text: string; key: number } | null>(null);
@@ -1411,7 +1437,10 @@
    * Chooses objects in the tile list: a click chooses one, Ctrl+click adds
    * or takes one away, Shift+click chooses a run from the last one clicked.
    */
-  function chooseInStack(id: number, e: MouseEvent) {
+  function chooseInStack(
+    id: number,
+    e: { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean },
+  ) {
     const ids = stack.map((o) => o.id);
     let next: Set<number>;
     if (e.ctrlKey || e.metaKey) {
@@ -1479,7 +1508,45 @@
   /** Drops something into the inventory of `into`. */
   function dropInto(e: DragEvent, into: Slot) {
     const from = dragged(e);
-    if (!doc || !from) return;
+    if (from) putInto(from, into);
+  }
+
+  /**
+   * What "Pick up" holds, to put inside something else: the keyboard's way
+   * to drag an object or an item. Any other edit lets go of it.
+   */
+  let held = $state.raw<{ slot: Slot; arch: string; doc: MapDocument } | null>(
+    null,
+  );
+  $effect(() => {
+    if (held && doc !== held.doc) held = null;
+  });
+
+  function pickUp() {
+    if (!doc || selectedId === null || !target) return;
+    held = { slot: { id: selectedId, path: itemPath }, arch: target.arch, doc };
+    flash(`Holding ${target.arch}: choose where it goes, then Put inside.`);
+  }
+
+  function putHeldInside() {
+    const h = held;
+    if (!h || selectedId === null) return;
+    held = null;
+    putInto(h.slot, { id: selectedId, path: itemPath });
+  }
+
+  function putHeldOnTile() {
+    const h = held;
+    if (!h || !tile || h.slot.path.length === 0) return;
+    held = null;
+    const t = tile;
+    edit((d) => moveOut(d, h.slot, t.x, t.y, index));
+    select(h.slot.id);
+  }
+
+  /** Moves `from` into the inventory of `into`. */
+  function putInto(from: Slot, into: Slot) {
+    if (!doc) return;
     const next = moveInto(doc, from, into);
     if (!next) {
       notice = "Something cannot go inside itself or what it holds.";
@@ -1801,6 +1868,16 @@
     shrinkDialog?.close();
     if (apply && s) crop(s.axis, s.size, s.start);
     else headerKey++;
+    // The size field was drawn anew (or the map changed): give it focus
+    // back, as the dialog would have.
+    if (s)
+      void tick().then(() =>
+        document
+          .querySelector<HTMLElement>(
+            `input[aria-label="Map ${s.axis === "x" ? "width" : "height"}"]`,
+          )
+          ?.focus(),
+      );
   }
 
   function thumb(a: string): string | null {
@@ -1841,7 +1918,12 @@
   function press(
     kind: TileEvent["kind"],
     t: { x: number; y: number },
-    e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean },
+    e: {
+      shiftKey: boolean;
+      ctrlKey: boolean;
+      metaKey: boolean;
+      altKey?: boolean;
+    },
   ) {
     onpointer({
       kind,
@@ -1850,7 +1932,7 @@
       button: 0,
       shift: e.shiftKey,
       ctrl: e.ctrlKey || e.metaKey,
-      alt: false,
+      alt: e.altKey ?? false,
     });
   }
 
@@ -1907,6 +1989,70 @@
     }
   }
 
+  useShortcuts(() =>
+    !active
+      ? []
+      : [
+          {
+            title: "Map editor: tools",
+            keys: readonly
+              ? []
+              : TOOLS.map((t): [string, string] => [
+                  t.key.toUpperCase(),
+                  t.label,
+                ]),
+          },
+          {
+            title: "Map editor: the cursor",
+            keys: [
+              ["Tab, G", "Focus the map"],
+              [
+                "Arrows",
+                readonly
+                  ? "Move the cursor and the selection"
+                  : "Move the cursor; with Select, the selection follows",
+              ],
+              [
+                "Shift+arrows",
+                "Grow the selection" + (readonly ? "" : " (Select)"),
+              ],
+              ["Ctrl+arrows", "Move the cursor to the map's edge"],
+              ["Space", "The mouse button: hold it and use the arrows to drag"],
+              ["Enter", "Click at the cursor; with Select, follow an exit"],
+              ["Alt+Enter", "Draw with the arch at the cursor (as Alt+click)"],
+              [
+                "A, T, O, P",
+                "Go to the brushes, the tile list, the object's fields, the map's fields",
+              ],
+              ["Arrows (in a list)", "Move between the objects or items"],
+              [
+                "Ctrl+Enter, Shift+Enter",
+                "In the tile list: choose more, or a run",
+              ],
+              ["Shift+Space, Ctrl+Space", "Press with Shift or Ctrl held"],
+              ["+  -", "Zoom in and out"],
+            ],
+          },
+          {
+            title: "Map editor: editing",
+            keys: readonly
+              ? [["Ctrl+C", "Copy what is selected"]]
+              : [
+                  ["Ctrl+Z", "Undo"],
+                  ["Ctrl+Y, Ctrl+Shift+Z", "Redo"],
+                  ["Ctrl+C, Ctrl+X, Ctrl+V", "Copy, cut and paste"],
+                  ["Delete", "Remove what is selected"],
+                  ["Arrows (Move)", "Move what is selected"],
+                  [
+                    "Shift+F",
+                    "Fill from the cursor, or every area of the selection",
+                  ],
+                  ["Escape", "Select nothing"],
+                ],
+          },
+        ],
+  );
+
   function onkeyup(e: KeyboardEvent) {
     if (e.key === " " && spaceDown) {
       spaceDown = false;
@@ -1954,18 +2100,28 @@
       press("down", t, e);
     } else if (e.key === " " && forMap(e)) {
       e.preventDefault();
-    } else if (e.key === "Enter" && !mod && !e.altKey && forMap(e)) {
+    } else if (e.key === "Enter" && !mod && forMap(e)) {
       // A click at the cursor; with Select, an exit there is followed.
+      // Alt+Enter picks the arch there, as Alt+click does.
       e.preventDefault();
       const t = cursorTile();
       if (
         (tool === "select" || readonly) &&
         !e.shiftKey &&
+        !e.altKey &&
         canvasRef?.followAt(t)
       )
         return;
       press("down", t, e);
       press("up", t, e);
+    } else if (
+      !mod &&
+      !e.altKey &&
+      !e.shiftKey &&
+      ["a", "t", "o", "p"].includes(e.key) &&
+      jump(e.key)
+    ) {
+      e.preventDefault();
     } else if (!mod && !e.altKey && !readonly && e.shiftKey && e.key === "F") {
       // Flood without the mouse: every area of a selection of several
       // tiles, else from the keyboard's cursor or the selected tile.
@@ -2061,7 +2217,7 @@
 {#snippet inventory()}
   {#if selectedObject}
     {@const items = selectedObject.items()}
-    <div class="invbox">
+    <div class="invbox" use:listKeys={{ items: ".invrow" }}>
       <h4
         ondragover={dragOver}
         ondrop={(e) => dropInto(e, { id: selectedObject.id, path: [] })}
@@ -2085,6 +2241,32 @@
           >
             Add the brush
           </button>
+          {#if held}
+            <button
+              onclick={putHeldInside}
+              disabled={held.slot.id === selectedId &&
+                held.slot.path.join() === itemPath.join()}
+              title={`Put the ${held.arch} you picked up into ${target?.arch}`}
+            >
+              Put inside
+            </button>
+            {#if held.slot.path.length && tile}
+              <button
+                onclick={putHeldOnTile}
+                title={`Put the ${held.arch} you picked up on the selected tile`}
+              >
+                Put on the tile
+              </button>
+            {/if}
+            <button onclick={() => (held = null)}>Cancel</button>
+          {:else}
+            <button
+              onclick={pickUp}
+              title={`Pick up ${target?.arch} to put it inside another object or item (the keyboard's drag)`}
+            >
+              Pick up
+            </button>
+          {/if}
           {#if itemPath.length}
             <button onclick={() => moveItem(-1)} title="Move earlier">↑</button>
             <button onclick={() => moveItem(1)} title="Move later">↓</button>
@@ -2098,7 +2280,8 @@
         </div>
         <p class="muted small">
           Drag items onto another item or an object in the tile list to put them
-          inside it, or onto the tile heading to put them on the map.
+          inside it, or onto the tile heading to put them on the map. From the
+          keyboard: Pick up, choose where it goes, then Put inside.
         </p>
       {/if}
     </div>
@@ -2414,14 +2597,14 @@
       side="right"
       label="Resize the panel beside the map"
     />
-    <aside style:width="{panelWidth}px">
+    <aside style:width="{panelWidth}px" bind:this={panelEl}>
       {#if !readonly}
-        <section>
+        <section class="brushes">
           <BrushPanel {index} {brush} {recent} onchoose={chooseBrush} />
         </section>
       {/if}
 
-      <section>
+      <section class="tiles">
         <h3
           ondragover={dragOver}
           ondrop={dropOnTile}
@@ -2495,7 +2678,11 @@
         {:else if stack.length === 0}
           <p class="muted">Empty</p>
         {:else}
-          <ol class="stack" aria-label="Objects on the tile, top first">
+          <ol
+            class="stack"
+            aria-label="Objects on the tile, top first"
+            use:listKeys
+          >
             {#each stack as o (o.id)}
               {@const src = thumb(o.arch)}
               <li>
@@ -2503,6 +2690,17 @@
                   class:selected={chosen.has(o.id)}
                   aria-pressed={chosen.has(o.id)}
                   onclick={(e) => chooseInStack(o.id, e)}
+                  onkeydown={(e) => {
+                    // Ctrl or Shift with Enter or Space, as with a click.
+                    if (
+                      (e.key === "Enter" || e.key === " ") &&
+                      (e.ctrlKey || e.metaKey || e.shiftKey)
+                    ) {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      chooseInStack(o.id, e);
+                    }
+                  }}
                   draggable={!readonly}
                   ondragstart={(e) => dragStart(e, { id: o.id, path: [] })}
                   ondragover={dragOver}
@@ -2519,7 +2717,8 @@
           </ol>
           <p class="muted small stackfoot">
             <span>
-              Top first. Ctrl+click chooses more, Shift+click a run.
+              Top first. Ctrl+click (or Ctrl+Enter) chooses more, Shift+click
+              (Shift+Enter) a run.
               {#if several}{several.size} chosen.{/if}
             </span>
             {#if stack.length > 1}
@@ -2536,7 +2735,7 @@
       </section>
 
       {#if selectedObject && target}
-        <section>
+        <section class="object">
           <div class="objhead">
             <h3 class="trail">
               {#if trail.length}
@@ -2556,7 +2755,12 @@
                 {/each}
               {:else}{target.arch}{/if}
             </h3>
-            <div class="seg" role="group" aria-label="Attribute view">
+            <div
+              class="seg"
+              role="group"
+              aria-label="Attribute view"
+              use:listKeys={{ grid: true }}
+            >
               <button
                 aria-pressed={attrView === "form"}
                 onclick={() => (attrView = "form")}
@@ -2579,7 +2783,7 @@
               onset={(k, v) => setAttr(target, k, v)}
             />
           {:else}
-            <table class="attrs">
+            <table class="attrs" use:keepFocus={'button[aria-label^="Remove"]'}>
               <tbody>
                 {#each target.view.attrs as [k, v], i (i)}
                   <tr>
@@ -2655,7 +2859,7 @@
         </section>
       {/if}
 
-      <section>
+      <section class="mapprops">
         <h3>Map</h3>
         <table class="attrs">
           <tbody>

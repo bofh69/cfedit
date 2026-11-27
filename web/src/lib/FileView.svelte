@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { listKeys } from "./keys";
   import ArchEditor from "./ArchEditor.svelte";
   import FaceEditor from "./FaceEditor.svelte";
   import MapCanvas from "./MapCanvas.svelte";
@@ -15,6 +16,7 @@
   } from "./api";
   import { myPermissions } from "./admin";
   import { formatRoute, go } from "./route";
+  import { useShortcuts } from "./shortcuts.svelte";
 
   let {
     path,
@@ -116,15 +118,31 @@
   let myCopy = $state<number | null>(null);
   /** Whether the user may start a copy of this file. */
   let canEdit = $state(false);
+  /** Whether the permissions and the copies have been looked up yet. */
+  let permsKnown = $state(false);
+  let copiesKnown = $state(false);
+  /** Ctrl+S was pressed before that was known: do it once it is. */
+  let editAsked = $state(false);
+  $effect(() => {
+    if (!editAsked || !permsKnown || !copiesKnown || loading) return;
+    editAsked = false;
+    editNow();
+  });
+  $effect(() => {
+    void path;
+    editAsked = false;
+  });
   $effect(() => {
     const p = path;
     let live = true;
     canEdit = false;
+    permsKnown = false;
     myPermissions(p)
       .then((ps) => {
         if (live) canEdit = ps.includes("edit");
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => live && (permsKnown = true));
     return () => {
       live = false;
     };
@@ -132,16 +150,64 @@
   $effect(() => {
     const p = path;
     myCopy = null;
+    copiesKnown = false;
     let live = true;
     listCopies()
       .then((cs) => {
         if (live) myCopy = cs.find((c) => c.path === p)?.id ?? null;
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => live && (copiesKnown = true));
     return () => {
       live = false;
     };
   });
+
+  /** What Ctrl+S does here: open your copy, or start one, if either can be. */
+  const editAction = $derived(
+    myCopy !== null
+      ? "Open my copy"
+      : shown && !loading && shown.kind !== "image" && canEdit
+        ? at
+          ? "Edit this version"
+          : "Edit (start a private copy)"
+        : null,
+  );
+
+  /** Ctrl+S edits: the browser's own "save page" is never wanted here. */
+  function onkeydown(e: KeyboardEvent) {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== "s")
+      return;
+    e.preventDefault();
+    if (!permsKnown || !copiesKnown || loading) editAsked = true;
+    else editNow();
+  }
+
+  function editNow() {
+    if (myCopy !== null) go({ kind: "copy", id: myCopy });
+    else if (editAction && !starting) void edit(at);
+  }
+
+  useShortcuts(() => [
+    {
+      title: "Viewing a file",
+      keys: editAction ? [["Ctrl+S", editAction]] : [],
+    },
+    {
+      title: "Map viewer",
+      keys:
+        shown?.kind === "map"
+          ? [
+              ["Tab", "Focus the map"],
+              ["Arrows", "Move the inspected tile"],
+              ["Ctrl+arrows", "Move it to the map's edge"],
+              ["Enter", "Follow an exit on the tile"],
+              ["Escape", "Stop inspecting the tile"],
+              ["+  -", "Zoom in and out"],
+            ]
+          : [],
+    },
+  ]);
 
   /** Starts a private copy, at `commit` or the branch head. */
   async function edit(commit?: string) {
@@ -156,6 +222,8 @@
     }
   }
 </script>
+
+<svelte:window {onkeydown} />
 
 <div class="title">
   <h2>{path}</h2>
@@ -208,7 +276,7 @@
     {:else if shown.kind === "map"}
       <MapCanvas
         map={shown.map}
-        label={`Map ${path}, ${shown.map.width} by ${shown.map.height}. Arrow keys scroll; + and - zoom.`}
+        label={`Map ${path}, ${shown.map.width} by ${shown.map.height}. Arrow keys move the inspected tile, Enter follows an exit; + and - zoom.`}
         {index}
         {path}
         commit={at}
@@ -232,7 +300,12 @@
   </div>
 {/if}
 
-<div class="tabs" role="group" aria-label="Below the file">
+<div
+  class="tabs"
+  role="group"
+  aria-label="Below the file"
+  use:listKeys={{ grid: true }}
+>
   <button
     aria-pressed={shownTab === "history"}
     onclick={() => (tab = "history")}

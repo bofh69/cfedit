@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { useShortcuts } from "./shortcuts.svelte";
   import { tick } from "svelte";
   import ArchEditor from "./ArchEditor.svelte";
   import FaceEditor from "./FaceEditor.svelte";
@@ -18,7 +19,7 @@
     type MapInfo,
   } from "./api";
   import { go, guardLeaving } from "./route";
-  import { inDialog, inField } from "./keys";
+  import { inDialog, inField, listKeys } from "./keys";
 
   let {
     id,
@@ -266,15 +267,34 @@
     text = next;
   }
 
+  useShortcuts(() => [
+    {
+      title: "Editing a copy",
+      keys: [
+        ["Ctrl+S", "Save a version"],
+        ...(formShown
+          ? ([
+              ["Ctrl+Z", "Undo in the form"],
+              ["Ctrl+Y, Ctrl+Shift+Z", "Redo in the form"],
+            ] as [string, string][])
+          : []),
+      ],
+    },
+  ]);
+
   function onkeydown(e: KeyboardEvent) {
     const mod = e.ctrlKey || e.metaKey;
-    if (mod && e.key === "s") {
+    if (mod && e.key.toLowerCase() === "s") {
       e.preventDefault();
       // A field being edited takes its value on blur; finish it first,
-      // so the save has it.
+      // so the save has it, then give it focus back.
       const field = document.activeElement;
-      if (field instanceof HTMLElement && field !== document.body) field.blur();
-      void tick().then(save);
+      const had = field instanceof HTMLElement && field !== document.body;
+      if (had) field.blur();
+      void tick().then(() => {
+        if (had && field.isConnected) field.focus();
+        return save();
+      });
       return;
     }
     // Fields keep their own undo while typing in them.
@@ -391,7 +411,12 @@
   {/if}
 
   {#if isMap || formKind}
-    <div class="modes" role="group" aria-label="Edit as">
+    <div
+      class="modes"
+      role="group"
+      aria-label="Edit as"
+      use:listKeys={{ grid: true }}
+    >
       <button aria-pressed={mode === "map"} onclick={() => (mode = "map")}>
         {isMap ? "Map" : "Form"}
       </button>

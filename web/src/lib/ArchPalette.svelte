@@ -2,6 +2,7 @@
   import { faceUrl, type ArchIndex } from "./api";
   import { objectFace } from "./faces";
   import { archColour } from "./tiles";
+  import { listKeys } from "./keys";
 
   let {
     index,
@@ -42,6 +43,26 @@
       const exact = names.includes(query.trim()) || !index;
       const first = exact ? query.trim() : results[0];
       if (first) onselect(first);
+    } else if (e.key === "ArrowDown") {
+      // Into the results (or the recently used arches).
+      const b = root?.querySelector<HTMLElement>("ul button");
+      if (b) {
+        e.preventDefault();
+        b.focus();
+      }
+    }
+  }
+
+  let root: HTMLElement | undefined = $state();
+
+  /** Up from the first result goes back to the search. */
+  function upToSearch(e: KeyboardEvent) {
+    if (e.key !== "ArrowUp" || !root) return;
+    const first = root.querySelector("ul button");
+    if (document.activeElement === first) {
+      e.preventDefault();
+      e.stopPropagation();
+      root.querySelector<HTMLElement>("input")?.focus();
     }
   }
 </script>
@@ -64,7 +85,13 @@
   </li>
 {/snippet}
 
-<div class="palette">
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div
+  class="palette"
+  bind:this={root}
+  onkeydowncapture={upToSearch}
+  use:listKeys={{ items: "ul button" }}
+>
   <input
     type="search"
     placeholder={index ? "Search arches" : "Arch name"}

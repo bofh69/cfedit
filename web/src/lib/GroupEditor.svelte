@@ -3,7 +3,7 @@
   // sharing of a prefab, palette or example, in a dialog.
   import type { ArchIndex } from "./api";
   import IconButton from "./IconButton.svelte";
-  import { inField } from "./keys";
+  import { inField, keepFocus } from "./keys";
   import { archThumb } from "./brush";
   import {
     builtinShapes,
@@ -388,7 +388,7 @@
         Each tile gets one of these, picked by weight. Give an arch twice the
         weight to make it twice as likely.
       </p>
-      <table class="entries">
+      <table class="entries" use:keepFocus={'button[aria-label^="Remove"]'}>
         <thead>
           <tr><th></th><th>Arch</th><th>Weight</th><th>Share</th><th></th></tr>
         </thead>
