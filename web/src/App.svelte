@@ -269,7 +269,6 @@
   <div class="app" class:resizing style:--nav-width="{navWidth}px">
     <header>
       <h1>cfedit</h1>
-      <AccountMenu bind:this={account} />
       <button
         type="button"
         class="keys"
@@ -287,6 +286,7 @@
       >
         Commands
       </button>
+      <AccountMenu bind:this={account} />
       <CommandPalette bind:this={palette} />
     </header>
     <nav>

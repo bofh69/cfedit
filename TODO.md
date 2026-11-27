@@ -307,3 +307,17 @@ editor.
 
 - [ ] `cfedit.example.toml` and the README: document the fork sync
       workflow and its deploy keys (`SYNC_KEY_MAPS`, `SYNC_KEY_ARCH`).
+- [ ] Add config files, and instructions, for running cfedit inside
+      a podman container with systemd.
+
+## GUI
+
+- [ ] Add an about menu that opens a dialog with credits and links to
+      used components.
+- [ ] Make the `AccountMenu` into a menu that is behind a button
+     to click for opening it.
+- [ ] Make it possible to hide all arcs, like `dungeon_magic`, that are
+      not visible in the game.
+- [ ] Add styling to make the web app pretty.
+- [ ] Add a balloon style introduction to the UI when the user first
+      start using the app.
