@@ -1,5 +1,6 @@
 <script lang="ts">
   import { useShortcuts } from "./shortcuts.svelte";
+  import { useCommands, type Command } from "./commands.svelte";
   import { tick } from "svelte";
   import ArchEditor from "./ArchEditor.svelte";
   import FaceEditor from "./FaceEditor.svelte";
@@ -287,37 +288,72 @@
     },
   ]);
 
+  /**
+   * Saves a version. A field being edited takes its value on blur; finish
+   * it first, so the save has it, then give it focus back.
+   */
+  function saveFromKeys() {
+    const field = document.activeElement;
+    const had = field instanceof HTMLElement && field !== document.body;
+    if (had) field.blur();
+    void tick().then(() => {
+      if (had && field.isConnected) field.focus();
+      return save();
+    });
+  }
+
+  /** Shows the map (or form) or the text, and focuses it. */
+  function switchMode(to: "map" | "text") {
+    const field = document.activeElement;
+    if (field instanceof HTMLElement && field !== document.body) field.blur();
+    mode = to;
+    void tick().then(() => {
+      const q = (sel: string) => document.querySelector<HTMLElement>(sel);
+      const el =
+        mode === "text"
+          ? q('textarea[aria-label="File text"]')
+          : (q("main [role=application]") ??
+            q(".modes button[aria-pressed=true]"));
+      el?.focus();
+    });
+  }
+
+  useCommands(() => {
+    const g = "Editing a copy";
+    const out: Command[] = [
+      { label: "Save a version", group: g, keys: "Ctrl+S", run: saveFromKeys },
+    ];
+    if ((isMap || formKind) && viewing === null)
+      out.push(
+        mode === "map"
+          ? {
+              label: "Edit as text",
+              group: g,
+              keys: "Ctrl+E",
+              run: () => switchMode("text"),
+            }
+          : {
+              label: isMap ? "Edit as a map" : "Edit as a form",
+              group: g,
+              keys: "Ctrl+E",
+              run: () => switchMode("map"),
+            },
+      );
+    return out;
+  });
+
   function onkeydown(e: KeyboardEvent) {
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key.toLowerCase() === "s") {
       e.preventDefault();
-      // A field being edited takes its value on blur; finish it first,
-      // so the save has it, then give it focus back.
-      const field = document.activeElement;
-      const had = field instanceof HTMLElement && field !== document.body;
-      if (had) field.blur();
-      void tick().then(() => {
-        if (had && field.isConnected) field.focus();
-        return save();
-      });
+      saveFromKeys();
       return;
     }
     if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "e") {
       if (!(isMap || formKind) || inDialog(e)) return;
       // Map (or Form) and Text, from anywhere, the text box included.
       e.preventDefault();
-      const field = document.activeElement;
-      if (field instanceof HTMLElement && field !== document.body) field.blur();
-      mode = mode === "map" ? "text" : "map";
-      void tick().then(() => {
-        const q = (sel: string) => document.querySelector<HTMLElement>(sel);
-        const to =
-          mode === "text"
-            ? q('textarea[aria-label="File text"]')
-            : (q("main [role=application]") ??
-              q(".modes button[aria-pressed=true]"));
-        to?.focus();
-      });
+      switchMode(mode === "map" ? "text" : "map");
       return;
     }
     // Fields keep their own undo while typing in them.

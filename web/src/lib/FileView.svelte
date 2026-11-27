@@ -17,6 +17,8 @@
   import { myPermissions } from "./admin";
   import { formatRoute, go } from "./route";
   import { useShortcuts } from "./shortcuts.svelte";
+  import { useCommands } from "./commands.svelte";
+  import { typedTile } from "./palette";
 
   let {
     path,
@@ -188,6 +190,36 @@
     else if (editAction && !starting) void edit(at);
   }
 
+  let viewer: ReturnType<typeof MapCanvas> | undefined = $state();
+
+  useCommands(
+    () =>
+      editAction
+        ? [
+            {
+              label: editAction.startsWith("Edit")
+                ? editAction
+                : `Edit: ${editAction.toLowerCase()}`,
+              group: "Viewing a file",
+              keys: "Ctrl+S",
+              run: editNow,
+            },
+          ]
+        : [],
+    (q) => {
+      const t = typedTile(q);
+      if (!t || shown?.kind !== "map") return [];
+      if (t.x >= shown.map.width || t.y >= shown.map.height) return [];
+      return [
+        {
+          label: `Go to tile ${t.x}, ${t.y}`,
+          group: "Map viewer",
+          run: () => viewer?.inspect(t),
+        },
+      ];
+    },
+  );
+
   useShortcuts(() => [
     {
       title: "Viewing a file",
@@ -277,6 +309,7 @@
       <img src={contentUrl(path, at)} alt={path} />
     {:else if shown.kind === "map"}
       <MapCanvas
+        bind:this={viewer}
         map={shown.map}
         label={`Map ${path}, ${shown.map.width} by ${shown.map.height}. Arrow keys move the inspected tile, Enter follows an exit; + and - zoom.`}
         {index}

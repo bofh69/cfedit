@@ -44,6 +44,7 @@
       title: "Anywhere",
       keys: [
         ["?", "This list"],
+        ["Ctrl+K", "Commands, files and arches: search and run"],
         ["/", "Search the files"],
         ["G", "Go to the map, or the page"],
         ["Escape", "Close a dialog or menu"],

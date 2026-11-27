@@ -375,6 +375,13 @@
     return `Tile ${t.x}, ${t.y}: ${names.length ? names.join(", ") : "empty"}`;
   });
 
+  /** In the viewer: inspects tile `t`, shows it and focuses the map. */
+  export function inspect(t: { x: number; y: number }) {
+    pinned = t;
+    reveal(t);
+    canvas?.focus();
+  }
+
   /** Moves keyboard focus to the map. */
   export function focusMap() {
     canvas?.focus();

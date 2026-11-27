@@ -193,7 +193,7 @@ convenience later. Split `MapEditor.svelte` before phases 6 and 7.
         locations both ways, optionally creating the exit object (the
         "two-way exit pairs" and "destination" items).
 - [ ] **8. Navigation and workflow:**
-  - [ ] Goto map (incremental search over all map names) and Goto
+  - [x] Goto map (incremental search over all map names) and Goto
         location (x, y), as the first commands of the Ctrl+K palette;
   - [ ] several maps in tabs (above), and a second view of one map;
   - [ ] recently opened maps and bookmarks;
@@ -238,8 +238,9 @@ editor.
         copy editor's Map/Form and Text, Shift+letters for mirror,
         rotate, Save as prefab or example, Generate, Re-roll, Clear types
         and Show types;
-  - [ ] a command palette (Ctrl+K) for commands, files, arches, groups
-        and prefabs;
+  - [x] a command palette (Ctrl+K) for commands, files, arches, groups
+        and prefabs, and `x, y` for a tile (views add their commands
+        with `useCommands`);
   - [x] jumps: `/` to the file search, `G` to the map, and in the map
         editor A, T, O and P to the brushes, tile list, object fields and
         map fields;

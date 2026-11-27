@@ -1,6 +1,8 @@
 <script lang="ts">
   import AccountMenu from "./lib/AccountMenu.svelte";
   import AdminView from "./lib/admin/AdminView.svelte";
+  import CommandPalette from "./lib/CommandPalette.svelte";
+  import { useCommands, type Command } from "./lib/commands.svelte";
   import { loadMe } from "./lib/admin";
   import CopyEditor from "./lib/CopyEditor.svelte";
   import CopyList from "./lib/CopyList.svelte";
@@ -21,6 +23,7 @@
   } from "./lib/route";
 
   let shortcuts: ShortcutsDialog | undefined = $state();
+  let palette: CommandPalette | undefined = $state();
   let route = $state<Route>(parseHash(location.hash));
   let tab = $state<"files" | "copies">(
     parseHash(location.hash).kind === "copy" ? "copies" : "files",
@@ -106,19 +109,66 @@
     if (inField(e) || inDialog(e) || !session.me) return;
     if (e.key === "/") {
       e.preventDefault();
-      tab = "files";
-      await tick();
-      document
-        .querySelector<HTMLElement>('input[aria-label="Search files"]')
-        ?.focus();
+      await searchFiles();
     } else if (e.key === "g" || e.key === "G") {
       e.preventDefault();
-      const main = document.querySelector<HTMLElement>("main");
-      const target =
-        main?.querySelector<HTMLElement>('[role="application"]') ?? main;
-      target?.focus();
+      toMain();
     }
   }
+
+  async function searchFiles() {
+    tab = "files";
+    await tick();
+    document
+      .querySelector<HTMLElement>('input[aria-label="Search files"]')
+      ?.focus();
+  }
+
+  /** Focuses the map on the page, else the page itself. */
+  function toMain() {
+    const main = document.querySelector<HTMLElement>("main");
+    const target =
+      main?.querySelector<HTMLElement>('[role="application"]') ?? main;
+    target?.focus();
+  }
+
+  useCommands(() => {
+    const me = session.me;
+    if (!me) return [];
+    const app = "Anywhere";
+    const out: Command[] = [
+      { label: "Search the files", group: app, keys: "/", run: searchFiles },
+      {
+        label: "Go to the map, or the page",
+        group: app,
+        keys: "G",
+        run: toMain,
+      },
+      {
+        label: "Keyboard shortcuts",
+        group: app,
+        keys: "?",
+        run: () => shortcuts?.open(),
+      },
+      {
+        label: "Show the files",
+        group: app,
+        run: () => (tab = "files"),
+      },
+      {
+        label: "Show my copies",
+        group: app,
+        run: () => (tab = "copies"),
+      },
+    ];
+    if (me.is_admin || me.can_grant)
+      out.push({
+        label: "Administration",
+        group: app,
+        run: () => go({ kind: "admin", tab: me.is_admin ? "users" : "grants" }),
+      });
+    return out;
+  });
 
   /** The token of an invitation or reset link being followed. */
   let setupToken = $state(setupFrom(location.hash));
@@ -198,6 +248,15 @@
         Shortcuts
       </button>
       <ShortcutsDialog bind:this={shortcuts} />
+      <button
+        type="button"
+        class="keys"
+        title="Search and run commands, files and arches (Ctrl+K)"
+        onclick={() => palette?.open()}
+      >
+        Commands
+      </button>
+      <CommandPalette bind:this={palette} />
     </header>
     <nav>
       <div

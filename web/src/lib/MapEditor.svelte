@@ -14,6 +14,8 @@
   import Splitter from "./Splitter.svelte";
   import { inDialog, inField, keepFocus, listKeys, tableKeys } from "./keys";
   import { useShortcuts } from "./shortcuts.svelte";
+  import { useCommands, type Command } from "./commands.svelte";
+  import { typedTile } from "./palette";
   import ViewMenu from "./ViewMenu.svelte";
   import { isTiled } from "./neighbours";
   import { copyOverlay, faceUrl, saveCopyOverlay, type ArchIndex } from "./api";
@@ -2094,6 +2096,140 @@
   );
 
   /**
+   * Flood without the mouse: every area of a selection of several tiles,
+   * else from the keyboard's cursor or the selected tile.
+   */
+  function fillFromKeys() {
+    const many = selection && manyTiles(selection) ? selection : undefined;
+    const from = many
+      ? { x: many.x0, y: many.y0 }
+      : (keyTile ?? (selection ? { x: selection.x0, y: selection.y0 } : null));
+    if (!from) {
+      notice = "Select the tile to fill from first.";
+      return;
+    }
+    const before = doc;
+    if (!before) return;
+    fillWithBrush(from.x, from.y, many);
+    commit(before);
+  }
+
+  /** Puts the keyboard's cursor on tile `t`, as the arrow keys would. */
+  function goToTile(t: { x: number; y: number }) {
+    if (!doc) return;
+    keyTile = t;
+    keyAnchor = t;
+    if (tool !== "move" || readonly) {
+      selection = rectFrom(t, t);
+      select(objectsCovering(doc, t.x, t.y, index).at(-1)?.id ?? null);
+    }
+    canvasRef?.focusMap();
+  }
+
+  useCommands(
+    () => {
+      if (!active) return [];
+      const g = "Map editor";
+      const c = (label: string, run: () => void, keys?: string): Command => ({
+        label,
+        group: g,
+        keys,
+        run,
+      });
+      const out: Command[] = [
+        c("Focus the map", () => canvasRef?.focusMap(), "G"),
+        c("Go to the tile list", () => jump("t"), "T"),
+        c("Go to the object's fields", () => jump("o"), "O"),
+        c("Go to the map's fields", () => jump("p"), "P"),
+      ];
+      if (selection)
+        out.push(c("Copy the selection", () => copySelection(false), "Ctrl+C"));
+      if (readonly) return out;
+      out.push(
+        c("Go to the brushes", () => jump("a"), "A"),
+        ...TOOLS.map((t) =>
+          c(`Tool: ${t.label}`, () => (tool = t.id), t.key.toUpperCase()),
+        ),
+        c("Undo", undoStep, "Ctrl+Z"),
+        c("Redo", redoStep, "Ctrl+Y"),
+      );
+      if (clipboard) out.push(c("Paste", pasteClip, "Ctrl+V"));
+      if (selection)
+        out.push(
+          c("Cut the selection", () => copySelection(true), "Ctrl+X"),
+          c("Delete what is selected", deleteSelection, "Delete"),
+          c(
+            "Select nothing",
+            () => {
+              selection = null;
+              select(null);
+            },
+            "Escape",
+          ),
+          c(
+            "Mirror the selection left to right",
+            () => command("H"),
+            "Shift+H",
+          ),
+          c(
+            "Mirror the selection top to bottom",
+            () => command("V"),
+            "Shift+V",
+          ),
+          c("Rotate the selection clockwise", () => command("T"), "Shift+T"),
+          c("Save the selection as a prefab", () => command("P"), "Shift+P"),
+          c("Save the selection as an example", () => command("E"), "Shift+E"),
+        );
+      out.push(
+        c("Fill from the cursor or the selection", fillFromKeys, "Shift+F"),
+      );
+      if (paintedCount + lockedCount > 0 || brush?.kind === "content")
+        out.push(
+          c("Generate", () => command("G"), "Shift+G"),
+          c("Re-roll what was generated", () => command("R"), "Shift+R"),
+          c("Clear the content types", () => command("C"), "Shift+C"),
+          c("Show or hide the content types", () => command("S"), "Shift+S"),
+        );
+      // Brushes: found by typing their names.
+      const brushOf = (label: string, group: string, b: Brush): Command => ({
+        label,
+        group,
+        searchOnly: true,
+        run: () => chooseBrush(b),
+      });
+      for (const o of library.objects) {
+        if (o.kind === "random")
+          out.push(
+            brushOf(o.name, "Random group", { kind: "random", id: o.id }),
+          );
+        else if (o.kind === "shape")
+          out.push(brushOf(o.name, "Shape group", { kind: "shape", id: o.id }));
+        else if (o.kind === "prefab")
+          out.push(brushOf(o.name, "Prefab", { kind: "prefab", id: o.id }));
+      }
+      for (const b of builtins)
+        out.push(
+          brushOf(b.family, "Wall group", { kind: "shape", family: b.family }),
+        );
+      for (const a of Object.keys(index?.arches ?? {}))
+        out.push(brushOf(a, "Arch", { kind: "arch", arch: a }));
+      return out;
+    },
+    (q) => {
+      const t = typedTile(q);
+      if (!active || !t || !view) return [];
+      if (t.x >= view.width || t.y >= view.height) return [];
+      return [
+        {
+          label: `Go to tile ${t.x}, ${t.y}`,
+          group: "Map editor",
+          run: () => goToTile(t),
+        },
+      ];
+    },
+  );
+
+  /**
    * The commands of the selection and the content types on Shift+letter;
    * false when `key` is not one or cannot be used now.
    */
@@ -2213,22 +2349,8 @@
     ) {
       e.preventDefault();
     } else if (!mod && !e.altKey && !readonly && e.shiftKey && e.key === "F") {
-      // Flood without the mouse: every area of a selection of several
-      // tiles, else from the keyboard's cursor or the selected tile.
       e.preventDefault();
-      const many = selection && manyTiles(selection) ? selection : undefined;
-      const from = many
-        ? { x: many.x0, y: many.y0 }
-        : (keyTile ??
-          (selection ? { x: selection.x0, y: selection.y0 } : null));
-      if (!from) {
-        notice = "Select the tile to fill from first.";
-        return;
-      }
-      const before = doc;
-      if (!before) return;
-      fillWithBrush(from.x, from.y, many);
-      commit(before);
+      fillFromKeys();
     } else if (!mod && !e.altKey && !readonly && e.shiftKey && command(e.key)) {
       e.preventDefault();
     } else if (!mod && !e.altKey && !readonly) {
