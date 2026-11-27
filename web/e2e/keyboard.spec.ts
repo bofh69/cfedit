@@ -225,3 +225,56 @@ test("Pick up and Put inside move an object into another", async ({
   expect(after).toMatch(/arch door\n(?:(?!^end$)[^\n]*\n)*arch chest\nend\n/m);
   expect(archesAt(after, 4, 3)).toEqual(["grass"]);
 });
+
+test("Move moves the new selection, not one moved before", async ({
+  page,
+}, info) => {
+  const text = await (
+    await page.request.get("/api/v1/content/maps/test/start")
+  ).text();
+  const res = await page.request.post("/api/v1/copies", {
+    data: {
+      path: `maps/test/e2e-move-${info.project.name}-${Date.now()}`,
+      new: true,
+      content: text,
+    },
+  });
+  const id = ((await res.json()) as { id: number }).id;
+  const index = page.waitForResponse((r) => r.url().endsWith("/api/v1/arches"));
+  await page.goto(`/#copy=${id}`);
+  await index;
+  const map = page.getByRole("application", { name: /^Map maps\/test\// });
+  await expect(map).toBeVisible();
+  await press(page, "g");
+  await expect(map).toBeFocused();
+
+  // Select the cart at 3,0 with Space; Move up is blocked by the edge.
+  await press(page, "ArrowRight");
+  await press(page, "ArrowRight", 3);
+  await press(page, " ");
+  await press(page, "m");
+  await press(page, "ArrowUp");
+
+  // A new selection, 4,3 to 5,3 (the chest), grown with Shift+arrows,
+  // then Move left: the chest moves, the cart stays.
+  await press(page, "s");
+  await press(page, "ArrowDown", 3);
+  await press(page, "ArrowRight");
+  await press(page, "Shift+ArrowRight");
+  await press(page, "m");
+  await press(page, "ArrowLeft");
+
+  const saved = page.waitForResponse(
+    (r) =>
+      r.url().includes(`/api/v1/copies/${id}`) &&
+      r.request().method() !== "GET",
+  );
+  await press(page, "Control+s");
+  expect((await saved).ok()).toBe(true);
+  const after = await (
+    await page.request.get(`/api/v1/copies/${id}/content`)
+  ).text();
+  expect(archesAt(after, 3, 0)).toContain("cart");
+  expect(archesAt(after, 3, 3)).toContain("chest");
+  expect(archesAt(after, 4, 3)).not.toContain("chest");
+});

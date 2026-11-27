@@ -339,6 +339,24 @@ export function tilesOf(r: Rect): Set<string> {
 }
 
 /** Moves a selection by (dx, dy). */
+/** Whether two selections cover the same tiles and objects. */
+export function sameRect(a: Rect, b: Rect): boolean {
+  const same = (p?: ReadonlySet<unknown>, q?: ReadonlySet<unknown>) =>
+    p === q ||
+    (p !== undefined &&
+      q !== undefined &&
+      p.size === q.size &&
+      [...p].every((v) => q.has(v)));
+  return (
+    a.x0 === b.x0 &&
+    a.y0 === b.y0 &&
+    a.x1 === b.x1 &&
+    a.y1 === b.y1 &&
+    same(a.tiles, b.tiles) &&
+    same(a.objects, b.objects)
+  );
+}
+
 export function shiftRect(r: Rect, dx: number, dy: number): Rect {
   const moved: Rect = {
     x0: r.x0 + dx,

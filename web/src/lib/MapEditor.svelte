@@ -58,6 +58,7 @@
     pick,
     rectFrom,
     combine,
+    sameRect,
     shiftRect,
     wandSelect,
     addInto,
@@ -139,55 +140,55 @@
       id: "select",
       label: "Select",
       key: "s",
-      hint: "Click a tile to inspect it, or drag to select an area (Shift adds, Ctrl takes away). Ctrl+C/X/V copy, cut and paste; Delete removes; the arrow keys move the selection. Double-click an exit to follow it",
+      hint: "Click a tile to inspect it, or drag to select an area (Shift adds, Ctrl takes away). Ctrl+C/X/V copy, cut and paste; Delete removes. Double-click an exit to follow it. From the keyboard: the arrow keys move the selection, Shift+arrows grow it, Space held while moving selects an area, Enter follows an exit",
     },
     {
       id: "wand",
       label: "Wand",
       key: "w",
-      hint: "Click to select the objects like the top one there: the same arch (or group, or type), up to the walls; a wall piece selects the whole wall. Only those objects are deleted, copied or moved. Shift adds to the selection, Ctrl takes away",
+      hint: "Click to select the objects like the top one there: the same arch (or group, or type), up to the walls; a wall piece selects the whole wall. Only those objects are deleted, copied or moved. Shift adds to the selection, Ctrl takes away. From the keyboard: Space at the cursor (Shift+Space adds, Ctrl+Space takes away)",
     },
     {
       id: "move",
       label: "Move",
       key: "m",
-      hint: "Drag the selection (or the tile under the pointer) to move what is on it, or use the arrow keys. On one tile, only the objects chosen in the tile list move",
+      hint: "Drag the selection (or the tile under the pointer) to move what is on it, or use the arrow keys (or hold Space and move the cursor). On one tile, only the objects chosen in the tile list move",
     },
     {
       id: "paint",
       label: "Paint",
       key: "b",
-      hint: "Click or drag to draw with the brush (an arch, a group, or a prefab to stamp); a floor replaces the floor. Right-click erases",
+      hint: "Click or drag to draw with the brush (an arch, a group, or a prefab to stamp); a floor replaces the floor. Right-click erases. From the keyboard: Space draws at the cursor; hold it and use the arrow keys to draw a stroke",
     },
     {
       id: "line",
       label: "Line",
       key: "l",
-      hint: "Drag to draw a straight line with the brush",
+      hint: "Drag to draw a straight line with the brush. From the keyboard: hold Space at one end, move the cursor with the arrow keys and let go at the other",
     },
     {
       id: "rect",
       label: "Rect",
       key: "r",
-      hint: "Drag to draw a rectangle with the brush; hold Shift to fill it (a shape group with an inside puts walls round the edge and its inside within)",
+      hint: "Drag to draw a rectangle with the brush; hold Shift to fill it (a shape group with an inside puts walls round the edge and its inside within). From the keyboard: hold Space at one corner, move the cursor with the arrow keys and let go at the other (Shift+Space fills)",
     },
     {
       id: "erase",
       label: "Erase",
       key: "e",
-      hint: "Click or drag to remove the top object; Shift removes everything on the tile",
+      hint: "Click or drag to remove the top object; Shift removes everything on the tile. From the keyboard: Space at the cursor, held while moving to erase a stroke (Shift+Space for everything)",
     },
     {
       id: "fill",
       label: "Fill",
       key: "f",
-      hint: "Fill the connected area that has the same object on the chosen layer: the floor, or the top object above it. Inside a selection of several tiles, every area in it is filled. Shift+F fills from the selection",
+      hint: "Fill the connected area that has the same object on the chosen layer: the floor, or the top object above it. Inside a selection of several tiles, every area in it is filled. From the keyboard: Space fills from the cursor; Shift+F fills from the cursor, or every area of the selection",
     },
     {
       id: "pick",
       label: "Pick",
       key: "i",
-      hint: "Click a tile to draw with its top arch (Alt+click works with any tool)",
+      hint: "Click a tile to draw with its top arch (Alt+click works with any tool). From the keyboard: Space at the cursor, or Alt+Enter with any tool",
     },
   ];
 
@@ -1694,9 +1695,12 @@
   function nudge(dx: number, dy: number) {
     if (!doc || !view || !selection) return;
     // Carry on with the same objects while the map is one this move made
-    // (also after undoing some of its steps); anything else starts anew.
+    // (also after undoing some of its steps) and the selection is where
+    // the move left it; anything else (such as a new selection) starts
+    // anew.
     let f = floating;
-    if (!f || !f.steps.has(doc)) {
+    const step = f?.steps.get(doc);
+    if (!f || !step || !sameRect(selection, shiftRect(f.rect, ...step))) {
       const only = movingOnly;
       const objects = only
         ? doc.objects().filter((o) => only.has(o.id))
