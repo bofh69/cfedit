@@ -106,6 +106,105 @@ fill, users and rights) are done apart from what is listed here.
   - [ ] configurable shortcuts;
   - [ ] push a copy to a test server (needs sync).
 
+## Map editor: what Gridarta does that cfedit does not yet
+
+From a survey of Gridarta's Crossfire editor
+(`net.sf.gridarta`). Many items here also close items in the lists above;
+they are noted. The phases are in order of value: correctness first,
+convenience later. Split `MapEditor.svelte` before phases 6 and 7.
+
+- [ ] **1. Checking.** Validators in a shared module, run (debounced)
+      after every edit and again on save (the "Validation on save" item):
+  - [ ] connections without sources or without sinks (also "dangling
+        connections" above);
+  - [ ] exits with no target or to a map that does not exist; exit paths
+        that are not absolute;
+  - [ ] arches and faces that do not exist;
+  - [ ] `slaying` not set on keys, locked doors and altars;
+  - [ ] map difficulty out of range; an entry point off the map or
+        blocked; tile paths that do not exist;
+  - [ ] the same monster twice on a tile; `carrying` on an object that
+        has an inventory;
+  - [ ] `connected` on pickable items or on items inside containers;
+  - [ ] objects where the type schema does not allow them (on the map or
+        in an inventory); values out of range;
+  - [ ] NPC `@match` dialogue syntax in `msg`;
+  - [ ] a Warnings panel: choosing a warning selects its tile and
+        object; marks on the map tiles with problems, and the problems
+        in the tile's tooltip.
+- [ ] **2. Map overviews**, as tabs next to the tile list:
+  - [ ] Connections: each `connected` number and the objects that share
+        it (the "show `connected` numbers" item);
+  - [ ] Exits: the map's exits, Enter goes to one; next and previous
+        exit keys;
+  - [ ] Monsters, and Locked items (locked doors, keys, altars, markers,
+        inventory checkers, containers): filters over one list.
+- [ ] **3. Find, replace and mass change:**
+  - [ ] Find in the map by name, arch, `msg`, face, `slaying` or any
+        attribute, with next and previous (F3, Shift+F3);
+  - [ ] Replace in the selection or the whole map: match by arch or name
+        with `*` and `?`, replace with the brush, a random group, the
+        clipboard or nothing, with a density (the "replace arch A with
+        B" item);
+  - [ ] Mass change: set one attribute on every selected or matching
+        object (the "change one attribute" item).
+- [ ] **4. Placement:**
+  - [ ] auto insertion for Paint: walls replace the top wall, below-floor
+        objects go to the bottom, other objects go above the system
+        objects (floors already replace the floor);
+  - [ ] an insert mode next to Paint: auto, top, above floor, below
+        floor, bottom;
+  - [ ] eraser modes: top, all or bottom object; scope tile, wall or
+        floor; ignore walls, floors or monsters (the "eraser modes"
+        item);
+  - [ ] random fill with a density (1–100 %) and "skip if a neighbour
+        is filled";
+  - [ ] Paste tiled: repeat the clipboard over the selection;
+  - [ ] shift what is in the selection one tile in 8 directions;
+  - [ ] grow, shrink and invert the selection.
+- [ ] **5. View filters that also limit editing:** show or hide each
+      kind (monster, wall, floor, exit, treasure, doors and keys,
+      connected, blocked, hidden, …; Gridarta's `GameObjectMatchers.xml`
+      as presets), and leave hidden kinds out of copy, delete and fill
+      (the "show or hide each layer" item); a lit-tiles overlay; a grid
+      toggle.
+- [ ] **6. Object editor:**
+  - [ ] tabs from the type schema's sections (General, Special,
+        resistance, stats, …), and a tab for each text attribute;
+  - [ ] a type picker that rebuilds the form;
+  - [ ] a summary of the values that differ from the arch;
+  - [ ] show inherited and own values, and errors, in both the form and
+        the raw view;
+  - [ ] pickers: treasure lists (with the `.trs` editor), faces and
+        animations as trees, map paths with "go there";
+  - [ ] an Events tab for Python event scripts: add, edit, remove, open
+        the `.py` file;
+  - [ ] a help popup per type.
+- [ ] **7. Map properties and tiling:**
+  - [ ] the whole header: unique, outdoor, fixed reset, nosmooth, enter
+        x and y, darkness, swap and reset times, reset group, music, the
+        shop fields (type, greed, price limits, race) and the weather
+        fields;
+  - [ ] a Tiles section for `tile_path_1`..`4` with pickers, relative or
+        absolute paths, and "Attach map" to fill in the paths it can
+        find;
+  - [ ] create a tiled neighbour map; Ctrl+arrows go to a neighbour;
+  - [ ] exit connector: copy a location, paste it onto an exit, link two
+        locations both ways, optionally creating the exit object (the
+        "two-way exit pairs" and "destination" items).
+- [ ] **8. Navigation and workflow:**
+  - [ ] Goto map (incremental search over all map names) and Goto
+        location (x, y), as the first commands of the Ctrl+K palette;
+  - [ ] several maps in tabs (above), and a second view of one map;
+  - [ ] recently opened maps and bookmarks;
+  - [ ] export the map as a PNG, optionally with its neighbours;
+  - [ ] configurable shortcuts (above) with a Gridarta-like preset
+        (numpad cursor, insert and delete).
+
+Left out on purpose: Gridarta's MDI windows and movable docks, a tool per
+mouse button, BeanShell plugins, and running a server or client from the
+editor.
+
 ## Code quality (from the review)
 
 - [ ] Split `MapEditor.svelte` (about 2,900 lines). Good candidates are
