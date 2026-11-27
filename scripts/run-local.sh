@@ -15,6 +15,17 @@
 #   RELEASE=1     build the server in release mode
 #   MULTI_USER=1  run with accounts instead of single-user mode; the first
 #                 start prints a link for the administrator's password
+#
+# With MULTI_USER=1, "Sign in with GitLab" is offered when GITLAB_CLIENT_ID is
+# set. Make an application in GitLab (User settings → Applications) with the
+# scopes openid, profile and email, and the redirect URI the script prints
+# (http://localhost:8080/api/v1/auth/oidc/gitlab/callback, or port 5173 with
+# --dev). Link your GitLab account under "Linked accounts" once signed in.
+#   GITLAB_CLIENT_ID      the application's id
+#   GITLAB_CLIENT_SECRET  its secret (leave out for a non-confidential app)
+#   GITLAB_URL            the GitLab to use (default: https://gitlab.com)
+#   GITLAB_FIRST_SIGN_IN  what an account not linked yet does: link (refuse,
+#                         the default), email or create (see README.md)
 
 set -euo pipefail
 
@@ -92,6 +103,17 @@ if [[ "${MULTI_USER:-0}" == 1 ]]; then
 else
     host=127.0.0.1
 fi
+# The address the browser opens: with --dev, Vite's, which passes /api on
+# to the server (sign-in providers send the browser back there).
+if [[ $dev == 1 ]]; then
+    public_url="http://localhost:5173"
+else
+    public_url="http://localhost:$port"
+fi
+gitlab=0
+if [[ "${MULTI_USER:-0}" == 1 && -n "${GITLAB_CLIENT_ID:-}" ]]; then
+    gitlab=1
+fi
 # A TOML string: backslashes and quotes in paths escaped.
 toml() {
     local s="${1//\\/\\\\}"
@@ -103,7 +125,7 @@ toml() {
     if [[ "${MULTI_USER:-0}" != 1 ]]; then
         echo "single_user = true"
     else
-        echo "public_url = $(toml "http://localhost:$port")"
+        echo "public_url = $(toml "$public_url")"
     fi
     if [[ $dev == 0 ]]; then
         echo "web_dir = $(toml "$root/web/dist")"
@@ -119,7 +141,27 @@ toml() {
     echo "path = $(toml "$arch")"
     echo 'mount = "arch"'
     echo "arches = true"
+    if [[ $gitlab == 1 ]]; then
+        echo
+        echo "[[oidc]]"
+        echo 'id = "gitlab"'
+        echo 'name = "GitLab"'
+        echo "issuer = $(toml "${GITLAB_URL:-https://gitlab.com}")"
+        echo "client_id = $(toml "$GITLAB_CLIENT_ID")"
+        if [[ -n "${GITLAB_CLIENT_SECRET:-}" ]]; then
+            echo "client_secret = $(toml "$GITLAB_CLIENT_SECRET")"
+        fi
+        echo "first_sign_in = $(toml "${GITLAB_FIRST_SIGN_IN:-link}")"
+    fi
 } > "$config"
+# It may hold the GitLab secret.
+chmod 600 "$config"
+if [[ $gitlab == 1 ]]; then
+    echo "==> Sign in with GitLab (${GITLAB_URL:-https://gitlab.com}); its redirect URI:"
+    echo "    $public_url/api/v1/auth/oidc/gitlab/callback"
+elif [[ -n "${GITLAB_CLIENT_ID:-}" ]]; then
+    echo "==> GITLAB_CLIENT_ID is set, but GitLab sign-in needs MULTI_USER=1"
+fi
 
 if [[ $dev == 0 ]]; then
     echo "==> Starting cfedit on http://$host:$port/ (Ctrl-C to stop)"
