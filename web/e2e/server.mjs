@@ -120,6 +120,23 @@ const maps = {
   // Two maps tiled side by side: east is to the right of west.
   "test/west": map("West", 4, 4, floor(4, 4), ["tile_path_2 east"]),
   "test/east": map("East", 4, 4, floor(4, 4), ["tile_path_4 west"]),
+  // An exit to a random map, which ends at maps/test/start.
+  "test/random": map("Random", 3, 3, [
+    ...floor(3, 3),
+    [
+      "door",
+      1,
+      1,
+      "slaying /!",
+      "msg",
+      "layoutstyle onion",
+      "xsize 20",
+      "ysize 20",
+      "dungeon_depth 2",
+      "final_map /test/start",
+      "endmsg",
+    ],
+  ]),
   // Big enough to scroll at any zoom.
   "test/big": map("Big", 80, 80, floor(80, 80)),
 };

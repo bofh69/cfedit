@@ -43,6 +43,7 @@
   } from "./faces";
   import type { Rect } from "./editor";
   import { exitsOn, type Exit, type Link } from "./exits";
+  import { randomText } from "./overview";
   import {
     fileExists,
     isTiled,
@@ -190,7 +191,8 @@
     const here: Link[] = [];
     // `path` is the map an exit leads to; exits without one (random maps,
     // paths outside the repository) lead to no map here.
-    const away: { x: number; y: number; path?: string }[] = [];
+    const away: { x: number; y: number; path?: string; random?: boolean }[] =
+      [];
     const add = (
       t: { x: number; y: number },
       find: typeof exitsAt = ownExitsAt,
@@ -198,6 +200,10 @@
       for (const { exit } of find(t)) {
         if (exit.kind === "here") here.push({ from: t, to: exit });
         else if (exit.kind === "map") away.push({ ...t, path: exit.path });
+        // A random map is made when used: fine without a map, but the map
+        // it ends at must exist.
+        else if (exit.kind === "random")
+          away.push({ ...t, path: exit.final, random: true });
         else away.push(t);
       }
     };
@@ -441,6 +447,10 @@
     } else if (exit.kind === "map" && onfollow) {
       leaving = { path, map, at: Date.now() };
       onfollow(exit);
+    } else if (exit.kind === "random" && exit.final && onfollow) {
+      // The random levels are made in the game; go to where they end.
+      leaving = { path, map, at: Date.now() };
+      onfollow({ kind: "map", path: exit.final });
     }
   }
 
@@ -925,10 +935,10 @@
     };
     const links = JSON.parse(linksJson) as {
       here: Link[];
-      away: { x: number; y: number; path?: string }[];
+      away: { x: number; y: number; path?: string; random?: boolean }[];
     };
-    const missing = (t: { path?: string }) =>
-      !t.path || exists[t.path] === false;
+    const missing = (t: { path?: string; random?: boolean }) =>
+      t.path ? exists[t.path] === false : !t.random;
     // Exits: an arrow from each exit to where it leads on this map, and a
     // ring on exits that lead to other maps.
     ctx.strokeStyle = "#4ad7ff";
@@ -1330,6 +1340,23 @@
                     {/if}
                     {#if exists[exit.path] === false}
                       <span class="missing">(no such map)</span>
+                    {/if}
+                  {:else if exit.kind === "random"}
+                    leads to {randomText(exit)}{#if exit.final}, ending at
+                      {#if onfollow && exists[exit.final] !== false}
+                        {@const final = exit.final}
+                        <button
+                          class="link"
+                          onclick={() => follow({ kind: "map", path: final })}
+                        >
+                          {final}
+                        </button>
+                      {:else}
+                        {exit.final}
+                      {/if}
+                      {#if exists[exit.final] === false}
+                        <span class="missing">(no such map)</span>
+                      {/if}
                     {/if}
                   {:else}
                     leads to {exit.target}

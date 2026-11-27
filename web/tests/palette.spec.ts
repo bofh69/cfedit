@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { matchScore, typedTile } from "./palette";
+import { matchScore, typedTile } from "../src/lib/palette";
 
 describe("typedTile", () => {
   it("reads x, y and x y", () => {

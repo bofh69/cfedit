@@ -83,9 +83,28 @@ export function exitText(exit: Exit): string {
       return exit.x === undefined
         ? `→ ${exit.path} (its entry point)`
         : `→ ${exit.path} (${exit.x}, ${exit.y})`;
+    case "random":
+      return (
+        `→ ${randomText(exit)}` +
+        (exit.final ? `, ending at ${exit.final}` : "")
+      );
     case "elsewhere":
       return `→ ${exit.target}`;
   }
+}
+
+/** A random map in words: "a random map (onion, 28 × 28, 13 levels)". */
+export function randomText(exit: Extract<Exit, { kind: "random" }>): string {
+  const get = (k: string) => exit.settings.find(([key]) => key === k)?.[1];
+  const size =
+    get("xsize") && get("ysize") ? `${get("xsize")} × ${get("ysize")}` : "";
+  const depth = get("dungeon_depth");
+  const bits = [
+    get("layoutstyle"),
+    size,
+    depth ? `${depth} levels` : "",
+  ].filter(Boolean);
+  return `a random map${bits.length ? ` (${bits.join(", ")})` : ""}`;
 }
 
 /** The map's exits and teleporters, in map order, with where they lead. */

@@ -12,8 +12,25 @@ export type Exit =
   | { kind: "here"; x: number; y: number }
   /** Another map; `x` and `y` are missing when it uses its entry point. */
   | { kind: "map"; path: string; x?: number; y?: number }
-  /** A random or per-player map, or a path outside the repository. */
+  /**
+   * A random map (`slaying /!`), made from the settings in the exit's
+   * `msg`; `final` is the map its last level leads to, if it names one.
+   */
+  | { kind: "random"; settings: [string, string][]; final?: string }
+  /** A per-player map, or a path outside the repository. */
   | { kind: "elsewhere"; target: string };
+
+/** A random map's settings: the `key value` lines of the exit's `msg`. */
+export function randomSettings(msg: string | undefined): [string, string][] {
+  return (msg ?? "")
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+    .map((l) => {
+      const i = l.search(/\s/);
+      return i < 0 ? [l, ""] : [l.slice(0, i), l.slice(i + 1).trim()];
+    });
+}
 
 function attr(o: ObjectView, key: string): string | undefined {
   return o.attrs.find(([k]) => k === key)?.[1]?.trim();
@@ -73,8 +90,17 @@ export function exitOf(
     if (type !== TELEPORTER || (!hp && !sp)) return null;
     return { kind: "here", x: hp ?? 0, y: sp ?? 0 };
   }
-  // `/!` and `/random/` paths make random maps; `~` ones are per player.
-  if (slaying.startsWith("/!") || slaying.startsWith("/random/") || !path)
+  // `/!` makes a random map from the settings in `msg`.
+  if (slaying.startsWith("/!")) {
+    const settings = randomSettings(o.msg);
+    const f = settings.find(([k]) => k === "final_map")?.[1];
+    const final = f && path ? resolveMapPath(path, f) : null;
+    return final
+      ? { kind: "random", settings, final }
+      : { kind: "random", settings };
+  }
+  // Old `/random/` paths, and `~` ones (per player), lead nowhere here.
+  if (slaying.startsWith("/random/") || slaying.startsWith("~") || !path)
     return { kind: "elsewhere", target: slaying };
   const target = resolveMapPath(path, slaying);
   if (!target) return { kind: "elsewhere", target: slaying };

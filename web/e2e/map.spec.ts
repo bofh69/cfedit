@@ -151,6 +151,29 @@ test.describe("map viewer", () => {
     await loaded(page, "maps/test/start");
   });
 
+  test("an exit to a random map is no problem, and leads to its last map", async ({
+    page,
+  }) => {
+    await openMap(page, "maps/test/random");
+    await expect(page.locator("details.problems")).toHaveCount(0);
+    const overview = page.locator("details.mapoverview");
+    await overview.locator("summary").click();
+    await overview.getByRole("button", { name: /^Exits/ }).click();
+    await expect(overview.locator(".row")).toHaveText([
+      /1, 1\s*door\s*→ a random map \(onion, 20 × 20, 2 levels\), ending at maps\/test\/start/,
+    ]);
+    // The inspector says so, and follows it to the map it ends at.
+    // From the keyboard: to the door at 1,1, and Enter.
+    await page.keyboard.press("g");
+    for (const k of ["ArrowRight", "ArrowRight", "ArrowDown"])
+      await page.keyboard.press(k);
+    await expect(inspector(page)).toContainText(
+      "leads to a random map (onion, 20 × 20, 2 levels), ending at maps/test/start",
+    );
+    await page.keyboard.press("Enter");
+    await loaded(page, "maps/test/start");
+  });
+
   test("the overview and X go to the map's exits", async ({ page }) => {
     await openMap(page, "maps/test/start");
     await page.locator("details.mapoverview summary").click();

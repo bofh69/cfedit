@@ -2,13 +2,37 @@
 // the map changes, looking up the maps that exits and tile paths lead to
 // as they come up, and running again when the answers are in.
 
-import { faceIndex, type ArchIndex, type FaceIndex, type MapView } from "./api";
+import {
+  faceIndex,
+  listFiles,
+  type ArchIndex,
+  type FaceIndex,
+  type MapView,
+} from "./api";
 import { checkMap, type Problem } from "./checks";
 import { fileExists } from "./neighbours";
 import { loadSchema, type TypeSchema } from "./typeschema";
 
 let faces = $state.raw<FaceIndex | null>(null);
 let schema = $state.raw<TypeSchema | null>(null);
+/** The random map styles under maps/styles, files and folders. */
+let styles = $state.raw<ReadonlySet<string> | null>(null);
+
+const STYLES = "maps/styles/";
+
+/** Every file under maps/styles and the folders they are in. */
+async function loadStyles(): Promise<ReadonlySet<string>> {
+  const { files, truncated } = await listFiles(STYLES, 20000);
+  if (truncated) throw new Error("too many styles");
+  const out = new Set<string>();
+  for (const f of files) {
+    if (!f.path.startsWith(STYLES)) continue;
+    const parts = f.path.slice(STYLES.length).split("/");
+    for (let i = 1; i <= parts.length; i++)
+      out.add(parts.slice(0, i).join("/"));
+  }
+  return out;
+}
 let asked = false;
 let known = $state.raw<Record<string, boolean>>({});
 
@@ -59,6 +83,11 @@ export function useChecks(
   if (!asked) {
     asked = true;
     void faceIndex().then((f) => (faces = f));
+    loadStyles()
+      .then((s) => (styles = s))
+      .catch(() => {
+        // Styles are not checked.
+      });
     loadSchema()
       .then((s) => (schema = s))
       .catch(() => {
@@ -70,6 +99,7 @@ export function useChecks(
     const it = get();
     const f = faces;
     const s = schema;
+    const st = styles;
     const k = known;
     if (!it) {
       problems = [];
@@ -80,6 +110,7 @@ export function useChecks(
         index: it.index,
         faces: f,
         schema: s,
+        styles: st,
         path: it.path,
         exists: (p) => k[p],
       });

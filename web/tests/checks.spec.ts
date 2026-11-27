@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { ArchIndex, FaceIndex, MapView, ObjectView } from "./api";
-import { checkMap, dialogueProblems, type CheckContext } from "./checks";
-import type { TypeSchema } from "./typeschema";
+import type { ArchIndex, FaceIndex, MapView, ObjectView } from "../src/lib/api";
+import {
+  checkMap,
+  dialogueProblems,
+  type CheckContext,
+} from "../src/lib/checks";
+import type { TypeSchema } from "../src/lib/typeschema";
 
 const index: ArchIndex = {
   commit: "c",
@@ -323,6 +327,59 @@ describe("dialogueProblems", () => {
       "line 3: @match has an empty choice between the |",
       "line 4: @reply needs a word and then the text",
       "line 5: @matc is not a dialogue keyword",
+    ]);
+  });
+});
+
+describe("random map exits (slaying /!)", () => {
+  const styles = new Set([
+    "floorstyles",
+    "floorstyles/lightdirt",
+    "exitstyles/up/sstair",
+    "exitstyles/down/sstair",
+    "doorstyles/hdoors/door_look",
+    "monsterstyles/humanoid",
+    "monsterstyles/humanoid/goblins",
+  ]);
+  const ex = (msg?: string): ObjectView => ({
+    ...o("door", 1, 1, [["slaying", "/!"]]),
+    msg,
+  });
+  const run = (msg?: string, exists: CheckContext["exists"] = () => true) =>
+    check([ex(msg)], [], { styles, exists });
+
+  it("is fine with good settings, and is not a missing map", () => {
+    const r = run(
+      "layoutstyle onion\nxsize 28\nysize 28\nfloorstyle lightdirt\nexitstyle sstair\ndoorstyle door_look\nmonsterstyle humanoid\ndoorstyle_x none\ndifficulty_increase 0.5\nfinal_map /a/there\n",
+      (p) => p === "maps/a/there",
+    );
+    expect(messages(r)).toEqual([
+      "1,1 warning: door: “doorstyle_x” is not a random map setting.",
+    ]);
+  });
+
+  it("finds mistakes in the settings", () => {
+    const r = run(
+      "xsize big\nxsize 3\nfloorstyle marble\nexitstyle none\nfinal_map /a/gone\n",
+      (p) => p !== "maps/a/gone",
+    );
+    expect(messages(r)).toEqual([
+      "1,1 warning: door: xsize “big” is not a whole number.",
+      "1,1 warning: door: xsize is set twice.",
+      "1,1 warning: door: floorstyle “marble” is not a style in maps/styles/floorstyles, so one is picked at random.",
+      "1,1 error: door: final_map: there is no map maps/a/gone.",
+    ]);
+  });
+
+  it("wants settings", () => {
+    expect(messages(run())).toEqual([
+      "1,1 error: door: the random map has no settings: put them in its message.",
+    ]);
+  });
+
+  it("does not read the settings as a dialogue", () => {
+    expect(messages(run("@match hi\nlayoutstyle onion"))).toEqual([
+      "1,1 warning: door: “@match” is not a random map setting.",
     ]);
   });
 });

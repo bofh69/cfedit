@@ -124,10 +124,38 @@ describe("exitOf", () => {
       ["type", "66"],
       ["slaying", "/!random"],
     ]);
+    // `/!` is a random map, made from the settings in `msg`.
     expect(exitOf(o, index, here, map)).toEqual({
-      kind: "elsewhere",
-      target: "/!random",
+      kind: "random",
+      settings: [],
     });
+    expect(
+      exitOf(
+        { ...o, msg: "layoutstyle maze\nfinal_map /a/end" },
+        index,
+        here,
+        map,
+      ),
+    ).toEqual({
+      kind: "random",
+      settings: [
+        ["layoutstyle", "maze"],
+        ["final_map", "/a/end"],
+      ],
+      final: "maps/a/end",
+    });
+    // Per-player maps lead to no map in the repository.
+    expect(
+      exitOf(
+        obj("chest", [
+          ["type", "66"],
+          ["slaying", "~/home"],
+        ]),
+        index,
+        here,
+        map,
+      ),
+    ).toEqual({ kind: "elsewhere", target: "~/home" });
     expect(exitOf(obj("exit", []), index, here, map)).toBeNull();
     expect(exitOf(obj("teleporter", []), index, here, map)).toBeNull();
   });

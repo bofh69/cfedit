@@ -3,7 +3,13 @@
 // save) by the map editor, which lists the problems and marks their tiles.
 
 import type { ArchIndex, FaceIndex, MapView, ObjectView } from "./api";
-import { EXIT, TELEPORTER, objectType, resolveMapPath } from "./exits";
+import {
+  EXIT,
+  TELEPORTER,
+  objectType,
+  randomSettings,
+  resolveMapPath,
+} from "./exits";
 import { MOVES, type TypeSchema } from "./typeschema";
 
 /** Object types, as the server numbers them (typeschema.json). */
@@ -104,6 +110,126 @@ export interface CheckContext {
   exists: (path: string) => boolean | undefined;
   /** The object type schema, for the kinds of values; optional. */
   schema?: TypeSchema | null;
+  /**
+   * The random map styles: every file and folder under `maps/styles`,
+   * relative to it ("floorstyles/lightdirt"). Unknown when missing.
+   */
+  styles?: ReadonlySet<string> | null;
+}
+
+/** The random map settings the server reads, and what kind each is. */
+const RANDOM_SETTINGS: Record<
+  string,
+  "int" | "float" | "text" | "map" | "style"
+> = {
+  layoutstyle: "text",
+  layoutoptions1: "int",
+  layoutoptions2: "int",
+  layoutoptions3: "int",
+  xsize: "int",
+  ysize: "int",
+  expand2x: "int",
+  symmetry: "int",
+  orientation: "int",
+  floorstyle: "style",
+  wallstyle: "text",
+  wall_name: "text",
+  doorstyle: "style",
+  decorstyle: "style",
+  decoroptions: "int",
+  exitstyle: "style",
+  exitoptions: "int",
+  monsterstyle: "style",
+  treasurestyle: "style",
+  treasureoptions: "int",
+  cheststyle: "style",
+  trapstyle: "style",
+  dungeon_level: "int",
+  dungeon_depth: "int",
+  dungeon_name: "text",
+  difficulty: "int",
+  difficulty_given: "int",
+  difficulty_increase: "float",
+  darkness: "int",
+  outdoor: "int",
+  random_seed: "int",
+  origin_map: "map",
+  origin_x: "int",
+  origin_y: "int",
+  final_map: "map",
+  final_exit_archetype: "text",
+  exit_on_final_map: "text",
+  multiple_floors: "int",
+};
+
+/** Where each style setting's styles are, under `maps/styles`. */
+const STYLE_DIRS: Record<string, string[]> = {
+  floorstyle: ["floorstyles"],
+  doorstyle: ["doorstyles", "doorstyles/hdoors", "doorstyles/vdoors"],
+  decorstyle: ["decorstyles"],
+  exitstyle: ["exitstyles/up", "exitstyles/down"],
+  monsterstyle: ["monsterstyles"],
+  treasurestyle: ["treasurestyles"],
+  cheststyle: ["cheststyles"],
+  trapstyle: ["trapstyles"],
+};
+
+/**
+ * Problems with a random map's settings (the `msg` of a `/!` exit), and
+ * the maps whose existence is not known yet.
+ */
+export function randomMapProblems(
+  msg: string | undefined,
+  ctx: Pick<CheckContext, "path" | "exists" | "styles" | "index">,
+): { problems: [Problem["level"], string][]; wanted: string[] } {
+  const out: [Problem["level"], string][] = [];
+  const wanted: string[] = [];
+  const settings = randomSettings(msg);
+  if (settings.length === 0) {
+    out.push([
+      "error",
+      "the random map has no settings: put them in its message",
+    ]);
+    return { problems: out, wanted };
+  }
+  const seen = new Set<string>();
+  for (const [k, v] of settings) {
+    const kind = RANDOM_SETTINGS[k];
+    if (!kind) {
+      out.push(["warning", `“${k}” is not a random map setting`]);
+      continue;
+    }
+    if (seen.has(k)) out.push(["warning", `${k} is set twice`]);
+    seen.add(k);
+    if (kind === "int" && !/^-?\d+$/.test(v))
+      out.push(["warning", `${k} “${v}” is not a whole number`]);
+    else if (kind === "float" && (v === "" || !Number.isFinite(Number(v))))
+      out.push(["warning", `${k} “${v}” is not a number`]);
+    else if (kind === "map") {
+      const p = resolveMapPath(ctx.path, v);
+      if (!p) out.push(["error", `${k} “${v}” is not a map path`]);
+      else {
+        const ok = ctx.exists(p);
+        if (ok === false) out.push(["error", `${k}: there is no map ${p}`]);
+        if (ok === undefined) wanted.push(p);
+      }
+    } else if (kind === "style" && v && v !== "none" && ctx.styles) {
+      const dirs = STYLE_DIRS[k] ?? [];
+      if (!dirs.some((d) => ctx.styles!.has(`${d}/${v}`)))
+        // The server then picks one of them at random.
+        out.push([
+          "warning",
+          `${k} “${v}” is not a style in maps/styles/${dirs[0]}, so one is picked at random`,
+        ]);
+    }
+  }
+  const final = settings.find(([k]) => k === "final_exit_archetype")?.[1];
+  if (final && ctx.index && !ctx.index.arches[final])
+    out.push([
+      "error",
+      `final_exit_archetype: there is no arch called “${final}”`,
+    ]);
+  return { problems: out, wanted };
 }
 
 /** Types that only work inside another object (a monster, an item). */
@@ -369,7 +495,7 @@ export function checkMap(
         if (why) say("warning", `${name}: ${k} “${v}” ${why}.`);
       }
 
-    if (o.msg !== undefined)
+    if (o.msg !== undefined && !slaying?.startsWith("/!"))
       for (const d of dialogueProblems(o.msg))
         say("warning", `${name}: in its dialogue, ${d}.`);
 
@@ -377,11 +503,12 @@ export function checkMap(
       if (!slaying) {
         if (type === EXIT)
           say("warning", `${name}: the exit leads nowhere (no slaying).`);
-      } else if (
-        !slaying.startsWith("/!") &&
-        !slaying.startsWith("/random/") &&
-        !slaying.startsWith("~")
-      ) {
+      } else if (slaying.startsWith("/!")) {
+        // A random map, made from the settings in its message.
+        const r = randomMapProblems(o.msg, ctx);
+        for (const [level, m] of r.problems) say(level, `${name}: ${m}.`);
+        for (const p of r.wanted) wanted.add(p);
+      } else if (!slaying.startsWith("/random/") && !slaying.startsWith("~")) {
         if (!slaying.startsWith("/"))
           say(
             "warning",

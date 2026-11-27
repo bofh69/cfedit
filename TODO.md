@@ -134,6 +134,11 @@ convenience later. Split `MapEditor.svelte` before phases 6 and 7.
         (anything goes inside a creator); values of the wrong kind for
         the type schema (whole numbers, numbers, flags, bits, movement);
   - [x] NPC `@match` dialogue syntax in `msg`;
+  - [x] exits to random maps (`slaying /!`): their settings in `msg`
+        instead (known settings, numbers, styles in `maps/styles`,
+        `final_map` and `final_exit_archetype`); checked against the
+        343 such exits in the maps, which only flags five exits, all
+        with `exitstyle darkforest`;
   - [x] a Problems panel: choosing one selects its tile and object (or
         inventory item), F8 and Shift+F8 go to the next and previous;
         marks on the map tiles with problems, the problems in the tile's

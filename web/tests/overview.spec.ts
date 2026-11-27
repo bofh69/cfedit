@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { ArchIndex, MapView, ObjectView } from "./api";
-import { connections, exits, locks, monsters } from "./overview";
+import type { ArchIndex, MapView, ObjectView } from "../src/lib/api";
+import { connections, exits, locks, monsters } from "../src/lib/overview";
 
 const index: ArchIndex = {
   commit: "c",
@@ -110,6 +110,26 @@ describe("monsters and locks", () => {
       "3,3 chest: container, key string “crypt”",
       "1,1 locked_door: locked door, key string “vault”",
       "4,4 key: key, key string “vault”, inside orc",
+    ]);
+  });
+});
+
+describe("random map exits", () => {
+  it("say what the map is like and where it ends", () => {
+    const e = exits(
+      map([
+        {
+          ...o("door", 1, 1, [["slaying", "/!"]]),
+          msg: "layoutstyle onion\nxsize 28\nysize 20\ndungeon_depth 3\nfinal_map /b/end",
+        },
+        { ...o("door", 2, 1, [["slaying", "/!"]]), msg: "" },
+      ]),
+      index,
+      "maps/a/here",
+    );
+    expect(e.map((x) => x.detail)).toEqual([
+      "→ a random map (onion, 28 × 20, 3 levels), ending at maps/b/end",
+      "→ a random map",
     ]);
   });
 });
