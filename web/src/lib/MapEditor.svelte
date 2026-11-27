@@ -2314,6 +2314,13 @@
               ["Space", "The mouse button: hold it and use the arrows to drag"],
               ["Enter", "Click at the cursor; with Select, follow an exit"],
               ["Alt+Enter", "Draw with the arch at the cursor (as Alt+click)"],
+              ["Shift+Space, Ctrl+Space", "Press with Shift or Ctrl held"],
+              ["+  -", "Zoom in and out"],
+            ],
+          },
+          {
+            title: "Map editor: going to",
+            keys: [
               [
                 "A, T, O, P",
                 "Go to the brushes, the tile list, the object's fields, the map's fields",
@@ -2323,8 +2330,6 @@
                 "Ctrl+Enter, Shift+Enter",
                 "In the tile list: choose more, or a run",
               ],
-              ["Shift+Space, Ctrl+Space", "Press with Shift or Ctrl held"],
-              ["+  -", "Zoom in and out"],
               ["F8, Shift+F8", "Go to the next or previous problem"],
               ["Ctrl+F", "Find, replace and change objects"],
               ["F3, Shift+F3", "Go to the next or previous object found"],

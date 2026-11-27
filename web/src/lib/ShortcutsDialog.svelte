@@ -83,7 +83,10 @@
     border-radius: 8px;
     background: var(--panel);
     color: var(--text);
-    width: min(720px, calc(100vw - 32px));
+    width: min(760px, calc(100vw - 32px));
+    /* Never taller than the window: the list scrolls instead. */
+    max-height: calc(100vh - 32px);
+    overflow: auto;
   }
   .body {
     display: flex;
@@ -98,10 +101,15 @@
     font-size: 13px;
     margin: 0 0 6px;
   }
+  /* Columns that fill independently, each group kept whole, so a long
+     group does not leave a gap beside it as grid rows would. */
   .groups {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-    gap: 12px 24px;
+    columns: 300px 2;
+    column-gap: 24px;
+  }
+  .groups section {
+    break-inside: avoid;
+    margin-bottom: 12px;
   }
   dl {
     display: grid;
