@@ -670,3 +670,50 @@ test("the map overview lists exits; X goes from one to the next", async ({
     page.getByRole("application", { name: /^Map maps\/test\/dest/ }),
   ).toBeVisible();
 });
+
+test("Ctrl+F finds objects, F3 goes to them, and they can be replaced and changed", async ({
+  page,
+}, info) => {
+  await openCopy(page, "find", info.project.name);
+  const tiles = page.locator(".tiles h3");
+
+  // The six walls along the bottom row.
+  await press(page, "Control+f");
+  const box = page.getByRole("searchbox", { name: "Find", exact: true });
+  await expect(box).toBeFocused();
+  await box.fill("wall");
+  const panel = page.getByRole("region", { name: "Find" });
+  await expect(panel).toContainText("6 found.");
+  await press(page, "Enter");
+  await expect(tiles).toContainText("Tile 0, 4");
+  await press(page, "F3");
+  await expect(tiles).toContainText("Tile 1, 4");
+  await press(page, "Shift+F3");
+  await expect(tiles).toContainText("Tile 0, 4");
+
+  // Replace them with nothing: the walls are gone.
+  await panel
+    .getByRole("combobox", { name: "Replace with" })
+    .selectOption("nothing");
+  await panel.getByRole("button", { name: "Replace" }).click();
+  await expect(panel).toContainText("Nothing found.");
+
+  // By key string: the door and the tower lead to dest; give both hp 7.
+  await panel
+    .getByRole("combobox", { name: "Find in" })
+    .selectOption("slaying");
+  await box.fill("dest");
+  await expect(panel).toContainText("2 found.");
+  await panel.getByRole("textbox", { name: "Attribute to set" }).fill("hp");
+  await panel.getByRole("textbox", { name: "Value to set" }).fill("7");
+  await panel.getByRole("button", { name: "Set" }).click();
+
+  // Escape closes it, back on the map.
+  await box.focus();
+  await press(page, "Escape");
+  await expect(panel).toHaveCount(0);
+  const text = await mapText(page);
+  for (let x = 0; x < 6; x++) expect(archesAt(text, x, 4)).toEqual(["grass"]);
+  expect(text).toMatch(/^arch door\n(?:(?!end\n)[^\n]*\n)*hp 7\n/m);
+  expect(text).toMatch(/^arch tower\n(?:(?!end\n)[^\n]*\n)*hp 7\n/m);
+});

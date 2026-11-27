@@ -81,8 +81,8 @@ fill, users and rights) are done apart from what is listed here.
   - [ ] several maps open in tabs.
 - [ ] Drawing: brush size; eraser modes (top object, one layer, the
       whole tile).
-- [ ] Editing: replace arch A with B in the selection or the whole map;
-      change one attribute on every selected object at once.
+- [x] Editing: replace arch A with B in the selection or the whole map;
+      change one attribute on every selected object at once (Find).
 - [ ] Exits and wiring:
   - [ ] create two-way exit pairs;
   - [x] show `connected` numbers and what shares them (the overview);
@@ -157,15 +157,18 @@ convenience later. Split `MapEditor.svelte` before phases 6 and 7.
         doors, keys, altars, markers, inventory checkers, containers
         with a key string, keys inside other objects), sorted by key
         string so a door and its key come together.
-- [ ] **3. Find, replace and mass change:**
-  - [ ] Find in the map by name, arch, `msg`, face, `slaying` or any
-        attribute, with next and previous (F3, Shift+F3);
-  - [ ] Replace in the selection or the whole map: match by arch or name
-        with `*` and `?`, replace with the brush, a random group, the
-        clipboard or nothing, with a density (the "replace arch A with
-        B" item);
-  - [ ] Mass change: set one attribute on every selected or matching
-        object (the "change one attribute" item).
+- [x] **3. Find, replace and mass change** (`find.ts`, Ctrl+F in the
+      map editor):
+  - [x] Find in the map by name, arch, `msg`, face, `slaying`, one
+        attribute or anything, inventories included, with next and
+        previous (F3, Shift+F3, Enter in the search box);
+  - [x] Replace in the selection or the whole map: match with `*` and
+        `?` (or text found anywhere), replace with the brush (an arch, a
+        random group, a preset or a prefab), the clipboard or nothing,
+        with a density (the "replace arch A with B" item);
+  - [x] Mass change: set or take away one attribute on every matching
+        object; `*` in the selection matches every selected object (the
+        "change one attribute" item).
 - [ ] **4. Placement:**
   - [ ] auto insertion for Paint: walls replace the top wall, below-floor
         objects go to the bottom, other objects go above the system
