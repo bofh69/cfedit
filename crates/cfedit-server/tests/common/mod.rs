@@ -102,6 +102,7 @@ pub async fn post_json(app: &axum::Router, uri: &str, json: serde_json::Value) -
 }
 
 /// A signed-in browser: its session cookie and CSRF token.
+#[derive(Debug)]
 pub struct Session {
     pub cookie: String,
     pub csrf: String,

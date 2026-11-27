@@ -33,6 +33,56 @@ pub struct Config {
     /// used in the setup link printed for the first administrator. Default:
     /// `http://` and the listen address.
     pub public_url: Option<String>,
+    /// OpenID Connect providers users can sign in with.
+    #[serde(rename = "oidc", default)]
+    pub oidc: Vec<OidcConfig>,
+}
+
+/// One OpenID Connect provider (`[[oidc]]`).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OidcConfig {
+    /// Short name used in URLs, e.g. `keycloak`: the redirect URI to
+    /// register at the provider is
+    /// `<public_url>/api/v1/auth/oidc/<id>/callback`.
+    pub id: String,
+    /// Shown on the sign-in button, e.g. `Keycloak`.
+    pub name: String,
+    /// The issuer URL; its `/.well-known/openid-configuration` is read.
+    pub issuer: String,
+    pub client_id: String,
+    /// Leave out for a public client (PKCE only).
+    pub client_secret: Option<String>,
+    /// Scopes to ask for; `openid` is always added.
+    #[serde(default = "default_scopes")]
+    pub scopes: Vec<String>,
+    /// What a sign-in with an account that is not linked to a cfedit user
+    /// does.
+    #[serde(default)]
+    pub first_sign_in: FirstSignIn,
+    /// Treat the provider's e-mail addresses as verified even without an
+    /// `email_verified` claim (some providers never send one).
+    #[serde(default)]
+    pub trust_email: bool,
+}
+
+/// See [`OidcConfig::first_sign_in`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FirstSignIn {
+    /// Refused: users link the account themselves (from their account
+    /// menu, or by finishing an invitation with the provider).
+    #[default]
+    Link,
+    /// Linked to the one enabled user whose git e-mail is the provider's
+    /// verified e-mail address; refused when there is none.
+    Email,
+    /// As `email`, and otherwise a new user is created.
+    Create,
+}
+
+fn default_scopes() -> Vec<String> {
+    ["openid", "email", "profile"].map(String::from).to_vec()
 }
 
 fn default_true() -> bool {
@@ -95,6 +145,28 @@ impl Config {
             config.repositories.iter().filter(|r| r.arches).count() <= 1,
             "only one repository can have `arches = true`"
         );
+        let mut ids = std::collections::HashSet::new();
+        for p in &config.oidc {
+            anyhow::ensure!(
+                (1..=32).contains(&p.id.len())
+                    && p.id
+                        .bytes()
+                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
+                "oidc provider {:?}: id must be 1 to 32 lowercase letters, digits or '-'",
+                p.id
+            );
+            anyhow::ensure!(ids.insert(&p.id), "oidc provider {}: duplicate id", p.id);
+            anyhow::ensure!(
+                p.issuer.starts_with("https://") || p.issuer.starts_with("http://"),
+                "oidc provider {}: issuer must be an http(s) URL",
+                p.id
+            );
+            anyhow::ensure!(
+                !p.name.trim().is_empty() && !p.client_id.is_empty(),
+                "oidc provider {}: name and client_id are needed",
+                p.id
+            );
+        }
         Ok(config)
     }
 }

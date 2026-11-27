@@ -2,7 +2,9 @@
 // repositories of maps and arches, the web client and the server, then runs
 // two servers on the same repositories: one in single-user mode on
 // E2E_PORT (default 8790), and one with accounts on the next port, at
-// http://localhost (passkeys need a host name). The second one's setup link
+// http://localhost (passkeys need a host name), which can also sign in with
+// a fake OpenID Connect provider on the port after that (e2e/fake-oidc.mjs).
+// The second one's setup link
 // for the first administrator is written to `setupFile` (see
 // e2e/accounts.ts). Playwright starts this as its web server and stops it
 // after the tests.
@@ -13,11 +15,13 @@ import { createInterface } from "node:readline";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { CLIENT_ID, CLIENT_SECRET, startFakeOidc } from "./fake-oidc.mjs";
 
 const web = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const root = resolve(web, "..");
 const port = process.env.E2E_PORT ?? "8790";
 const multiPort = String(Number(port) + 1);
+const oidcPort = Number(port) + 2;
 const setupFile = join(tmpdir(), `cfedit-e2e-${port}.setup`);
 const dir = mkdtempSync(join(tmpdir(), "cfedit-e2e-"));
 
@@ -146,7 +150,7 @@ const archRepo = repo("crossfire-arch", arches);
 
 const toml = (s) => JSON.stringify(s);
 /** Writes a server config and returns its path. */
-function config(name, listenPort, extra) {
+function config(name, listenPort, extra, tail = []) {
   const path = join(dir, `${name}.toml`);
   writeFileSync(
     path,
@@ -168,14 +172,27 @@ function config(name, listenPort, extra) {
       'mount = "arch"',
       "arches = true",
       "",
+      ...tail,
     ].join("\n"),
   );
   return path;
 }
 const singleConfig = config("single", port, ["single_user = true"]);
-const multiConfig = config("multi", multiPort, [
-  `public_url = ${toml(`http://localhost:${multiPort}`)}`,
-]);
+const oidc = startFakeOidc(oidcPort);
+const multiConfig = config(
+  "multi",
+  multiPort,
+  [`public_url = ${toml(`http://localhost:${multiPort}`)}`],
+  [
+    "[[oidc]]",
+    'id = "fake"',
+    'name = "Fake SSO"',
+    `issuer = ${toml(oidc.issuer)}`,
+    `client_id = ${toml(CLIENT_ID)}`,
+    `client_secret = ${toml(CLIENT_SECRET)}`,
+    "",
+  ],
+);
 
 // The client and server under test are the ones in this checkout.
 if (!process.env.E2E_SKIP_BUILD) {
@@ -190,6 +207,7 @@ rmSync(setupFile, { force: true });
 const servers = [];
 const stop = () => {
   for (const s of servers) s.kill();
+  oidc.server.close();
   rmSync(dir, { recursive: true, force: true });
   rmSync(setupFile, { force: true });
 };

@@ -11,28 +11,36 @@
     signInChallenge,
     signInWithPasskey,
   } from "./passkeys";
+  import { oidcProviders, signInWith, type Provider } from "./oidc";
   import { session } from "./session.svelte";
 
   let {
     token = null,
     ondone,
+    error: firstError = null,
   }: {
     token?: string | null;
     /** Called once a setup link has been used. */
     ondone?: () => void;
+    /** Why the last sign-in with a provider failed. */
+    error?: string | null;
   } = $props();
 
   let name = $state("");
   let password = $state("");
   let again = $state("");
   let busy = $state(false);
-  let error = $state<string | null>(null);
+  // svelte-ignore state_referenced_locally
+  let error = $state<string | null>(firstError);
+  /** Sign-in providers (OpenID Connect) the server offers. */
+  let providers = $state<Provider[]>([]);
   /** The server and the browser can both use passkeys. */
   let passkeys = $state(false);
   /** Stops waiting for a passkey from the user name's autofill. */
   let autofill: AbortController | null = null;
 
   onMount(() => {
+    oidcProviders().then((p) => (providers = p));
     if (!browserSupportsPasskeys()) return;
     if (token) {
       // Whether the server has passkeys on: ask for a sign-in challenge.
@@ -54,7 +62,9 @@
       autofill = new AbortController();
       await signInWithPasskey(c, { signal: autofill.signal, autofill: true });
     } catch (err) {
-      error = (err as Error).message;
+      // Autofill runs in the background: keep an error already shown,
+      // such as why a sign-in with a provider failed.
+      error ??= (err as Error).message;
     }
   }
 
@@ -96,6 +106,20 @@
     } catch (err) {
       error = (err as Error).message;
     } finally {
+      busy = false;
+    }
+  }
+
+  /** Leaves for a provider to sign in (or finish the setup link). */
+  async function providerSignIn(p: Provider) {
+    error = null;
+    autofill?.abort();
+    autofill = null;
+    busy = true;
+    try {
+      await signInWith(p.id, token ?? undefined);
+    } catch (err) {
+      error = (err as Error).message;
       busy = false;
     }
   }
@@ -188,6 +212,14 @@
           Sign in with a passkey
         </button>
       {/if}
+    {/if}
+    {#if providers.length > 0}
+      {#if !passkeys}<div class="or" aria-hidden="true">or</div>{/if}
+      {#each providers as p (p.id)}
+        <button type="button" disabled={busy} onclick={() => providerSignIn(p)}>
+          {token ? `Use ${p.name} instead` : `Sign in with ${p.name}`}
+        </button>
+      {/each}
     {/if}
   </form>
 </div>

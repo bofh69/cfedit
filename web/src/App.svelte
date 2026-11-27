@@ -8,6 +8,7 @@
   import CopyList from "./lib/CopyList.svelte";
   import FileList from "./lib/FileList.svelte";
   import FileView from "./lib/FileView.svelte";
+  import { takeOidcResult } from "./lib/oidc";
   import ShortcutsDialog from "./lib/ShortcutsDialog.svelte";
   import SignIn from "./lib/SignIn.svelte";
   import { session } from "./lib/session.svelte";
@@ -21,6 +22,32 @@
     parseHash,
     type Route,
   } from "./lib/route";
+
+  // Back from a sign-in provider: put the address back before reading it.
+  const oidcResult = takeOidcResult();
+  /** A failed sign-in with a provider, for the sign-in screen. */
+  let oidcError = $state(
+    oidcResult && "error" in oidcResult ? oidcResult.error : null,
+  );
+  let account: AccountMenu | undefined = $state();
+  /**
+   * Back from linking an account (or failing to): shown in the linked
+   * accounts if the page opens signed in. When it does not, the error is for
+   * the sign-in screen, and must not come up after a later sign-in.
+   */
+  let oidcForAccount =
+    oidcResult && !("signedIn" in oidcResult) ? oidcResult : null;
+  $effect(() => {
+    if (!session.me || !account || !oidcForAccount) return;
+    const r = oidcForAccount;
+    oidcForAccount = null;
+    oidcError = null;
+    account.openIdentities(
+      "linked" in r
+        ? { notice: `Your ${r.linked} account is linked.` }
+        : { error: r.error },
+    );
+  });
 
   let shortcuts: ShortcutsDialog | undefined = $state();
   let palette: CommandPalette | undefined = $state();
@@ -179,7 +206,10 @@
   }
 
   loadMe()
-    .then((me) => (session.me = me))
+    .then((me) => {
+      session.me = me;
+      if (!me) oidcForAccount = null;
+    })
     .catch((e: Error) => (session.error = e.message))
     .finally(() => (session.ready = true));
 
@@ -227,18 +257,19 @@
   <!-- Following a setup link signs in; the page then opens as usual. -->
   <SignIn
     token={setupToken}
+    error={oidcError}
     ondone={() => {
       setupToken = null;
       route = parseHash(location.hash);
     }}
   />
 {:else if !session.me}
-  <SignIn />
+  <SignIn error={oidcError} />
 {:else}
   <div class="app" class:resizing style:--nav-width="{navWidth}px">
     <header>
       <h1>cfedit</h1>
-      <AccountMenu />
+      <AccountMenu bind:this={account} />
       <button
         type="button"
         class="keys"

@@ -102,6 +102,8 @@ export interface User {
   has_password: boolean;
   /** How many passkeys the user can sign in with. */
   passkeys: number;
+  /** How many accounts at sign-in providers (OpenID Connect) are linked. */
+  identities: number;
   /** When an unused invitation or reset link stops working. */
   setup_expires_at: string | null;
   created_at: string;

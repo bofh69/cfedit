@@ -1,14 +1,20 @@
 <script lang="ts">
   // The signed-in user's name in the header, with administration, a
-  // password change, passkeys and signing out.
-  import { tick } from "svelte";
+  // password change, passkeys, linked accounts and signing out.
+  import { onMount, tick } from "svelte";
   import { changePassword, logout } from "./admin";
+  import { useCommands } from "./commands.svelte";
+  import IdentitiesDialog from "./IdentitiesDialog.svelte";
+  import { oidcProviders } from "./oidc";
   import PasskeysDialog from "./PasskeysDialog.svelte";
   import { go, mayLeave, parseHash } from "./route";
   import { session } from "./session.svelte";
 
   let dialog: HTMLDialogElement | undefined = $state();
   let passkeys: PasskeysDialog | undefined = $state();
+  let identities: IdentitiesDialog | undefined = $state();
+  /** The server has sign-in providers, so accounts can be linked. */
+  let hasProviders = $state(false);
   let current = $state("");
   let next = $state("");
   let again = $state("");
@@ -16,6 +22,26 @@
   let done = $state(false);
 
   let me = $derived(session.me);
+
+  onMount(() => {
+    oidcProviders().then((p) => (hasProviders = p.length > 0));
+  });
+
+  /** Opens the linked accounts, e.g. on coming back from a provider. */
+  export function openIdentities(result?: { error?: string; notice?: string }) {
+    void identities?.open(result);
+  }
+
+  useCommands(() => {
+    if (!me || me.single_user) return [];
+    const group = "Account";
+    return [
+      { label: "Passkeys", group, run: () => passkeys?.open() },
+      ...(hasProviders
+        ? [{ label: "Linked accounts", group, run: () => openIdentities() }]
+        : []),
+    ];
+  });
   /** Signs in with passkeys only, so sets a password without the old one. */
   let noPassword = $derived(me !== null && !me.has_password);
 
@@ -76,6 +102,11 @@
         {noPassword ? "Set a password" : "Change password"}
       </button>
       <button class="link" onclick={() => passkeys?.open()}>Passkeys</button>
+      {#if hasProviders}
+        <button class="link" onclick={() => openIdentities()}>
+          Linked accounts
+        </button>
+      {/if}
       <button class="link" onclick={signOut}>Sign out</button>
     {/if}
   </div>
@@ -134,6 +165,7 @@
 </dialog>
 
 <PasskeysDialog bind:this={passkeys} />
+<IdentitiesDialog bind:this={identities} />
 
 <style>
   .account {

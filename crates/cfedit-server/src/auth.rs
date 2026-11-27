@@ -128,7 +128,7 @@ struct SessionRow {
 }
 
 /// Compares secrets in time that does not depend on where they differ.
-fn same_secret(a: &str, b: &str) -> bool {
+pub(crate) fn same_secret(a: &str, b: &str) -> bool {
     a.len() == b.len()
         && a.bytes()
             .zip(b.bytes())
@@ -306,7 +306,8 @@ pub async fn bootstrap(pool: &SqlitePool, base_url: &str) -> anyhow::Result<()> 
     let ready: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM user WHERE is_admin = 1 AND disabled = 0 \
          AND (password_hash IS NOT NULL \
-              OR EXISTS (SELECT 1 FROM passkey WHERE user_id = user.id))",
+              OR EXISTS (SELECT 1 FROM passkey WHERE user_id = user.id) \
+              OR EXISTS (SELECT 1 FROM oidc_identity WHERE user_id = user.id))",
     )
     .fetch_one(pool)
     .await?;
@@ -593,11 +594,50 @@ pub(crate) async fn setup_user(pool: &SqlitePool, token: &str) -> ApiResult<Logi
     })
 }
 
+/// Uses up a setup link, so two requests racing with the same link cannot
+/// both use it.
+pub(crate) async fn claim_setup_token(
+    conn: impl sqlx::SqliteExecutor<'_>,
+    user_id: i64,
+    token: &str,
+) -> ApiResult<()> {
+    let done = sqlx::query(
+        "UPDATE user SET setup_token_hash = NULL, setup_expires_at = NULL \
+         WHERE id = ? AND setup_token_hash = ?",
+    )
+    .bind(user_id)
+    .bind(crate::store::sha256_hex(token.as_bytes()))
+    .execute(conn)
+    .await?;
+    if done.rows_affected() == 0 {
+        return Err(ApiError::new(
+            StatusCode::GONE,
+            "this link was already used; ask an administrator for a new one",
+        ));
+    }
+    Ok(())
+}
+
 /// Follows an invitation or reset link: sets the password and signs in.
 async fn setup(State(state): State<SharedState>, Json(req): Json<Setup>) -> ApiResult<Response> {
     check_password(&req.password)?;
     let row = setup_user(&state.store.pool, &req.token).await?;
-    set_password(&state.store.pool, row.id, &req.password).await?;
+    let hash = hash_password(&req.password).await?;
+    // Using up the link and setting the password go together, so a
+    // request racing with this one either finds the link used or the
+    // password set.
+    let mut tx = state.store.pool.begin().await?;
+    claim_setup_token(&mut *tx, row.id, &req.token).await?;
+    sqlx::query("UPDATE user SET password_hash = ? WHERE id = ?")
+        .bind(hash)
+        .bind(row.id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM session WHERE user_id = ?")
+        .bind(row.id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
     signed_in(
         &state,
         row.id,
@@ -725,14 +765,18 @@ async fn remove_password(
         return Err(bad_request("sign in to remove a password"));
     }
     require_fresh(&user)?;
-    let passkeys: i64 = sqlx::query_scalar("SELECT count(*) FROM passkey WHERE user_id = ?")
-        .bind(user.id)
-        .fetch_one(&state.store.pool)
-        .await?;
-    if passkeys == 0 {
+    let others: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM passkey WHERE user_id = ?1) \
+              + (SELECT count(*) FROM oidc_identity WHERE user_id = ?1)",
+    )
+    .bind(user.id)
+    .fetch_one(&state.store.pool)
+    .await?;
+    if others == 0 {
         return Err(ApiError::new(
             StatusCode::CONFLICT,
-            "add a passkey before removing your password; it is your only way to sign in",
+            "add a passkey or link an account before removing your password; \
+             it is your only way to sign in",
         ));
     }
     sqlx::query("UPDATE user SET password_hash = NULL WHERE id = ?")

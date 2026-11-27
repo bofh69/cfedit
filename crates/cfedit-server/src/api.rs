@@ -33,6 +33,7 @@ pub struct AppState {
     pub secure_cookies: bool,
     pub login_failures: crate::auth::LoginFailures,
     pub passkeys: crate::passkey::Passkeys,
+    pub oidc: crate::oidc::Oidc,
 }
 
 pub type SharedState = Arc<AppState>;
@@ -54,6 +55,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/parse/map", post(parse_map))
         .merge(crate::auth::router())
         .merge(crate::passkey::router())
+        .merge(crate::oidc::router())
         .merge(crate::admin::router())
         .merge(crate::audit::router())
         .merge(crate::copies::router())

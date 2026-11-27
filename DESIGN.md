@@ -240,7 +240,8 @@ This gives per-text-file control directly, e.g.:
 - A user with `grant` may add or remove grants on patterns provably inside theirs (the same pattern, or inside `prefix/**`), and not where `grant` is denied to them on the pattern's fixed part.
 - The arch index, faces and arch details are readable by every signed-in user, since every map is drawn with them.
 - `single_user = true` keeps the old behaviour for one person on a trusted machine: requests without a session act as the first administrator.
-- Not yet: TOTP, API tokens, OIDC, admin-visible session lists, and trusting `X-Forwarded-For` for per-address sign-in limits (the limit is per user name for now).
+- OIDC: providers are `[[oidc]]` entries in the config; the authorization-code flow with PKCE, `state` (also in a `SameSite=Lax` cookie, so the callback only works in the browser that started it) and `nonce`. An account at a provider is its issuer and subject in `oidc_identity`, linked to one user: from the account menu, by finishing an invitation with the provider, or on the first sign-in by verified e-mail or by creating a user when the provider's `first_sign_in` says so. The callback redirects to the client with the result in the fragment. GitHub is OAuth 2.0 only (no ID tokens), so it is not supported as such.
+- Not yet: TOTP, API tokens, admin-visible session lists, and trusting `X-Forwarded-For` for per-address sign-in limits (the limit is per user name for now).
 
 ## Review and approval
 
@@ -529,7 +530,8 @@ The API is JSON over HTTPS under `/api/v1`, described by a generated OpenAPI doc
 
 | Area | Method and path | Notes |
 | --- | --- | --- |
-| Auth | `POST /auth/login`, `POST /auth/logout`, `POST /auth/oidc/{provider}` | Session cookie (`HttpOnly`, `SameSite=Strict`) + CSRF token |
+| Auth | `POST /auth/login`, `POST /auth/logout`, `POST /auth/oidc/{provider}`, `GET /auth/oidc/{provider}/callback` | Session cookie (`HttpOnly`, `SameSite=Strict`) + CSRF token |
+|  | `GET/POST /me/identities`, `DELETE /me/identities/{id}` | Accounts at OIDC providers linked to the user; linking and unlinking need a recent sign-in |
 |  | `POST /auth/passkey/options`, `POST /auth/passkey/login` | WebAuthn challenge, then the signed assertion; same session cookie as a password sign-in |
 |  | `GET /me/passkeys`, `POST /me/passkeys/options`, `POST /me/passkeys`, `PATCH/DELETE /me/passkeys/{id}` | List, register (challenge then attestation), rename, remove; registering and removing need a recent sign-in |
 |  | `POST /auth/setup/passkey/options`, `POST /auth/setup/passkey`, `POST /auth/confirm` | Finish an invitation with a passkey; confirm the password to make a session recent again |

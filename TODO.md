@@ -17,7 +17,7 @@ fill, users and rights) are done apart from what is listed here.
 
 ## Left over from milestone 3 (polish)
 
-- [ ] OIDC sign-in.
+- [x] OIDC sign-in.
 - [ ] Export. This needs sync profiles (milestone 7).
 
 ## Left over from milestone 5 (users and rights)

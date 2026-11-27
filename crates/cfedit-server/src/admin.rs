@@ -28,6 +28,10 @@ pub fn router() -> Router<SharedState> {
             "/users/{id}/passkeys",
             axum::routing::delete(clear_passkeys),
         )
+        .route(
+            "/users/{id}/identities",
+            axum::routing::delete(clear_identities),
+        )
         .route("/groups", get(list_groups).post(create_group))
         .route("/groups/{id}", put(update_group).delete(delete_group))
         .route("/roles", get(list_roles).post(create_role))
@@ -90,6 +94,8 @@ struct UserRow {
     disabled: bool,
     has_password: bool,
     passkeys: i64,
+    /// How many accounts at OpenID Connect providers are linked.
+    identities: i64,
     /// When an unused invitation or reset link stops working.
     setup_expires_at: Option<String>,
     created_at: String,
@@ -102,6 +108,7 @@ async fn load_users(state: &SharedState, id: Option<i64>) -> ApiResult<Vec<UserR
         "SELECT id, name, display_name, git_name, git_email, is_admin, disabled, \
          password_hash IS NOT NULL AS has_password, \
          (SELECT count(*) FROM passkey p WHERE p.user_id = user.id) AS passkeys, \
+         (SELECT count(*) FROM oidc_identity i WHERE i.user_id = user.id) AS identities, \
          CASE WHEN setup_expires_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now') \
               THEN setup_expires_at END AS setup_expires_at, created_at \
          FROM user WHERE ?1 IS NULL OR id = ?1 ORDER BY name COLLATE NOCASE",
@@ -430,6 +437,27 @@ async fn clear_passkeys(
         &state.store.pool,
         Some(&user),
         "passkeys_cleared",
+        None,
+        json!({ "user": target.name, "count": n }),
+    )
+    .await;
+    Ok(Json(load_user(&state, id).await?))
+}
+
+/// Unlinks all of a user's accounts at OpenID Connect providers, e.g.
+/// when one was linked by mistake.
+async fn clear_identities(
+    State(state): State<SharedState>,
+    user: CurrentUser,
+    Path(id): Path<i64>,
+) -> ApiResult<Json<UserRow>> {
+    require_admin(&user)?;
+    let target = load_user(&state, id).await?;
+    let n = crate::oidc::clear(&state.store.pool, id).await?;
+    audit::record(
+        &state.store.pool,
+        Some(&user),
+        "identities_cleared",
         None,
         json!({ "user": target.name, "count": n }),
     )

@@ -43,3 +43,25 @@ name = "crossfire-arch"
 path = "/srv/cfedit/crossfire-arch"
 mount = "arch"
 arches = true
+
+# Sign-in with OpenID Connect providers (Keycloak, Authentik, GitLab, Google,
+# ...). Register cfedit at the provider with the redirect URI
+# <public_url>/api/v1/auth/oidc/<id>/callback, so set public_url above.
+# Users link their account under "Linked accounts" in the account menu, or
+# finish an invitation with the provider.
+# [[oidc]]
+# id = "keycloak"
+# name = "Keycloak"
+# issuer = "https://sso.example.org/realms/crossfire"
+# client_id = "cfedit"
+# client_secret = "change me"   # leave out for a public client (PKCE only)
+# scopes = ["openid", "email", "profile"]
+# What signing in with an account that is not linked yet does:
+#   "link"   refuse it (the default),
+#   "email"  link it to the one user whose git e-mail is the account's
+#            verified e-mail address,
+#   "create" as "email", or else make a new user with everyone's rights.
+# first_sign_in = "link"
+# Count the provider's e-mail addresses as verified even without an
+# email_verified claim (only for providers that check them).
+# trust_email = false

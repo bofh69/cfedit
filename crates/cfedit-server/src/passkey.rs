@@ -517,6 +517,7 @@ async fn remove(
     let (has_password, others): (bool, i64) = sqlx::query_as(
         "SELECT password_hash IS NOT NULL, \
          (SELECT count(*) FROM passkey WHERE user_id = user.id AND id != ?) \
+         + (SELECT count(*) FROM oidc_identity WHERE user_id = user.id) \
          FROM user WHERE id = ?",
     )
     .bind(id)

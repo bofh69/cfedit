@@ -16,6 +16,7 @@
     type UserChange,
   } from "../admin";
   import { clearUserPasskeys } from "../passkeys";
+  import { clearUserIdentities } from "../oidc";
   import { session } from "../session.svelte";
 
   let users = $state<User[]>([]);
@@ -113,6 +114,19 @@
     act(() => clearUserPasskeys(u.id), `Removed the passkeys of ${u.name}.`);
   }
 
+  function clearIdentities(u: User) {
+    if (
+      !confirm(
+        `Unlink all ${u.identities} linked account(s) of ${u.name}?` +
+          (u.has_password || u.passkeys > 0
+            ? ""
+            : ` ${u.name} has no other way to sign in, so send them a new setup link too.`),
+      )
+    )
+      return;
+    act(() => clearUserIdentities(u.id), `Unlinked the accounts of ${u.name}.`);
+  }
+
   function remove(u: User) {
     if (!confirm(`Delete the account ${u.name}? This cannot be undone.`))
       return;
@@ -182,11 +196,16 @@
                 {u.passkeys} passkey{u.passkeys === 1 ? "" : "s"}
               </span>
             {/if}
+            {#if u.identities > 0}
+              <span class="tag">
+                {u.identities} linked account{u.identities === 1 ? "" : "s"}
+              </span>
+            {/if}
             {#if !u.has_password}
               <span class="muted">
                 {u.setup_expires_at
                   ? "invited"
-                  : u.passkeys > 0
+                  : u.passkeys > 0 || u.identities > 0
                     ? "no password"
                     : "cannot sign in"}
               </span>
@@ -197,12 +216,17 @@
             <button onclick={() => reset(u)}>
               {u.has_password
                 ? "Reset password"
-                : u.passkeys > 0
+                : u.passkeys > 0 || u.identities > 0
                   ? "New setup link"
                   : "New invitation"}
             </button>
             {#if u.passkeys > 0}
               <button onclick={() => clearPasskeys(u)}>Clear passkeys</button>
+            {/if}
+            {#if u.identities > 0}
+              <button onclick={() => clearIdentities(u)}>
+                Unlink accounts
+              </button>
             {/if}
             {#if u.id !== session.me?.id}
               <button

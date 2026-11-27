@@ -10,6 +10,7 @@ pub mod config;
 pub mod copies;
 pub mod metrics;
 pub mod objects;
+pub mod oidc;
 pub mod passkey;
 pub mod paths;
 pub mod repo;
@@ -78,6 +79,14 @@ pub async fn app(config: &config::Config) -> anyhow::Result<Router> {
         secure_cookies: config.secure_cookies,
         login_failures: Default::default(),
         passkeys: passkey::Passkeys::new(base),
+        oidc: oidc::Oidc::new(
+            if config.single_user {
+                &[]
+            } else {
+                &config.oidc
+            },
+            base,
+        ),
     });
     let mut app = Router::new().nest("/api/v1", api::router(state.clone()));
     if config.metrics {
