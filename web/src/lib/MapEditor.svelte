@@ -18,7 +18,14 @@
   import { typedTile } from "./palette";
   import ViewMenu from "./ViewMenu.svelte";
   import { isTiled } from "./neighbours";
-  import { copyOverlay, faceUrl, saveCopyOverlay, type ArchIndex } from "./api";
+  import {
+    copyOverlay,
+    faceIndex,
+    faceUrl,
+    saveCopyOverlay,
+    type ArchIndex,
+    type FaceIndex,
+  } from "./api";
   import {
     buildProblem,
     byTile,
@@ -104,6 +111,8 @@
   } from "./library.svelte";
   import { ATTR_NAME, MapDocument, MapObject } from "./mapdoc";
   import type { TileEvent } from "./tiles";
+  import { checkMap, type Problem } from "./checks";
+  import { fileExists } from "./neighbours";
 
   let {
     text,
@@ -499,6 +508,93 @@
   let showTypes = $state(true);
   /** Cells generation could not fill, marked on the map. */
   let failed = $state.raw<{ x: number; y: number }[]>([]);
+
+  // ── Checks ────────────────────────────────────────────────────────
+  // Run a moment after each edit; maps that exits and tile paths lead to
+  // are looked up as they come, and the checks run again.
+  let faces = $state.raw<FaceIndex | null>(null);
+  void faceIndex().then((f) => (faces = f));
+  let mapsKnown = $state.raw<Record<string, boolean>>({});
+  let problems = $state.raw<Problem[]>([]);
+  $effect(() => {
+    const v = view;
+    const f = faces;
+    const known = mapsKnown;
+    if (!v || !path) {
+      problems = [];
+      return;
+    }
+    const timer = setTimeout(() => {
+      const r = checkMap(v, {
+        index,
+        faces: f,
+        path,
+        exists: (p) => known[p],
+      });
+      problems = r.problems;
+      for (const p of r.wanted)
+        void fileExists(p).then(
+          (ok) => (mapsKnown = { ...mapsKnown, [p]: ok }),
+        );
+    }, 250);
+    return () => clearTimeout(timer);
+  });
+  /** The problems as tile marks, with each tile's problems as its tooltip. */
+  const problemMarks = $derived.by(() => {
+    const byTile = new Map<
+      string,
+      { x: number; y: number; error: boolean; text: string }
+    >();
+    for (const p of problems) {
+      const k = `${p.x},${p.y}`;
+      const t = byTile.get(k);
+      if (t) {
+        t.error ||= p.level === "error";
+        t.text += `\n${p.message}`;
+      } else
+        byTile.set(k, {
+          x: p.x,
+          y: p.y,
+          error: p.level === "error",
+          text: p.message,
+        });
+    }
+    return [...byTile.values()];
+  });
+  const problemSummary = $derived.by(() => {
+    if (problems.length === 0) return "none found";
+    const n = (k: number, what: string) => `${k} ${what}${k === 1 ? "" : "s"}`;
+    const errors = problems.filter((p) => p.level === "error").length;
+    return `${n(errors, "error")}, ${n(problems.length - errors, "warning")}`;
+  });
+  /** The problem last gone to with F8, for the next one. */
+  let problemAt = -1;
+
+  /** Selects a problem's tile and object (or inventory item). */
+  function showProblem(p: Problem) {
+    if (!doc || !view) return;
+    const id = p.object !== undefined ? view.objects[p.object]?.id : undefined;
+    selection = rectFrom(p, p);
+    keyTile = { x: p.x, y: p.y };
+    keyAnchor = keyTile;
+    select(id ?? null, p.item ?? []);
+  }
+
+  /** F8 and Shift+F8: the next or previous problem, on the map. */
+  function stepProblem(by: 1 | -1) {
+    if (problems.length === 0) {
+      flash("No problems found.");
+      return;
+    }
+    problemAt =
+      (Math.max(-1, Math.min(problemAt, problems.length)) +
+        by +
+        problems.length) %
+      problems.length;
+    const p = problems[problemAt]!;
+    showProblem(p);
+    flash(`${problemAt + 1} of ${problems.length}: ${p.message}`);
+  }
   let generating = $state(false);
   /** Whether the last edit was a Generate, which Re-roll redoes. */
   let generated = $state<MapDocument | null>(null);
@@ -2110,6 +2206,7 @@
               ],
               ["Shift+Space, Ctrl+Space", "Press with Shift or Ctrl held"],
               ["+  -", "Zoom in and out"],
+              ["F8, Shift+F8", "Go to the next or previous problem"],
             ],
           },
           {
@@ -2198,6 +2295,8 @@
         c("Go to the tile list", () => jump("t"), "T"),
         c("Go to the object's fields", () => jump("o"), "O"),
         c("Go to the map's fields", () => jump("p"), "P"),
+        c("Go to the next problem", () => stepProblem(1), "F8"),
+        c("Go to the previous problem", () => stepProblem(-1), "Shift+F8"),
       ];
       if (selection)
         out.push(c("Copy the selection", () => copySelection(false), "Ctrl+C"));
@@ -2354,6 +2453,9 @@
         else flash("Nothing copied yet.");
       } else if (selection) copySelection(k === "x");
       else flash("Select something to copy first.");
+    } else if (e.key === "F8" && !mod && !e.altKey) {
+      e.preventDefault();
+      stepProblem(e.shiftKey ? -1 : 1);
     } else if (!e.altKey && ARROWS[e.key]) {
       e.preventDefault();
       arrow(...ARROWS[e.key]!, e.shiftKey, mod);
@@ -2838,6 +2940,7 @@
         ghost={ghost ?? shrinkRect ?? stampGhost}
         overlay={overlayTiles}
         marks={failed}
+        problems={problemMarks}
         inspector={false}
         heading={false}
         controls={false}
@@ -2874,6 +2977,37 @@
           <BrushPanel {index} {brush} {recent} onchoose={chooseBrush} />
         </section>
       {/if}
+
+      <section class="problems">
+        <h3>
+          Problems
+          <span class="muted small">
+            {problemSummary}
+          </span>
+        </h3>
+        {#if problems.length}
+          <ul use:listKeys>
+            {#each problems as p, i (i)}
+              <li>
+                <button
+                  class:error={p.level === "error"}
+                  onclick={() => {
+                    problemAt = i;
+                    showProblem(p);
+                  }}
+                  title="Select its tile and object (F8 goes to the next)"
+                >
+                  <span class="where">{p.x}, {p.y}</span>
+                  <span class="visually-hidden">
+                    {p.level === "error" ? "Error:" : "Warning:"}
+                  </span>
+                  {p.message}
+                </button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </section>
 
       <section class="tiles">
         <h3
@@ -3294,6 +3428,36 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
+  }
+  .problems ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: 160px;
+    overflow: auto;
+  }
+  .problems button {
+    display: flex;
+    gap: 6px;
+    width: 100%;
+    text-align: left;
+    border: 0;
+    border-left: 3px solid #ff9f0a;
+    background: none;
+    padding: 2px 6px;
+    font-size: 12px;
+    color: inherit;
+  }
+  .problems button.error {
+    border-left-color: #ff3b30;
+  }
+  .problems button:hover,
+  .problems button:focus-visible {
+    background: var(--bg);
+  }
+  .problems .where {
+    white-space: nowrap;
+    color: var(--muted);
   }
   section {
     border: 1px solid var(--border);

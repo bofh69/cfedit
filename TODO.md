@@ -113,25 +113,34 @@ From a survey of Gridarta's Crossfire editor
 they are noted. The phases are in order of value: correctness first,
 convenience later. Split `MapEditor.svelte` before phases 6 and 7.
 
-- [ ] **1. Checking.** Validators in a shared module, run (debounced)
-      after every edit and again on save (the "Validation on save" item):
-  - [ ] connections without sources or without sinks (also "dangling
+- [ ] **1. Checking.** Validators in a shared module (`checks.ts`), run
+      a moment after every edit in the map editor:
+  - [x] connections without sources or without sinks (also "dangling
         connections" above);
-  - [ ] exits with no target or to a map that does not exist; exit paths
+  - [x] exits with no target or to a map that does not exist; exit paths
         that are not absolute;
-  - [ ] arches and faces that do not exist;
-  - [ ] `slaying` not set on keys, locked doors and altars;
-  - [ ] map difficulty out of range; an entry point off the map or
-        blocked; tile paths that do not exist;
-  - [ ] the same monster twice on a tile; `carrying` on an object that
-        has an inventory;
-  - [ ] `connected` on pickable items or on items inside containers;
+  - [x] arches, faces and animations that do not exist;
+  - [x] `slaying` not set (or left as `set_individual_value`) on special
+        keys, locked doors and altars;
+  - [x] map difficulty out of range; an entry point off the map; tile
+        paths that do not exist;
+  - [ ] an entry point on a blocked tile (needs `no_pass` and the like in
+        the arch index);
+  - [ ] the same monster twice on a tile (needs `alive` in the arch
+        index);
+  - [x] `carrying` on an object that has an inventory;
+  - [x] `connected` on items inside other objects;
+  - [ ] `connected` on pickable items (needs `no_pick` and `weight` in
+        the arch index);
+  - [ ] the checks again on save, with a note in the save status, and in
+        the viewer;
   - [ ] objects where the type schema does not allow them (on the map or
         in an inventory); values out of range;
   - [ ] NPC `@match` dialogue syntax in `msg`;
-  - [ ] a Warnings panel: choosing a warning selects its tile and
-        object; marks on the map tiles with problems, and the problems
-        in the tile's tooltip.
+  - [x] a Problems panel: choosing one selects its tile and object (or
+        inventory item), F8 and Shift+F8 go to the next and previous;
+        marks on the map tiles with problems, the problems in the tile's
+        tooltip, and read out with the tile to screen readers.
 - [ ] **2. Map overviews**, as tabs next to the tile list:
   - [ ] Connections: each `connected` number and the objects that share
         it (the "show `connected` numbers" item);

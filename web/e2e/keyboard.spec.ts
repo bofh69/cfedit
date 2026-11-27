@@ -207,7 +207,9 @@ test("Pick up and Put inside move an object into another", async ({
   await press(page, "ArrowRight", 4);
   await press(page, "ArrowDown", 3);
   await press(page, "t");
-  await expect(page.getByRole("button", { name: "chest" })).toBeFocused();
+  await expect(
+    page.getByRole("button", { name: "chest", exact: true }),
+  ).toBeFocused();
   const pickUp = page.getByRole("button", { name: "Pick up" });
   await pickUp.focus();
   await press(page, "Enter");
@@ -217,7 +219,9 @@ test("Pick up and Put inside move an object into another", async ({
   await press(page, "ArrowLeft", 2);
   await press(page, "ArrowUp");
   await press(page, "t");
-  await expect(page.getByRole("button", { name: "door" })).toBeFocused();
+  await expect(
+    page.getByRole("button", { name: "door", exact: true }),
+  ).toBeFocused();
   const put = page.getByRole("button", { name: "Put inside" });
   await put.focus();
   await press(page, "Enter");
@@ -578,4 +582,40 @@ test("the tile list chooses several objects with Ctrl+Enter and Shift+Enter", as
   const after = await mapText(page);
   expect(archesAt(after, 2, 2)).toEqual([]);
   expect(archesAt(after, 4, 3)).toEqual(["grass"]);
+});
+
+test("the map's problems are listed, marked and gone to with F8", async ({
+  page,
+}, info) => {
+  await openCopy(page, "problems", info.project.name);
+  const panel = page.locator("section.problems");
+  // The fixture's exits use relative paths: a warning each, the door at
+  // 2,2 and the tower at 0,2.
+  await expect(panel.locator("h3")).toContainText("0 errors, 2 warnings");
+  const tiles = page.locator(".tiles h3");
+
+  await press(page, "F8");
+  await expect(tiles).toContainText("Tile 2, 2");
+  await expect(page.getByRole("status")).toContainText("1 of 2");
+  await press(page, "F8");
+  await expect(tiles).toContainText("Tile 0, 2");
+  await press(page, "Shift+F8");
+  await expect(tiles).toContainText("Tile 2, 2");
+
+  // Sending the door to a map that does not exist is an error.
+  await page.getByRole("button", { name: "Raw", exact: true }).click();
+  const slaying = page.getByRole("textbox", { name: "slaying", exact: true });
+  await slaying.fill("/test/gone");
+  await slaying.press("Enter");
+  await slaying.blur();
+  await expect(panel.locator("h3")).toContainText("1 error, 1 warning");
+  const error = panel.getByRole("button", { name: /does not exist/ });
+  await expect(error).toContainText("maps/test/gone");
+
+  // Choosing a problem in the list selects its tile.
+  await press(page, "g");
+  await press(page, "ArrowRight", 3);
+  await expect(tiles).not.toContainText("Tile 2, 2");
+  await error.click();
+  await expect(tiles).toContainText("Tile 2, 2");
 });

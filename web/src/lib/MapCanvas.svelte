@@ -85,6 +85,7 @@
     commit,
     overlay = [],
     marks = [],
+    problems = [],
     keyTile = null,
     label,
   }: {
@@ -128,6 +129,11 @@
     overlay?: { x: number; y: number; colour?: string; locked?: boolean }[];
     /** Tiles to point out as a problem, such as cells generation could not fill. */
     marks?: { x: number; y: number }[];
+    /**
+     * Tiles with problems found by the checks: a corner mark (red for an
+     * error, orange for a warning), and `text` as the tile's tooltip.
+     */
+    problems?: { x: number; y: number; error: boolean; text: string }[];
     /** The keyboard's tile cursor: outlined, and kept in view. */
     keyTile?: { x: number; y: number } | null;
     /** What a screen reader says for the map, which can take focus. */
@@ -397,7 +403,11 @@
       const name = o.attrs.find(([k]) => k === "name")?.[1];
       return name ? `${o.arch} “${name}”` : o.arch;
     });
-    return `Tile ${t.x}, ${t.y}: ${names.length ? names.join(", ") : "empty"}`;
+    const problem = problems.find((p) => p.x === t.x && p.y === t.y)?.text;
+    return (
+      `Tile ${t.x}, ${t.y}: ${names.length ? names.join(", ") : "empty"}` +
+      (problem ? `. ${problem}` : "")
+    );
   });
 
   /** In the viewer: inspects tile `t`, shows it and focuses the map. */
@@ -859,6 +869,17 @@
       ctx.strokeRect(t.x * s + 1.5, t.y * s + 1.5, s - 3, s - 3);
     }
     ctx.lineWidth = 1;
+    for (const t of problems) {
+      // A triangle in the top right corner.
+      const m = Math.max(6, s / 3);
+      ctx.fillStyle = t.error ? "#ff3b30" : "#ff9f0a";
+      ctx.beginPath();
+      ctx.moveTo((t.x + 1) * s - m, t.y * s);
+      ctx.lineTo((t.x + 1) * s, t.y * s);
+      ctx.lineTo((t.x + 1) * s, t.y * s + m);
+      ctx.closePath();
+      ctx.fill();
+    }
 
     const outline = (r: Rect, dashed: boolean) => {
       ctx.lineWidth = 2;
@@ -1216,7 +1237,9 @@
               : onfollow
                 ? ": double-click to go there"
                 : "")
-          : undefined}
+          : hover
+            ? problems.find((p) => p.x === hover!.x && p.y === hover!.y)?.text
+            : undefined}
         onpointerdown={ondown}
         onmousedown={(e) => {
           // No autoscroll or paste from the middle button over the map.
