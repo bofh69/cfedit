@@ -230,7 +230,7 @@ editor.
 
 ## Accessibility
 
-- [ ] Everything from the keyboard, efficiently (DESIGN.md, Accessibility
+- [x] Everything from the keyboard, efficiently (DESIGN.md, Accessibility
       and performance). Go through every screen and dialog and fix what
       needs the pointer or takes many more steps without it:
   - [x] a tile cursor on the map, moved with the arrow keys, where every
