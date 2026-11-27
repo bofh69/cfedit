@@ -1,5 +1,16 @@
 <script lang="ts" module>
   /**
+   * The map left by following an exit or a neighbouring map, and when:
+   * the next map shown (by this view or the one that replaces it) takes
+   * the keyboard focus, so + and - and the arrow keys work on it at once.
+   */
+  let leaving: {
+    path: string | undefined;
+    map: object;
+    at: number;
+  } | null = null;
+
+  /**
    * Set when moving to a neighbouring map: the tile moved to and where it
    * was in the view, so the new map can be scrolled to keep it there.
    */
@@ -277,8 +288,22 @@
       px: e.clientX - box.left,
       py: e.clientY - box.top,
     };
+    leaving = { path, map, at: Date.now() };
     onfollow({ kind: "map", path: nb.p.path, x: nb.x, y: nb.y });
   }
+
+  // The map reached by following an exit or a neighbour takes the focus.
+  $effect(() => {
+    const m = map;
+    const c = canvas;
+    // Once the new map is here; not when the move was called off (asked
+    // to save first, say).
+    if (!c || !leaving || leaving.path === path || leaving.map === m) return;
+    const fresh = Date.now() - leaving.at < 30_000;
+    leaving = null;
+    if (!fresh) return;
+    c.focus({ preventScroll: true });
+  });
 
   /**
    * A tile to scroll to once the neighbours are in place (scrolling
@@ -403,7 +428,10 @@
     if (exit.kind === "here") {
       pinned = { x: exit.x, y: exit.y };
       centreOn(exit);
-    } else if (exit.kind === "map") onfollow?.(exit);
+    } else if (exit.kind === "map" && onfollow) {
+      leaving = { path, map, at: Date.now() };
+      onfollow(exit);
+    }
   }
 
   /** Zooms by `step`, keeping the point (px, py) of the view still. */

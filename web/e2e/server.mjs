@@ -117,6 +117,9 @@ const maps = {
     ...floor(4, 4),
     ["door", 0, 0, "slaying start", "hp 2", "sp 2"],
   ]),
+  // Two maps tiled side by side: east is to the right of west.
+  "test/west": map("West", 4, 4, floor(4, 4), ["tile_path_2 east"]),
+  "test/east": map("East", 4, 4, floor(4, 4), ["tile_path_4 west"]),
   // Big enough to scroll at any zoom.
   "test/big": map("Big", 80, 80, floor(80, 80)),
 };

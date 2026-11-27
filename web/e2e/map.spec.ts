@@ -39,6 +39,24 @@ async function tile(page: Page, width: number, x: number, y: number) {
   return { x: box.x + (x + 0.5) * size, y: box.y + (y + 0.5) * size };
 }
 
+/**
+ * Double-clicks the neighbouring map `path`, drawn dimmed beside the
+ * map shown, found by pointing along the middle of the drawing.
+ */
+async function enterNeighbour(page: Page, path: string) {
+  const box = (await page.locator(".scroll .area").boundingBox())!;
+  const canvas = page.locator(".scroll canvas");
+  const y = box.y + box.height / 2;
+  for (let x = box.x + 4; x < box.x + box.width - 4; x += 8) {
+    await page.mouse.move(x, y);
+    if ((await canvas.getAttribute("title"))?.includes(path)) {
+      await page.mouse.dblclick(x, y);
+      return;
+    }
+  }
+  throw new Error(`${path} is not drawn`);
+}
+
 const inspector = (page: Page) => page.locator("aside");
 /** The tile list's arch names, top first. */
 const listed = (page: Page) =>
@@ -121,12 +139,53 @@ test.describe("map viewer", () => {
     await expect(page.getByText("4 × 4, 17 objects")).toBeVisible();
     // The tile the exit leads to is pointed out.
     await expect(inspector(page).getByRole("heading")).toHaveText(/Tile 1, 1/);
+    // The new map has the focus, so + and - and the arrow keys work on it.
+    await expect(
+      page.getByRole("application", { name: /^Map maps\/test\/dest/ }),
+    ).toBeFocused();
     // And back again.
     await page.mouse.move(5, 5);
     const back = await tile(page, 4, 0, 0);
     await page.mouse.dblclick(back.x, back.y);
     await expect(page).toHaveURL(/#file=maps%2Ftest%2Fstart&x=2&y=2$/);
     await loaded(page, "maps/test/start");
+  });
+
+  test("double-clicking a neighbouring map goes there, focused", async ({
+    page,
+  }) => {
+    await openMap(page, "maps/test/west");
+    await enterNeighbour(page, "maps/test/east");
+    await loaded(page, "maps/test/east");
+    const map = page.getByRole("application", {
+      name: /^Map maps\/test\/east/,
+    });
+    await expect(map).toBeFocused();
+    // + zooms the new map from the keyboard.
+    const area = page.locator(".scroll .area");
+    const before = (await area.boundingBox())!.width;
+    await page.keyboard.press("+");
+    await expect
+      .poll(async () => (await area.boundingBox())!.width)
+      .toBeGreaterThan(before);
+  });
+
+  test("in the editor, the copy of a neighbouring map opens focused", async ({
+    page,
+  }) => {
+    await openMap(page, "maps/test/west");
+    await page.keyboard.press("Control+s");
+    await expect(page).toHaveURL(/#copy=\d+/);
+    const west = page.getByRole("application", {
+      name: /^Map maps\/test\/west/,
+    });
+    await expect(west).toBeVisible();
+    await enterNeighbour(page, "maps/test/east");
+    const east = page.getByRole("application", {
+      name: /^Map maps\/test\/east/,
+    });
+    await expect(east).toBeVisible();
+    await expect(east).toBeFocused();
   });
 
   test("double-clicking an exit works after clicking around", async ({
