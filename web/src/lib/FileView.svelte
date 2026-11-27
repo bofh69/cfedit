@@ -208,6 +208,7 @@
     {:else if shown.kind === "map"}
       <MapCanvas
         map={shown.map}
+        label={`Map ${path}, ${shown.map.width} by ${shown.map.height}. Arrow keys scroll; + and - zoom.`}
         {index}
         {path}
         commit={at}

@@ -74,6 +74,8 @@
     commit,
     overlay = [],
     marks = [],
+    keyTile = null,
+    label,
   }: {
     map: MapView;
     index: ArchIndex | null;
@@ -115,6 +117,10 @@
     overlay?: { x: number; y: number; colour?: string; locked?: boolean }[];
     /** Tiles to point out as a problem, such as cells generation could not fill. */
     marks?: { x: number; y: number }[];
+    /** The keyboard's tile cursor: outlined, and kept in view. */
+    keyTile?: { x: number; y: number } | null;
+    /** What a screen reader says for the map, which can take focus. */
+    label?: string;
   } = $props();
 
   // Zoom, smoothing, exits and neighbours, shared with the view menu.
@@ -335,12 +341,93 @@
     scrollTarget = null;
   });
 
+  // Keep the keyboard's cursor in view, with a tile to spare round it.
+  $effect(() => {
+    const t = keyTile;
+    if (!t || !scroller) return;
+    const s = vs.zoom;
+    const el = untrack(() => scroller)!;
+    const x = (untrack(() => margin.left) + t.x) * s;
+    const y = (untrack(() => margin.top) + t.y) * s;
+    if (x - s < el.scrollLeft) el.scrollLeft = x - s;
+    else if (x + 2 * s > el.scrollLeft + el.clientWidth)
+      el.scrollLeft = x + 2 * s - el.clientWidth;
+    if (y - s < el.scrollTop) el.scrollTop = y - s;
+    else if (y + 2 * s > el.scrollTop + el.clientHeight)
+      el.scrollTop = y + 2 * s - el.clientHeight;
+  });
+
+  /** Moves keyboard focus to the map. */
+  export function focusMap() {
+    canvas?.focus();
+  }
+
+  /**
+   * Follows the top exit on tile `t`, as double-clicking it does; false
+   * when there is none.
+   */
+  export function followAt(t: { x: number; y: number }): boolean {
+    const exits = exitsAt(t);
+    if (exits.length === 0) return false;
+    follow(exits.at(-1)!.exit);
+    return true;
+  }
+
   /** Follows an exit: on this map, points out where it leads. */
   function follow(exit: Exit) {
     if (exit.kind === "here") {
       pinned = { x: exit.x, y: exit.y };
       centreOn(exit);
     } else if (exit.kind === "map") onfollow?.(exit);
+  }
+
+  /** Zooms by `step`, keeping the point (px, py) of the view still. */
+  function zoomBy(step: number, px: number, py: number) {
+    const el = scroller;
+    if (!el) return;
+    const next = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, vs.zoom + step));
+    if (next === vs.zoom) return;
+    const mx = (el.scrollLeft + px) / vs.zoom;
+    const my = (el.scrollTop + py) / vs.zoom;
+    vs.zoom = next;
+    // Once the drawing area has its new size.
+    void tick().then(() => {
+      el.scrollLeft = mx * next - px;
+      el.scrollTop = my * next - py;
+    });
+  }
+
+  /**
+   * Keys on the focused map: + and - zoom (round the keyboard's cursor,
+   * else the middle); in the viewer, the arrow keys scroll.
+   */
+  function onkeydown(e: KeyboardEvent) {
+    const el = scroller;
+    if (!el || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "+" || e.key === "=" || e.key === "-") {
+      e.preventDefault();
+      const k = keyTile;
+      const px = k
+        ? (margin.left + k.x + 0.5) * vs.zoom - el.scrollLeft
+        : el.clientWidth / 2;
+      const py = k
+        ? (margin.top + k.y + 0.5) * vs.zoom - el.scrollTop
+        : el.clientHeight / 2;
+      zoomBy(e.key === "-" ? -8 : 8, px, py);
+      return;
+    }
+    const d = {
+      ArrowLeft: [-1, 0],
+      ArrowRight: [1, 0],
+      ArrowUp: [0, -1],
+      ArrowDown: [0, 1],
+    }[e.key];
+    if (d && !onpointer) {
+      e.preventDefault();
+      const step = vs.zoom * (e.shiftKey ? 8 : 2);
+      el.scrollLeft += d[0]! * step;
+      el.scrollTop += d[1]! * step;
+    }
   }
 
   // Ctrl+wheel (and pinch on touchpads) zooms the map instead of the page,
@@ -352,20 +439,8 @@
     const onwheel = (e: WheelEvent) => {
       if (!e.ctrlKey && !e.metaKey) return;
       e.preventDefault();
-      const step = e.deltaY < 0 ? 8 : -8;
-      const next = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, vs.zoom + step));
-      if (next === vs.zoom) return;
       const box = el.getBoundingClientRect();
-      const px = e.clientX - box.left;
-      const py = e.clientY - box.top;
-      const mx = (el.scrollLeft + px) / vs.zoom;
-      const my = (el.scrollTop + py) / vs.zoom;
-      vs.zoom = next;
-      // Once the drawing area has its new size.
-      void tick().then(() => {
-        el.scrollLeft = mx * next - px;
-        el.scrollTop = my * next - py;
-      });
+      zoomBy(e.deltaY < 0 ? 8 : -8, e.clientX - box.left, e.clientY - box.top);
     };
     el.addEventListener("wheel", onwheel, { passive: false });
     return () => el.removeEventListener("wheel", onwheel);
@@ -776,6 +851,18 @@
 
     if (selection) outline(selection, false);
     if (ghost) outline(ghost, true);
+    if (keyTile) {
+      // The keyboard's cursor: a white frame inside a dark one, which
+      // shows on any floor and inside the selection's outline.
+      const k = keyTile;
+      ctx.setLineDash([]);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "rgba(0, 0, 0, 0.8)";
+      ctx.strokeRect(k.x * s + 3.5, k.y * s + 3.5, s - 7, s - 7);
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "#ffffff";
+      ctx.strokeRect(k.x * s + 3.5, k.y * s + 3.5, s - 7, s - 7);
+    }
     ctx.restore();
 
     if (s >= 16) {
@@ -1005,6 +1092,10 @@
     >
       <canvas
         bind:this={canvas}
+        tabindex={label ? 0 : undefined}
+        role={label ? "application" : undefined}
+        aria-label={label}
+        {onkeydown}
         style:cursor={panning
           ? "grabbing"
           : hoverNb?.p.map && onfollow
@@ -1179,6 +1270,10 @@
     top: 0;
     touch-action: none;
     outline: 1px solid rgba(127, 127, 127, 0.6);
+  }
+  canvas:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
   }
   aside {
     width: 260px;

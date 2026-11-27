@@ -125,11 +125,15 @@ fill, users and rights) are done apart from what is listed here.
 - [ ] Everything from the keyboard, efficiently (DESIGN.md, Accessibility
       and performance). Go through every screen and dialog and fix what
       needs the pointer or takes many more steps without it:
-  - [ ] a tile cursor on the map, moved with the arrow keys, where every
-        tool works (paint, erase, fill, pick, select, move, open an exit,
-        inspect);
-  - [ ] shortcuts for every tool, mode and common command, shown in
-        tooltips, and an overview of them on `?`;
+  - [x] a tile cursor on the map, moved with the arrow keys, where every
+        tool works (Space is the mouse button, Enter a click and follows
+        an exit with Select; Ctrl+arrows go to the edge);
+  - [ ] a modifier that moves the cursor by a screen;
+  - [ ] the tile list and inspector should follow the cursor with every
+        tool, not just Select, and a screen reader should hear what is on
+        the tile;
+  - [ ] shortcuts for every mode and common command (the tools have
+        them, and `?` lists them), and an entry in the overview for each;
   - [ ] a command palette (Ctrl+K) for commands, files, arches, groups
         and prefabs;
   - [ ] shortcuts to jump between the file panel, the map, the tool
@@ -140,17 +144,17 @@ fill, users and rights) are done apart from what is listed here.
         objects between tiles, palette entries, the splitters);
   - [ ] dialogs: focus on the first field, Enter for the main action,
         Escape to cancel, focus back where it was;
-  - [ ] a Playwright test that does a whole edit (open a map, start a
-        copy, paint, select, move, save) with the keyboard only.
-- [ ] Make the map itself focusable with Tab, with a label, so it can be
-      used from the keyboard without the pointer first.
+  - [x] a Playwright test that edits a map (erase, pick, paint, drag,
+        select, move, save) with the keyboard only;
+  - [ ] the same test should also open the map and start the copy from
+        the keyboard, once the file list and copy list allow it.
 - [ ] Choice fields: arrowing through a closed dropdown commits each
       value it passes. Commit only on blur or Enter.
 
 ## Tests
 
-- [ ] More end-to-end tests with Playwright (`web/e2e/`; the map viewer
-      and passkeys are covered): start a copy, edit, save, undo, fill,
+- [ ] More end-to-end tests with Playwright (`web/e2e/`; the map viewer,
+      a keyboard-only edit and passkeys are covered): start a copy, edit, save, undo, fill,
       generate; sign in with a password, grant and check access.
 - [ ] Server tests:
   - [ ] rebase when the file was deleted in git;

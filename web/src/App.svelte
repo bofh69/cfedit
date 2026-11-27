@@ -6,6 +6,7 @@
   import CopyList from "./lib/CopyList.svelte";
   import FileList from "./lib/FileList.svelte";
   import FileView from "./lib/FileView.svelte";
+  import ShortcutsDialog from "./lib/ShortcutsDialog.svelte";
   import SignIn from "./lib/SignIn.svelte";
   import { session } from "./lib/session.svelte";
   import { archIndex, type ArchIndex } from "./lib/api";
@@ -17,6 +18,7 @@
     type Route,
   } from "./lib/route";
 
+  let shortcuts: ShortcutsDialog | undefined = $state();
   let route = $state<Route>(parseHash(location.hash));
   let tab = $state<"files" | "copies">(
     parseHash(location.hash).kind === "copy" ? "copies" : "files",
@@ -154,6 +156,15 @@
     <header>
       <h1>cfedit</h1>
       <AccountMenu />
+      <button
+        type="button"
+        class="keys"
+        title="Keyboard shortcuts (?)"
+        onclick={() => shortcuts?.open()}
+      >
+        Shortcuts
+      </button>
+      <ShortcutsDialog bind:this={shortcuts} />
     </header>
     <nav>
       <div class="tabs" role="group" aria-label="Side panel">
@@ -236,6 +247,15 @@
   h1 {
     font-size: 18px;
     margin: 0;
+  }
+  .keys {
+    border: 0;
+    background: none;
+    padding: 0;
+    color: var(--accent);
+  }
+  .keys:hover {
+    text-decoration: underline;
   }
   nav {
     border-right: 1px solid var(--border);

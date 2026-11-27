@@ -386,6 +386,15 @@
   /** The panel beside the map; the splitter sets and keeps it. */
   let panelWidth = $state<number | undefined>(undefined);
   let hoverTile = $state<{ x: number; y: number } | null>(null);
+  /**
+   * The keyboard's tile cursor, where Space and Enter use the tool; shown
+   * once a key moves it. `spaceDown`: Space is held, as the mouse button.
+   */
+  let keyTile = $state<{ x: number; y: number } | null>(null);
+  let keyAnchor: { x: number; y: number } | null = null;
+  let spaceDown = false;
+  let canvasRef: ReturnType<typeof MapCanvas> | undefined = $state();
+  let mapPane: HTMLDivElement | undefined = $state();
   let notice = $state<string | null>(null);
   /** A short message shown over the map that fades away by itself. */
   let toast = $state<{ text: string; key: number } | null>(null);
@@ -859,6 +868,8 @@
     if (!doc || !view) return;
     const { x, y } = e;
     if (e.kind === "down") {
+      // A click moves the keyboard's cursor too, once it is shown.
+      if (keyTile) keyTile = { x, y };
       strokeStart = doc;
       strokeOverlay = overlay;
       strokeSelection = selection;
@@ -1805,6 +1816,104 @@
     ArrowDown: [0, 1],
   };
 
+  /**
+   * Whether a key is for the map: pressed on the map itself or on nothing
+   * in particular (a button keeps Space and Enter for itself).
+   */
+  function forMap(e: KeyboardEvent): boolean {
+    const t = e.target;
+    return (
+      t === document.body ||
+      t === null ||
+      (t instanceof HTMLCanvasElement && !!mapPane?.contains(t))
+    );
+  }
+
+  /** The keyboard cursor, placed first where the user is looking. */
+  function cursorTile(): { x: number; y: number } {
+    keyTile ??= selection
+      ? { x: selection.x0, y: selection.y0 }
+      : (hoverTile ?? { x: 0, y: 0 });
+    return keyTile;
+  }
+
+  /** Sends the tool a press, drag or release at tile `t`. */
+  function press(
+    kind: TileEvent["kind"],
+    t: { x: number; y: number },
+    e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean },
+  ) {
+    onpointer({
+      kind,
+      x: t.x,
+      y: t.y,
+      button: 0,
+      shift: e.shiftKey,
+      ctrl: e.ctrlKey || e.metaKey,
+      alt: false,
+    });
+  }
+
+  /**
+   * An arrow key: moves the cursor. While Space is held it drags the tool
+   * there. Otherwise Select moves the selection with it (Shift: grows it
+   * from where it started), and Move moves what is selected. `edge`
+   * (Ctrl) takes the cursor to the map's edge instead of one tile.
+   */
+  function arrow(dx: number, dy: number, shift: boolean, edge = false) {
+    if (!view || !doc) return;
+    const first = keyTile === null;
+    const from = cursorTile();
+    const far = edge ? Math.max(view.width, view.height) : 1;
+    const to = {
+      x: Math.max(0, Math.min(view.width - 1, from.x + dx * far)),
+      y: Math.max(0, Math.min(view.height - 1, from.y + dy * far)),
+    };
+    if (spaceDown) {
+      keyTile = to;
+      if (to.x !== from.x || to.y !== from.y)
+        press("drag", to, { shiftKey: shift, ctrlKey: false, metaKey: false });
+      return;
+    }
+    const selecting = tool === "select" || readonly;
+    if (first && selecting && !selection) {
+      // The first key shows the cursor where it starts, and selects it.
+      selection = rectFrom(from, from);
+      select(objectsCovering(doc, from.x, from.y, index).at(-1)?.id ?? null);
+      keyAnchor = from;
+      return;
+    }
+    if (tool === "move" && !readonly && selection && !edge) {
+      nudge(dx, dy);
+      keyTile = to;
+      return;
+    }
+    keyTile = to;
+    if (!selecting) {
+      keyAnchor = to;
+      return;
+    }
+    if (shift) {
+      keyAnchor ??= from;
+      selection = rectFrom(keyAnchor, to);
+      select(null);
+    } else if (selection && manyTiles(selection) && !edge) {
+      shiftSelection(dx, dy);
+      keyAnchor = to;
+    } else {
+      keyAnchor = to;
+      selection = rectFrom(to, to);
+      select(objectsCovering(doc, to.x, to.y, index).at(-1)?.id ?? null);
+    }
+  }
+
+  function onkeyup(e: KeyboardEvent) {
+    if (e.key === " " && spaceDown) {
+      spaceDown = false;
+      if (keyTile) press("up", keyTile, e);
+    }
+  }
+
   function onkeydown(e: KeyboardEvent) {
     if (!active || shrinking) return;
     // Keys in a field, or in a dialog over the map, are not for the map.
@@ -1827,34 +1936,52 @@
         else flash("Nothing copied yet.");
       } else if (selection) copySelection(k === "x");
       else flash("Select something to copy first.");
-    } else if (!mod && !e.altKey && ARROWS[e.key]) {
+    } else if (!e.altKey && ARROWS[e.key]) {
       e.preventDefault();
-      if (!selection) {
-        // Nothing selected: start at the tile under the pointer, or the
-        // corner, so the map can be used from the keyboard.
-        const t = hoverTile ?? { x: 0, y: 0 };
-        selection = rectFrom(t, t);
-        if (doc)
-          select(objectsCovering(doc, t.x, t.y, index).at(-1)?.id ?? null);
+      arrow(...ARROWS[e.key]!, e.shiftKey, mod);
+    } else if (
+      e.key === " " &&
+      !e.altKey &&
+      forMap(e) &&
+      !e.repeat &&
+      !spaceDown
+    ) {
+      // Space is the mouse button at the cursor: hold it and move to drag.
+      e.preventDefault();
+      const t = cursorTile();
+      spaceDown = true;
+      keyAnchor = t;
+      press("down", t, e);
+    } else if (e.key === " " && forMap(e)) {
+      e.preventDefault();
+    } else if (e.key === "Enter" && !mod && !e.altKey && forMap(e)) {
+      // A click at the cursor; with Select, an exit there is followed.
+      e.preventDefault();
+      const t = cursorTile();
+      if (
+        (tool === "select" || readonly) &&
+        !e.shiftKey &&
+        canvasRef?.followAt(t)
+      )
         return;
-      }
-      // The Move tool moves what is selected; other tools the selection.
-      if (tool === "move" && !readonly) nudge(...ARROWS[e.key]!);
-      else shiftSelection(...ARROWS[e.key]!);
+      press("down", t, e);
+      press("up", t, e);
     } else if (!mod && !e.altKey && !readonly && e.shiftKey && e.key === "F") {
-      // Flood from the selected tile, without the mouse.
+      // Flood without the mouse: every area of a selection of several
+      // tiles, else from the keyboard's cursor or the selected tile.
       e.preventDefault();
-      if (!selection) {
+      const many = selection && manyTiles(selection) ? selection : undefined;
+      const from = many
+        ? { x: many.x0, y: many.y0 }
+        : (keyTile ??
+          (selection ? { x: selection.x0, y: selection.y0 } : null));
+      if (!from) {
         notice = "Select the tile to fill from first.";
         return;
       }
       const before = doc;
       if (!before) return;
-      fillWithBrush(
-        selection.x0,
-        selection.y0,
-        manyTiles(selection) ? selection : undefined,
-      );
+      fillWithBrush(from.x, from.y, many);
       commit(before);
     } else if (!mod && !e.altKey && !readonly) {
       const t = TOOLS.find((t) => t.key === e.key.toLowerCase());
@@ -1978,7 +2105,22 @@
   {/if}
 {/snippet}
 
-<svelte:window {onkeydown} />
+<svelte:window
+  {onkeydown}
+  {onkeyup}
+  onblur={() => {
+    // Let go of Space if the window loses focus while it is held.
+    if (spaceDown) {
+      spaceDown = false;
+      if (keyTile)
+        press("up", keyTile, {
+          shiftKey: false,
+          ctrlKey: false,
+          metaKey: false,
+        });
+    }
+  }}
+/>
 
 {#if shrinking && view}
   {@const cols = shrinking.axis === "x"}
@@ -2209,7 +2351,7 @@
   {/if}
 
   <div class="layout">
-    <div class="canvas">
+    <div class="canvas" bind:this={mapPane}>
       <!-- Messages float at the bottom of the window, so nothing moves. -->
       {#if notice}
         <div class="notice" role="status">
@@ -2232,7 +2374,10 @@
         {/key}
       {/if}
       <MapCanvas
+        bind:this={canvasRef}
         map={view}
+        {keyTile}
+        label={`Map ${path}, ${view.width} by ${view.height}. Arrow keys move the cursor; Space is the mouse button, Enter a click; ? lists the shortcuts.`}
         {index}
         {onpointer}
         {selection}
