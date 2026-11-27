@@ -261,8 +261,8 @@ editor.
   - [x] tests that open a map from the file tree, move the viewer's
         tile, follow an exit, start a copy with Ctrl+S and put an object
         inside another, from the keyboard;
-  - [ ] the tile list's multi-choice (Ctrl+Enter, Shift+Enter) and the
-        admin screens are not covered by tests.
+  - [x] tests for the tile list's multi-choice (Ctrl+Enter, Shift+Enter)
+        and the admin screens' tabs, tables, Delete and forms.
 - [x] Choice fields: arrowing through a closed dropdown commits each
       value it passes. Commit only on blur or Enter (`settle` in
       `keys.ts`, on the dropdowns that edit).

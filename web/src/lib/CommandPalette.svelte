@@ -55,7 +55,7 @@
     const scored: { c: Command; s: number; i: number }[] = [];
     all.forEach((c, i) => {
       if (c.searchOnly && !q) return;
-      const s = matchScore(`${c.label} ${c.group}`, q);
+      const s = c.typed ? -100 : matchScore(`${c.label} ${c.group}`, q);
       if (s === null) return;
       // Commands of the view before files, arches and the like.
       scored.push({ c, s: s + (c.searchOnly ? 1 : 0), i });

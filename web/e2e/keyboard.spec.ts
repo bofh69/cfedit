@@ -78,6 +78,16 @@ test("a map can be edited and saved with the keyboard only", async ({
   await press(page, "?");
   const keys = page.getByRole("dialog", { name: "Keyboard shortcuts" });
   await expect(keys).toBeVisible();
+  // It lists the editor's keys too, the newer ones included.
+  for (const k of [
+    "Map editor: tools",
+    "Map editor: the cursor",
+    "Page Up, Page Down",
+    "Shift+T",
+    "Ctrl+E",
+    "Ctrl+K",
+  ])
+    await expect(keys).toContainText(k);
   await press(page, "Escape");
   await expect(keys).toBeHidden();
   await expect(map).toBeFocused();
@@ -456,4 +466,116 @@ test("arrow keys move through a table and Delete removes a row", async ({
   await expect(
     page.getByRole("button", { name: "Remove slaying" }),
   ).toBeVisible();
+});
+
+/** A new copy of maps/test/start, opened, with the map focused. */
+async function openCopy(page: Page, name: string, project: string) {
+  const text = await (
+    await page.request.get("/api/v1/content/maps/test/start")
+  ).text();
+  const res = await page.request.post("/api/v1/copies", {
+    data: {
+      path: `maps/test/e2e-${name}-${project}-${Date.now()}`,
+      new: true,
+      content: text,
+    },
+  });
+  const id = ((await res.json()) as { id: number }).id;
+  const index = page.waitForResponse((r) => r.url().endsWith("/api/v1/arches"));
+  await page.goto(`/#copy=${id}`);
+  await index;
+  const map = page.getByRole("application", { name: /^Map maps\/test\// });
+  await expect(map).toBeVisible();
+  await press(page, "g");
+  await expect(map).toBeFocused();
+  return id;
+}
+
+/** The map's text, from the Text view (Ctrl+E), then back to the map. */
+async function mapText(page: Page): Promise<string> {
+  await press(page, "Control+e");
+  const box = page.getByRole("textbox", { name: "File text" });
+  await expect(box).toBeFocused();
+  const text = await box.inputValue();
+  await press(page, "Control+e");
+  return text;
+}
+
+test("turning a long selection twice leaves what is round it alone", async ({
+  page,
+}, info) => {
+  await openCopy(page, "turn", info.project.name);
+  const before = await mapText(page);
+
+  // 2,0 to 5,1 (the cart and grass). Turned once it stands 2 wide and 4
+  // high round the same centre, over the chest at 4,3; turned again it is
+  // back in place, upside down, and the chest and grass are still there.
+  await press(page, "ArrowRight");
+  await press(page, "ArrowRight", 2);
+  await press(page, "Shift+ArrowRight", 3);
+  await press(page, "Shift+ArrowDown");
+  await press(page, "Shift+T");
+  await press(page, "Shift+T");
+  const after = await mapText(page);
+  expect(archesAt(after, 4, 3)).toEqual(archesAt(before, 4, 3));
+  expect(archesAt(after, 3, 2)).toEqual(["grass"]);
+  expect(archesAt(after, 4, 2)).toEqual(["grass"]);
+  expect(archesAt(after, 3, 3)).toEqual(["grass"]);
+  // The cart (3,0 and 4,0) turned half round covers the same tiles on
+  // row 1, and nothing is left of it on row 0.
+  expect(archesAt(after, 3, 1)).toContain("cart");
+  expect(archesAt(after, 3, 0)).toEqual(["grass"]);
+});
+
+test("the tile list chooses several objects with Ctrl+Enter and Shift+Enter", async ({
+  page,
+}, info) => {
+  await openCopy(page, "choose", info.project.name);
+
+  // The door at 2,2: Ctrl+Enter adds the grass under it; Delete removes
+  // both.
+  await press(page, "ArrowRight");
+  await press(page, "ArrowRight", 2);
+  await press(page, "ArrowDown", 2);
+  await press(page, "t");
+  const door = page.getByRole("button", { name: "door", exact: true });
+  const grass = page.getByRole("button", { name: "grass", exact: true });
+  await expect(door).toBeFocused();
+  await press(page, "ArrowDown");
+  await expect(grass).toBeFocused();
+  await press(page, "Control+Enter");
+  await expect(door).toHaveAttribute("aria-pressed", "true");
+  await expect(grass).toHaveAttribute("aria-pressed", "true");
+  // Ctrl+Enter again takes it away. Enter on the door chooses it alone,
+  // and Shift+Enter on the grass the run from there.
+  await press(page, "Control+Enter");
+  await expect(grass).toHaveAttribute("aria-pressed", "false");
+  await press(page, "ArrowUp");
+  await press(page, "Enter");
+  await press(page, "ArrowDown");
+  await press(page, "Shift+Enter");
+  await expect(grass).toHaveAttribute("aria-pressed", "true");
+  await expect(door).toHaveAttribute("aria-pressed", "true");
+  await press(page, "Delete");
+  await expect(door).toHaveCount(0);
+
+  // The chest at 4,3: Shift+Enter on the grass chooses both, Ctrl+Enter
+  // takes the grass away again; Delete removes just the chest.
+  await press(page, "g");
+  await press(page, "ArrowRight", 2);
+  await press(page, "ArrowDown");
+  await press(page, "t");
+  const chest = page.getByRole("button", { name: "chest", exact: true });
+  await expect(chest).toBeFocused();
+  await press(page, "ArrowDown");
+  await press(page, "Shift+Enter");
+  await expect(chest).toHaveAttribute("aria-pressed", "true");
+  await press(page, "Control+Enter");
+  await expect(grass).toHaveAttribute("aria-pressed", "false");
+  await press(page, "Delete");
+  await expect(chest).toHaveCount(0);
+
+  const after = await mapText(page);
+  expect(archesAt(after, 2, 2)).toEqual([]);
+  expect(archesAt(after, 4, 3)).toEqual(["grass"]);
 });

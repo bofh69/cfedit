@@ -126,3 +126,45 @@ export function turnClip(
   });
   return { width, height, objects };
 }
+
+/** A turn or a run of turns, as a 2×2 matrix on (x, y): [a, b, c, d]. */
+export type TurnMatrix = [number, number, number, number];
+
+const MATRIX: Record<Turn, TurnMatrix> = {
+  // A quarter turn clockwise on screen (y down): right goes down.
+  rotate: [0, -1, 1, 0],
+  flipX: [-1, 0, 0, 1],
+  flipY: [1, 0, 0, -1],
+};
+
+export const NO_TURN: TurnMatrix = [1, 0, 0, 1];
+
+/** `m` followed by `turn`. */
+export function thenTurn(m: TurnMatrix, turn: Turn): TurnMatrix {
+  const [a, b, c, d] = MATRIX[turn];
+  const [e, f, g, h] = m;
+  // `+ 0` keeps -0 out, so matrices compare equal.
+  return [
+    a * e + b * g + 0,
+    a * f + b * h + 0,
+    c * e + d * g + 0,
+    c * f + d * h + 0,
+  ];
+}
+
+/**
+ * The shortest run of turns that does what `m` does, with at most one
+ * quarter turn, and that first: mirrors are exact for anything, while a
+ * quarter turn only approximates where a big object (which cannot turn)
+ * goes, so turning from the start this way does not add up errors.
+ */
+export function turnsFor(m: TurnMatrix): Turn[] {
+  for (const rot of [[], ["rotate"]] as Turn[][])
+    for (const fx of [[], ["flipX"]] as Turn[][])
+      for (const fy of [[], ["flipY"]] as Turn[][]) {
+        const run = [...rot, ...fx, ...fy];
+        const r = run.reduce(thenTurn, NO_TURN);
+        if (r.every((v, i) => v === m[i])) return run;
+      }
+  throw new Error("not a turn");
+}

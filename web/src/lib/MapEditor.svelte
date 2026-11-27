@@ -72,7 +72,16 @@
     type WandMatch,
   } from "./editor";
   import { objectType } from "./exits";
-  import { shapeRemap, turnClip, turnTiles, type Turn } from "./transform";
+  import {
+    NO_TURN,
+    shapeRemap,
+    thenTurn,
+    turnClip,
+    turnsFor,
+    turnTiles,
+    type Turn,
+    type TurnMatrix,
+  } from "./transform";
   import { lineTiles } from "./tiles";
   import { isFloor, objectFace } from "./faces";
   import { presetObject, type Brush } from "./brush";
@@ -267,38 +276,86 @@
     ]),
   );
 
+  /**
+   * The objects being turned or mirrored: lifted off the map (`base`)
+   * and put down turned at each step, so turning a long selection twice
+   * gives back what was under the tiles it swept over. Each step turns
+   * the objects as first lifted (`clip`, the selection `rect` then) by
+   * all the turns so far (`m`), round twice the first selection's centre
+   * (`centre2`). `last` is the map and selection the last step left.
+   */
+  let turning: {
+    base: MapDocument;
+    clip: Clip;
+    rect: Rect;
+    centre2: { x: number; y: number };
+    m: TurnMatrix;
+    last: { doc: MapDocument; rect: Rect };
+  } | null = null;
+
   function turnSelection(turn: Turn) {
     if (!doc || !view || !selection) return;
     const r = selection;
-    const t = turnClip(copyIn(doc, r), turn, index, pieceRemap);
-    const next: Rect = {
-      x0: r.x0,
-      y0: r.y0,
-      x1: r.x0 + t.width - 1,
-      y1: r.y0 + t.height - 1,
-    };
-    if (next.x1 >= view.width || next.y1 >= view.height) {
+    let t = turning;
+    if (!t || t.last.doc !== doc || !sameRect(t.last.rect, r)) {
+      t = {
+        base: deleteIn(doc, r),
+        clip: copyIn(doc, r),
+        rect: r,
+        centre2: { x: r.x0 + r.x1, y: r.y0 + r.y1 },
+        m: NO_TURN,
+        last: { doc, rect: r },
+      };
+    }
+    const m = thenTurn(t.m, turn);
+    const run = turnsFor(m);
+    const from = t.clip;
+    const clip = run.reduce((c, u) => turnClip(c, u, index, pieceRemap), from);
+    const w = view.width;
+    const h = view.height;
+    if (clip.width > w || clip.height > h) {
       notice = "Turned, the selection would not fit on the map.";
       return;
     }
-    if (r.tiles) {
-      const rel = [...r.tiles].map((k) => {
+    // Round the same centre, moved in if it would leave the map.
+    const at = (c2: number, size: number, max: number) =>
+      Math.max(0, Math.min(max - size, Math.floor((c2 - (size - 1)) / 2)));
+    const x0 = at(t.centre2.x, clip.width, w);
+    const y0 = at(t.centre2.y, clip.height, h);
+    const next: Rect = {
+      x0,
+      y0,
+      x1: x0 + clip.width - 1,
+      y1: y0 + clip.height - 1,
+    };
+    const first = t.rect;
+    if (first.tiles) {
+      let tiles: Iterable<string> = [...first.tiles].map((k) => {
         const [x, y] = k.split(",").map(Number) as [number, number];
-        return `${x - r.x0},${y - r.y0}`;
+        return `${x - first.x0},${y - first.y0}`;
       });
+      let tw = first.x1 - first.x0 + 1;
+      let th = first.y1 - first.y0 + 1;
+      for (const u of run) {
+        tiles = turnTiles(tiles, tw, th, u);
+        if (u === "rotate") [tw, th] = [th, tw];
+      }
       next.tiles = new Set(
-        [...turnTiles(rel, r.x1 - r.x0 + 1, r.y1 - r.y0 + 1, turn)].map((k) => {
+        [...tiles].map((k) => {
           const [x, y] = k.split(",").map(Number) as [number, number];
-          return `${x + r.x0},${y + r.y0}`;
+          return `${x + x0},${y + y0}`;
         }),
       );
     }
-    const w = view.width;
-    const h = view.height;
-    edit((d) => pasteAt(deleteIn(d, r), t, r.x0, r.y0, w, h, index).doc);
+    const placed = pasteAt(t.base, clip, x0, y0, w, h, index).doc;
+    edit(() => placed);
+    turning = { ...t, m, last: { doc: placed, rect: next } };
     selection = next;
+    if (keyTile && !inRect(next, keyTile.x, keyTile.y))
+      keyTile = { x: x0, y: y0 };
     select(null);
   }
+
   /** What the brush is called, for the toolbar. */
   const brushName = $derived.by(() => {
     if (!brush) return null;

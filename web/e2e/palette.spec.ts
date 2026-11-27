@@ -74,7 +74,7 @@ test("Ctrl+K chooses an arch, goes to a tile and saves", async ({
 
   // An arch as the brush (Paint is chosen with it), a tile, and Space.
   await palette(page, "wall", /^wall\s*Arch$/);
-  await palette(page, "5, 1", "Go to tile 5, 1");
+  await palette(page, "5,1", "Go to tile 5, 1");
   await expect(map).toBeFocused();
   await page.keyboard.press(" ");
 

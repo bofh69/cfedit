@@ -61,6 +61,18 @@ export async function adminApi(): Promise<Api> {
   };
 }
 
+/**
+ * Signs the page in as the first administrator (through the API, so the
+ * cookie is the page's).
+ */
+export async function signInAsAdmin(page: Page) {
+  await adminApi();
+  const res = await page.request.post(`${ACCOUNTS}/api/v1/auth/login`, {
+    data: { name: "local", password: ADMIN_PASSWORD },
+  });
+  expect(res.ok(), await res.text()).toBe(true);
+}
+
 /** Invites a new user; returns their name, id and setup token. */
 export async function invite(admin: Api, prefix: string) {
   const name = `${prefix}-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6)}`;

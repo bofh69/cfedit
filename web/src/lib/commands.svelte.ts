@@ -2,8 +2,6 @@
 // adds its commands while it is shown (`useCommands`), as the `?` overview
 // does with its keys (shortcuts.svelte.ts).
 
-import { untrack } from "svelte";
-
 export interface Command {
   /** What it does, as the palette lists it: "Undo", "Tool: Paint". */
   label: string;
@@ -13,6 +11,8 @@ export interface Command {
   keys?: string;
   /** Listed only when the search has text (arches: too many otherwise). */
   searchOnly?: boolean;
+  /** Made from the text typed ("Go to tile 10, 10"): listed whatever it is. */
+  typed?: boolean;
   run: () => void;
 }
 
@@ -20,15 +20,19 @@ export interface Command {
 export type CommandsFor = (query: string) => Command[];
 
 let next = 0;
-const live = $state<
-  { id: number; commands: () => Command[]; typed?: CommandsFor }[]
->([]);
+/** Each shown view's commands; read when the palette searches. */
+const live = new Map<
+  number,
+  { commands: () => Command[]; typed?: CommandsFor }
+>();
 
 /** Every view's commands, in the order the views began. */
 export function currentCommands(query: string): Command[] {
-  const views = [...live].sort((a, b) => a.id - b.id);
+  const views = [...live.entries()].sort(([a], [b]) => a - b).map(([, v]) => v);
   return [
-    ...views.flatMap((v) => v.typed?.(query) ?? []),
+    ...views.flatMap((v) =>
+      (v.typed?.(query) ?? []).map((c) => ({ ...c, typed: true })),
+    ),
     ...views.flatMap((v) => v.commands()),
   ];
 }
@@ -37,16 +41,13 @@ export function currentCommands(query: string): Command[] {
  * Adds a view's commands while the component calling this is shown.
  * `commands` is called when the palette searches, so it may build many;
  * return none when they do not apply (an editor that is not active).
- * `typed` makes commands from the text typed.
+ * `typed` makes commands from the text typed; they are listed first,
+ * whatever the text.
  */
 export function useCommands(commands: () => Command[], typed?: CommandsFor) {
   const id = next++;
   $effect(() => {
-    untrack(() => live.push({ id, commands, typed }));
-    return () =>
-      untrack(() => {
-        const i = live.findIndex((e) => e.id === id);
-        if (i >= 0) live.splice(i, 1);
-      });
+    live.set(id, { commands, typed });
+    return () => live.delete(id);
   });
 }
