@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { listKeys } from "./keys";
+  import { listKeys, tableKeys } from "./keys";
   import ArchEditor from "./ArchEditor.svelte";
   import FaceEditor from "./FaceEditor.svelte";
   import MapCanvas from "./MapCanvas.svelte";
@@ -200,6 +200,8 @@
           ? [
               ["Tab", "Focus the map"],
               ["Arrows", "Move the inspected tile"],
+              ["Page Up, Page Down", "A screen up or down"],
+              ["Alt+Page Up, Alt+Page Down", "A screen left or right"],
               ["Ctrl+arrows", "Move it to the map's edge"],
               ["Enter", "Follow an exit on the tile"],
               ["Escape", "Stop inspecting the tile"],
@@ -327,7 +329,7 @@
 {:else if history.length === 0}
   <p class="muted">No history yet.</p>
 {:else}
-  <table>
+  <table use:tableKeys>
     <tbody>
       {#each history as h, i (h.commit)}
         {@const current = at ? h === viewing : i === 0}

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tableKeys } from "../keys";
   // "Why can Bob edit this?": a user's permissions on a path, with the
   // rule that decided each one.
   import { effectivePermissions, explainRule, type Effective } from "../admin";
@@ -55,7 +56,7 @@
   {:else if result.is_admin}
     <p class="note">{result.user} is an administrator and may do everything.</p>
   {/if}
-  <table>
+  <table use:tableKeys>
     <thead>
       <tr>
         <th>Permission</th>

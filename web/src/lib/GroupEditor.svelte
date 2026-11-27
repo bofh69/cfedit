@@ -3,7 +3,7 @@
   // sharing of a prefab, palette or example, in a dialog.
   import type { ArchIndex } from "./api";
   import IconButton from "./IconButton.svelte";
-  import { inField, keepFocus } from "./keys";
+  import { inField, keepFocus, settle, tableKeys } from "./keys";
   import { archThumb } from "./brush";
   import {
     builtinShapes,
@@ -388,7 +388,11 @@
         Each tile gets one of these, picked by weight. Give an arch twice the
         weight to make it twice as likely.
       </p>
-      <table class="entries" use:keepFocus={'button[aria-label^="Remove"]'}>
+      <table
+        use:tableKeys
+        class="entries"
+        use:keepFocus={'button[aria-label^="Remove"]'}
+      >
         <thead>
           <tr><th></th><th>Arch</th><th>Weight</th><th>Share</th><th></th></tr>
         </thead>
@@ -449,6 +453,7 @@
         <label>
           Fill the slots from a wall family
           <select
+            use:settle
             onchange={(e) => {
               fromFamily(e.currentTarget.value);
               e.currentTarget.value = "";
@@ -482,6 +487,7 @@
             {/if}
             {#if randoms.length > 0}
               <select
+                use:settle
                 aria-label={`${SLOT_NAMES[m]}: random group`}
                 value={p && typeof p === "object" ? String(p.random) : ""}
                 onchange={(e) => {
@@ -512,6 +518,7 @@
         >
           Inside filled rectangles
           <select
+            use:settle
             value={interiorKind()}
             onchange={(e) => setInteriorKind(e.currentTarget.value)}
           >
@@ -534,6 +541,7 @@
           />
         {:else if shape.interior && "random" in shape.interior}
           <select
+            use:settle
             aria-label="Interior random group"
             value={String(shape.interior.random)}
             onchange={(e) =>
@@ -545,6 +553,7 @@
           </select>
         {:else if shape.interior && "content" in shape.interior}
           <select
+            use:settle
             aria-label="Interior content type"
             value={String(shape.interior.content)}
             onchange={(e) =>
@@ -570,6 +579,7 @@
         <label>
           Sub-type of
           <select
+            use:settle
             value={content.parent === null ? "" : String(content.parent)}
             onchange={(e) =>
               (content.parent = e.currentTarget.value

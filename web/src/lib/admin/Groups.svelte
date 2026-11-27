@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { takeFocus } from "../keys";
+  import { tableKeys, takeFocus } from "../keys";
   // Groups of users. `everyone` holds every user and cannot be changed
   // beyond its description.
   import {
@@ -89,7 +89,7 @@
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 
 <div class="table-wrap">
-  <table>
+  <table use:tableKeys>
     <thead>
       <tr>
         <th>Group</th>

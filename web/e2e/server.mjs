@@ -76,6 +76,12 @@ function floor(width, height) {
   return out;
 }
 
+/** A 1×1 PNG. */
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==",
+  "base64",
+);
+
 const arches = {
   "floor/grass.arc":
     "Object grass\nface grass.111\nis_floor 1\nno_pick 1\nend\n",
@@ -83,6 +89,9 @@ const arches = {
     "Object wall\nface wall.111\nblocksview 1\nno_pass 1\nno_pick 1\nend\n",
   "exit/door.arc": "Object door\nface door.111\ntype 66\nno_pick 1\nend\n",
   "misc/chest.arc": "Object chest\nface chest.111\ntype 122\nend\n",
+  // Two faces in the chest's folder, for its face dropdown.
+  "misc/chest.base.111.png": PNG,
+  "misc/chest_open.base.111.png": PNG,
   // A two-tile object: its head and a part one tile to the right.
   // A 2×2 building that is an exit, like the shops on the world maps.
   "exit/tower.arc":

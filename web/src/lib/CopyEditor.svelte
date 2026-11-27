@@ -19,7 +19,7 @@
     type MapInfo,
   } from "./api";
   import { go, guardLeaving } from "./route";
-  import { inDialog, inField, listKeys } from "./keys";
+  import { inDialog, inField, listKeys, tableKeys } from "./keys";
 
   let {
     id,
@@ -272,6 +272,11 @@
       title: "Editing a copy",
       keys: [
         ["Ctrl+S", "Save a version"],
+        ...((isMap || formKind) && viewing === null
+          ? ([
+              ["Ctrl+E", `Switch between ${isMap ? "Map" : "Form"} and Text`],
+            ] as [string, string][])
+          : []),
         ...(formShown
           ? ([
               ["Ctrl+Z", "Undo in the form"],
@@ -294,6 +299,24 @@
       void tick().then(() => {
         if (had && field.isConnected) field.focus();
         return save();
+      });
+      return;
+    }
+    if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "e") {
+      if (!(isMap || formKind) || inDialog(e)) return;
+      // Map (or Form) and Text, from anywhere, the text box included.
+      e.preventDefault();
+      const field = document.activeElement;
+      if (field instanceof HTMLElement && field !== document.body) field.blur();
+      mode = mode === "map" ? "text" : "map";
+      void tick().then(() => {
+        const q = (sel: string) => document.querySelector<HTMLElement>(sel);
+        const to =
+          mode === "text"
+            ? q('textarea[aria-label="File text"]')
+            : (q("main [role=application]") ??
+              q(".modes button[aria-pressed=true]"));
+        to?.focus();
       });
       return;
     }
@@ -417,10 +440,18 @@
       aria-label="Edit as"
       use:listKeys={{ grid: true }}
     >
-      <button aria-pressed={mode === "map"} onclick={() => (mode = "map")}>
+      <button
+        aria-pressed={mode === "map"}
+        onclick={() => (mode = "map")}
+        title="Ctrl+E switches"
+      >
         {isMap ? "Map" : "Form"}
       </button>
-      <button aria-pressed={mode === "text"} onclick={() => (mode = "text")}>
+      <button
+        aria-pressed={mode === "text"}
+        onclick={() => (mode = "text")}
+        title="Ctrl+E switches"
+      >
         Text
       </button>
     </div>
@@ -503,7 +534,7 @@
   {/if}
 
   <h3>Versions</h3>
-  <table>
+  <table use:tableKeys>
     <tbody>
       {#each detail.versions as v (v.number)}
         <tr class:current={v.number === detail.current?.number}>

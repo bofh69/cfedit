@@ -349,6 +349,32 @@
     untrack(() => reveal(t));
   });
 
+  /**
+   * How far Page Up and Page Down move the cursor: the tiles in view,
+   * less one so that a tile of the last screen stays in view.
+   */
+  export function screenTiles(): { w: number; h: number } {
+    const s = vs.zoom;
+    return {
+      w: Math.max(1, Math.floor((scroller?.clientWidth ?? 0) / s) - 1),
+      h: Math.max(1, Math.floor((scroller?.clientHeight ?? 0) / s) - 1),
+    };
+  }
+
+  /**
+   * Where the keyboard's cursor (or, in the viewer, the inspected tile) is
+   * and what is on it, top first, for a screen reader.
+   */
+  const spoken = $derived.by(() => {
+    const t = keyTile ?? (onpointer ? null : pinned);
+    if (!t || !label) return "";
+    const names = [...stackAt(t)].reverse().map((o) => {
+      const name = o.attrs.find(([k]) => k === "name")?.[1];
+      return name ? `${o.arch} “${name}”` : o.arch;
+    });
+    return `Tile ${t.x}, ${t.y}: ${names.length ? names.join(", ") : "empty"}`;
+  });
+
   /** Moves keyboard focus to the map. */
   export function focusMap() {
     canvas?.focus();
@@ -396,7 +422,9 @@
    */
   function onkeydown(e: KeyboardEvent) {
     const el = scroller;
-    if (!el || e.metaKey || e.altKey) return;
+    if (!el || e.metaKey) return;
+    const page = e.key === "PageUp" || e.key === "PageDown";
+    if (e.altKey && !page) return;
     if (!e.ctrlKey && (e.key === "+" || e.key === "=" || e.key === "-")) {
       e.preventDefault();
       const k = keyTile ?? (onpointer ? null : pinned);
@@ -409,13 +437,19 @@
       zoomBy(e.key === "-" ? -8 : 8, px, py);
       return;
     }
-    const d = {
-      ArrowLeft: [-1, 0],
-      ArrowRight: [1, 0],
-      ArrowUp: [0, -1],
-      ArrowDown: [0, 1],
-    }[e.key];
-    if (onpointer || (e.ctrlKey && !d)) return;
+    const sc = screenTiles();
+    // Page Up and Down move a screen; with Alt, left and right.
+    const d = page
+      ? e.altKey
+        ? [e.key === "PageUp" ? -sc.w : sc.w, 0]
+        : [0, e.key === "PageUp" ? -sc.h : sc.h]
+      : {
+          ArrowLeft: [-1, 0],
+          ArrowRight: [1, 0],
+          ArrowUp: [0, -1],
+          ArrowDown: [0, 1],
+        }[e.key];
+    if (onpointer || (e.ctrlKey && (!d || page))) return;
     // The viewer: the arrow keys move the inspected tile, which is kept in
     // view; Enter follows an exit on it, Escape lets it go.
     if (d) {
@@ -1177,6 +1211,9 @@
         oncontextmenu={(e) => onpointer && e.preventDefault()}
       ></canvas>
     </div>
+    {#if label}
+      <p class="visually-hidden" aria-live="polite">{spoken}</p>
+    {/if}
   </div>
   {#if inspector}
     <aside>

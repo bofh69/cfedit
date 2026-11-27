@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tableKeys } from "../keys";
   // Direct grants to users and groups. Delegated administrators see and
   // change only the grants on patterns inside the ones they may grant on.
   import {
@@ -132,7 +133,7 @@
 </label>
 
 <div class="table-wrap">
-  <table>
+  <table use:tableKeys>
     <thead>
       <tr>
         <th>Pattern</th>

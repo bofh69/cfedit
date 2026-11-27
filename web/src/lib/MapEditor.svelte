@@ -12,7 +12,7 @@
   import ObjectForm from "./ObjectForm.svelte";
   import MapCanvas from "./MapCanvas.svelte";
   import Splitter from "./Splitter.svelte";
-  import { inDialog, inField, keepFocus, listKeys } from "./keys";
+  import { inDialog, inField, keepFocus, listKeys, tableKeys } from "./keys";
   import { useShortcuts } from "./shortcuts.svelte";
   import ViewMenu from "./ViewMenu.svelte";
   import { isTiled } from "./neighbours";
@@ -1943,14 +1943,23 @@
   /**
    * An arrow key: moves the cursor. While Space is held it drags the tool
    * there. Otherwise Select moves the selection with it (Shift: grows it
-   * from where it started), and Move moves what is selected. `edge`
-   * (Ctrl) takes the cursor to the map's edge instead of one tile.
+   * from where it started), and Move moves what is selected; with the
+   * other tools a one-tile selection follows, so the tile list shows what
+   * is under the cursor. `edge` (Ctrl) takes the cursor to the map's edge
+   * instead of one tile; `step` is how many tiles it moves (a screen for
+   * Page Up and Down).
    */
-  function arrow(dx: number, dy: number, shift: boolean, edge = false) {
+  function arrow(
+    dx: number,
+    dy: number,
+    shift: boolean,
+    edge = false,
+    step = 1,
+  ) {
     if (!view || !doc) return;
     const first = keyTile === null;
     const from = cursorTile();
-    const far = edge ? Math.max(view.width, view.height) : 1;
+    const far = edge ? Math.max(view.width, view.height) : step;
     const to = {
       x: Math.max(0, Math.min(view.width - 1, from.x + dx * far)),
       y: Math.max(0, Math.min(view.height - 1, from.y + dy * far)),
@@ -1970,13 +1979,18 @@
       return;
     }
     if (tool === "move" && !readonly && selection && !edge) {
-      nudge(dx, dy);
-      keyTile = to;
+      const before = doc;
+      nudge(to.x - from.x, to.y - from.y);
+      if (doc !== before) keyTile = to;
       return;
     }
     keyTile = to;
     if (!selecting) {
       keyAnchor = to;
+      if (tool !== "move" && (!selection || !manyTiles(selection))) {
+        selection = rectFrom(to, to);
+        select(objectsCovering(doc, to.x, to.y, index).at(-1)?.id ?? null);
+      }
       return;
     }
     if (shift) {
@@ -2021,6 +2035,8 @@
                 "Grow the selection" + (readonly ? "" : " (Select)"),
               ],
               ["Ctrl+arrows", "Move the cursor to the map's edge"],
+              ["Page Up, Page Down", "Move the cursor a screen up or down"],
+              ["Alt+Page Up, Alt+Page Down", "A screen left or right"],
               ["Space", "The mouse button: hold it and use the arrows to drag"],
               ["Enter", "Click at the cursor; with Select, follow an exit"],
               ["Alt+Enter", "Draw with the arch at the cursor (as Alt+click)"],
@@ -2051,11 +2067,70 @@
                     "Shift+F",
                     "Fill from the cursor, or every area of the selection",
                   ],
+                  [
+                    "Shift+H, Shift+V",
+                    "Mirror the selection left to right, top to bottom",
+                  ],
+                  ["Shift+T", "Rotate the selection clockwise"],
+                  ["Shift+P", "Save the selection as a prefab"],
+                  ["Shift+E", "Save the selection as an example"],
                   ["Escape", "Select nothing"],
                 ],
           },
+          {
+            title: "Map editor: content types",
+            keys:
+              readonly ||
+              !(paintedCount + lockedCount > 0 || brush?.kind === "content")
+                ? []
+                : [
+                    ["Shift+G", "Generate"],
+                    ["Shift+R", "Re-roll what was generated"],
+                    ["Shift+C", "Clear the types off the selection or map"],
+                    ["Shift+S", "Show or hide the types"],
+                  ],
+          },
         ],
   );
+
+  /**
+   * The commands of the selection and the content types on Shift+letter;
+   * false when `key` is not one or cannot be used now.
+   */
+  function command(key: string): boolean {
+    const sel = !!selection;
+    const types = paintedCount + lockedCount > 0 || brush?.kind === "content";
+    switch (key) {
+      case "H":
+        if (sel) turnSelection("flipX");
+        return sel;
+      case "V":
+        if (sel) turnSelection("flipY");
+        return sel;
+      case "T":
+        if (sel) turnSelection("rotate");
+        return sel;
+      case "P":
+        if (sel) void savePrefab();
+        return sel;
+      case "E":
+        if (sel) void saveExample();
+        return sel;
+      case "G":
+        if (types && paintedCount > 0) void generate();
+        return types;
+      case "R":
+        if (generated && generated === doc) void regenerate();
+        return types;
+      case "C":
+        if (types) clearOverlay();
+        return types;
+      case "S":
+        if (types) showTypes = !showTypes;
+        return types;
+    }
+    return false;
+  }
 
   function onkeyup(e: KeyboardEvent) {
     if (e.key === " " && spaceDown) {
@@ -2089,6 +2164,17 @@
     } else if (!e.altKey && ARROWS[e.key]) {
       e.preventDefault();
       arrow(...ARROWS[e.key]!, e.shiftKey, mod);
+    } else if (
+      !mod &&
+      (e.key === "PageUp" || e.key === "PageDown") &&
+      canvasRef
+    ) {
+      // A screen up or down; with Alt, left or right.
+      e.preventDefault();
+      const sc = canvasRef.screenTiles();
+      const sign = e.key === "PageUp" ? -1 : 1;
+      if (e.altKey) arrow(sign, 0, e.shiftKey, false, sc.w);
+      else arrow(0, sign, e.shiftKey, false, sc.h);
     } else if (
       e.key === " " &&
       !e.altKey &&
@@ -2143,6 +2229,8 @@
       if (!before) return;
       fillWithBrush(from.x, from.y, many);
       commit(before);
+    } else if (!mod && !e.altKey && !readonly && e.shiftKey && command(e.key)) {
+      e.preventDefault();
     } else if (!mod && !e.altKey && !readonly) {
       const t = TOOLS.find((t) => t.key === e.key.toLowerCase());
       if (t) tool = t.id;
@@ -2511,7 +2599,7 @@
       <button
         onclick={generate}
         disabled={generating || paintedCount === 0}
-        title="Fill the painted tiles (those in the selection, if any) with arches learned from the examples"
+        title="Fill the painted tiles (those in the selection, if any) with arches learned from the examples (Shift+G)"
       >
         {generating ? "Generating…" : "Generate"}
       </button>
@@ -2519,7 +2607,7 @@
         <button
           onclick={regenerate}
           disabled={generating}
-          title="Generate the same tiles again with a new seed"
+          title="Generate the same tiles again with a new seed (Shift+R)"
         >
           Re-roll
         </button>
@@ -2527,11 +2615,11 @@
       <button
         onclick={clearOverlay}
         disabled={paintedCount + lockedCount === 0}
-        title="Take content types and locks off the selection, or off the whole map"
+        title="Take content types and locks off the selection, or off the whole map (Shift+C)"
       >
         Clear types
       </button>
-      <label title="Show the content types painted on the map">
+      <label title="Show the content types painted on the map (Shift+S)">
         <input type="checkbox" bind:checked={showTypes} /> Show types
       </label>
     </div>
@@ -2640,34 +2728,34 @@
             <button onclick={deleteSelection} title="Delete">Delete</button>
             <button
               onclick={() => turnSelection("flipX")}
-              title="Mirror left to right"
+              title="Mirror left to right (Shift+H)"
               aria-label="Mirror the selection left to right"
             >
               ↔
             </button>
             <button
               onclick={() => turnSelection("flipY")}
-              title="Mirror top to bottom"
+              title="Mirror top to bottom (Shift+V)"
               aria-label="Mirror the selection top to bottom"
             >
               ↕
             </button>
             <button
               onclick={() => turnSelection("rotate")}
-              title="Rotate a quarter turn clockwise"
+              title="Rotate a quarter turn clockwise (Shift+T)"
               aria-label="Rotate the selection clockwise"
             >
               ↻
             </button>
             <button
               onclick={savePrefab}
-              title="Save what is in the selection as a prefab you can stamp elsewhere"
+              title="Save what is in the selection as a prefab you can stamp elsewhere (Shift+P)"
             >
               Save as prefab
             </button>
             <button
               onclick={saveExample}
-              title="Save the selection, with the content types painted on it, as an example to learn from"
+              title="Save the selection, with the content types painted on it, as an example to learn from (Shift+E)"
             >
               Save as example
             </button>
@@ -2787,7 +2875,11 @@
               onset={(k, v) => setAttr(target, k, v)}
             />
           {:else}
-            <table class="attrs" use:keepFocus={'button[aria-label^="Remove"]'}>
+            <table
+              use:tableKeys
+              class="attrs"
+              use:keepFocus={'button[aria-label^="Remove"]'}
+            >
               <tbody>
                 {#each target.view.attrs as [k, v], i (i)}
                   <tr>
@@ -2865,7 +2957,7 @@
 
       <section class="mapprops">
         <h3>Map</h3>
-        <table class="attrs">
+        <table use:tableKeys class="attrs">
           <tbody>
             {#key headerKey}
               {#each ["name", "width", "height", "region", "difficulty"] as key (key)}

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { keepFocus, takeFocus } from "../keys";
+  import { keepFocus, tableKeys, takeFocus } from "../keys";
   // Roles: named bundles of rules, assigned to users and groups.
   import {
     createRole,
@@ -98,7 +98,7 @@
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 
 <div class="table-wrap">
-  <table>
+  <table use:tableKeys>
     <thead>
       <tr>
         <th>Role</th>
@@ -263,12 +263,5 @@
   .rule {
     padding-bottom: 8px;
     border-bottom: 1px solid var(--border);
-  }
-  .visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
   }
 </style>

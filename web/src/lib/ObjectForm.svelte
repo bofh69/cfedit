@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { keepFocus } from "./keys";
+  import { keepFocus, tableKeys } from "./keys";
   // An object's attributes as a form, from the type schema: the attributes
   // its type uses, with labels, descriptions, and what the arch sets when
   // the object does not.
@@ -366,6 +366,7 @@
     />
     {#if error}<p class="error small">{error}</p>{/if}
     <table
+      use:tableKeys
       class="form"
       use:keepFocus={'button[aria-label^="Remove"], button[aria-label^="Use the arch"]'}
     >
@@ -396,6 +397,7 @@
       <details open={query.trim() !== ""}>
         <summary class="group">Other attributes ({others.length})</summary>
         <table
+          use:tableKeys
           class="form"
           use:keepFocus={'button[aria-label^="Remove"], button[aria-label^="Use the arch"]'}
         >

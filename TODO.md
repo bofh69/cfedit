@@ -227,14 +227,17 @@ editor.
   - [x] a tile cursor on the map, moved with the arrow keys, where every
         tool works (Space is the mouse button, Enter a click and follows
         an exit with Select; Ctrl+arrows go to the edge);
-  - [ ] a modifier that moves the cursor by a screen;
-  - [ ] the tile list and inspector should follow the cursor with every
-        tool, not just Select, and a screen reader should hear what is on
-        the tile;
+  - [x] Page Up and Page Down move the cursor by a screen (with Alt,
+        left and right);
+  - [x] the tile list and inspector follow the cursor with every tool but
+        Move (a one-tile selection goes with it), and a screen reader
+        hears what is on the tile;
   - [x] shortcuts for the tools and common commands, and a `?` overview
         that lists only the keys of the view on screen;
-  - [ ] shortcuts for the remaining modes and commands (the copy
-        editor's Map/Form/Text modes, Save as prefab, Generate, …);
+  - [x] shortcuts for the remaining modes and commands: Ctrl+E for the
+        copy editor's Map/Form and Text, Shift+letters for mirror,
+        rotate, Save as prefab or example, Generate, Re-roll, Clear types
+        and Show types;
   - [ ] a command palette (Ctrl+K) for commands, files, arches, groups
         and prefabs;
   - [x] jumps: `/` to the file search, `G` to the map, and in the map
@@ -244,8 +247,9 @@ editor.
         Enter, `*`; arrow keys in the tile list, inventory, arch palette,
         brush lists and palette grid, copy list, arch list and the tab
         groups;
-  - [ ] arrow keys in the tables (versions, history, the admin tables),
-        and Delete to remove in lists;
+  - [x] arrow keys in the tables (versions, history, the admin tables,
+        attributes), and Delete to press a row's Remove or Delete button
+        in tables and lists;
   - [x] keyboard equivalents for drag and drop: Pick up / Put inside for
         inventories and tile objects, Space-drag on the map, arrow keys on
         the splitters;
@@ -258,8 +262,9 @@ editor.
         inside another, from the keyboard;
   - [ ] the tile list's multi-choice (Ctrl+Enter, Shift+Enter) and the
         admin screens are not covered by tests.
-- [ ] Choice fields: arrowing through a closed dropdown commits each
-      value it passes. Commit only on blur or Enter.
+- [x] Choice fields: arrowing through a closed dropdown commits each
+      value it passes. Commit only on blur or Enter (`settle` in
+      `keys.ts`, on the dropdowns that edit).
 
 ## Tests
 

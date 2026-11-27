@@ -5,6 +5,7 @@
   // that names nothing known is marked.
   import { tick } from "svelte";
   import FacePreview from "./FacePreview.svelte";
+  import { settle } from "./keys";
   import type { ArchIndex } from "./api";
 
   let {
@@ -60,8 +61,15 @@
     all && typing ? [...all].sort().slice(0, 5000) : [],
   );
 
-  function choose(v: string) {
+  function choose(el: HTMLSelectElement) {
+    const v = el.value;
     if (v === OTHER) {
+      // Passed while stepping through with the keys, and then left: keep
+      // the value there was.
+      if (document.activeElement !== el) {
+        el.value = value ?? "";
+        return;
+      }
       typing = true;
       // The dropdown is swapped for a text field: carry focus over to it.
       void tick().then(() => document.getElementById(id)?.focus());
@@ -111,7 +119,8 @@
       disabled={readonly}
       class:invalid={unknown}
       aria-invalid={unknown}
-      onchange={(e) => choose(e.currentTarget.value)}
+      use:settle
+      onchange={(e) => choose(e.currentTarget)}
     >
       <option value="">
         {inherited !== undefined ? `${inherited} (from the arch)` : "none"}

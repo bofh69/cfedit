@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { takeFocus } from "../keys";
+  import { tableKeys, takeFocus } from "../keys";
   // Users: add (with an invitation link), change, disable, reset a
   // password (a new link), clear passkeys, sign out everywhere, delete.
   import {
@@ -154,7 +154,7 @@
 {/if}
 
 <div class="table-wrap">
-  <table>
+  <table use:tableKeys>
     <thead>
       <tr>
         <th>User</th>
@@ -334,12 +334,5 @@
   }
   p {
     margin: 0 0 8px;
-  }
-  .visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
   }
 </style>

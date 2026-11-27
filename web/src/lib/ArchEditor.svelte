@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { listKeys } from "./keys";
+  import { listKeys, tableKeys } from "./keys";
   // An arch file (`.arc`) as a form: the arches it defines, each with its
   // faces and its attributes laid out by object type, with descriptions.
   // Multi-part arches show their parts (`More`) under the head.
@@ -285,7 +285,7 @@
             onset={(k, v) => set(object, k, v)}
           />
         {:else}
-          <table class="raw">
+          <table use:tableKeys class="raw">
             <tbody>
               {#each object.view.attrs as [k, v], i (i)}
                 <tr>

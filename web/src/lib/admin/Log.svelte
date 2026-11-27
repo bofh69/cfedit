@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tableKeys } from "../keys";
   // The audit log, newest first, filtered by path and user.
   import { listEvents, type AuditEvent } from "../admin";
 
@@ -59,7 +60,7 @@
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 
 <div class="table-wrap">
-  <table>
+  <table use:tableKeys>
     <thead>
       <tr>
         <th>When (UTC)</th>

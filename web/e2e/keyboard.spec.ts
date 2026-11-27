@@ -278,3 +278,182 @@ test("Move moves the new selection, not one moved before", async ({
   expect(archesAt(after, 3, 3)).toContain("chest");
   expect(archesAt(after, 4, 3)).not.toContain("chest");
 });
+
+test("the tile list and a screen reader follow the cursor with any tool", async ({
+  page,
+}, info) => {
+  const text = await (
+    await page.request.get("/api/v1/content/maps/test/start")
+  ).text();
+  const res = await page.request.post("/api/v1/copies", {
+    data: {
+      path: `maps/test/e2e-follow-${info.project.name}-${Date.now()}`,
+      new: true,
+      content: text,
+    },
+  });
+  const id = ((await res.json()) as { id: number }).id;
+  const index = page.waitForResponse((r) => r.url().endsWith("/api/v1/arches"));
+  await page.goto(`/#copy=${id}`);
+  await index;
+  const map = page.getByRole("application", { name: /^Map maps\/test\// });
+  await expect(map).toBeVisible();
+  await press(page, "g");
+  await expect(map).toBeFocused();
+  const spoken = page.locator("[aria-live=polite]").filter({ hasText: "Tile" });
+  const tiles = page.locator(".tiles h3");
+
+  // With Paint, the cursor's tile is chosen in the tile list and read
+  // out; the cart at 3,0 covers 4,0 too.
+  await press(page, "b");
+  await press(page, "ArrowRight", 4);
+  await expect(spoken).toHaveText("Tile 4, 0: cart, grass");
+  await press(page, "ArrowDown", 3);
+  await expect(tiles).toContainText("Tile 4, 3");
+  await expect(spoken).toHaveText("Tile 4, 3: chest, grass");
+
+  // Page Down moves a screen, here to the bottom edge; Alt+Page Up a
+  // screen left, to the left edge.
+  await press(page, "PageDown");
+  await expect(spoken).toHaveText(/^Tile 4, 4: wall/);
+  await press(page, "Alt+PageUp");
+  await expect(spoken).toHaveText(/^Tile 0, 4: wall/);
+  await expect(tiles).toContainText("Tile 0, 4");
+});
+
+test("Shift+letters run the selection's commands; Ctrl+E switches to Text", async ({
+  page,
+}, info) => {
+  const text = await (
+    await page.request.get("/api/v1/content/maps/test/start")
+  ).text();
+  const res = await page.request.post("/api/v1/copies", {
+    data: {
+      path: `maps/test/e2e-cmds-${info.project.name}-${Date.now()}`,
+      new: true,
+      content: text,
+    },
+  });
+  const id = ((await res.json()) as { id: number }).id;
+  const index = page.waitForResponse((r) => r.url().endsWith("/api/v1/arches"));
+  await page.goto(`/#copy=${id}`);
+  await index;
+  const map = page.getByRole("application", { name: /^Map maps\/test\// });
+  await expect(map).toBeVisible();
+  await press(page, "g");
+  await expect(map).toBeFocused();
+
+  // Select 4,3 to 5,3 and mirror it: the chest goes to 5,3.
+  await press(page, "ArrowRight");
+  await press(page, "ArrowRight", 4);
+  await press(page, "ArrowDown", 3);
+  await press(page, "Shift+ArrowRight");
+  await press(page, "Shift+H");
+
+  // Ctrl+E shows the text, with the change, and goes back to the map.
+  await press(page, "Control+e");
+  const box = page.getByRole("textbox", { name: "File text" });
+  await expect(box).toBeFocused();
+  const now = await box.inputValue();
+  expect(archesAt(now, 5, 3)).toContain("chest");
+  expect(archesAt(now, 4, 3)).not.toContain("chest");
+  await press(page, "Control+e");
+  await expect(map).toBeFocused();
+});
+
+test("stepping through a dropdown with the arrow keys changes nothing until Enter", async ({
+  page,
+}, info) => {
+  const text = await (
+    await page.request.get("/api/v1/content/maps/test/start")
+  ).text();
+  const res = await page.request.post("/api/v1/copies", {
+    data: {
+      path: `maps/test/e2e-choice-${info.project.name}-${Date.now()}`,
+      new: true,
+      content: text,
+    },
+  });
+  const id = ((await res.json()) as { id: number }).id;
+  const index = page.waitForResponse((r) => r.url().endsWith("/api/v1/arches"));
+  await page.goto(`/#copy=${id}`);
+  await index;
+  const map = page.getByRole("application", { name: /^Map maps\/test\// });
+  await expect(map).toBeVisible();
+  await press(page, "g");
+  await press(page, "ArrowRight");
+  await press(page, "ArrowRight", 4);
+  await press(page, "ArrowDown", 3);
+  await press(page, "o");
+
+  // Past both faces and "Other…" (which would swap in a text field), and
+  // back: nothing is changed yet, so there is nothing to undo.
+  const face = page.locator("select#f-face");
+  await face.focus();
+  await press(page, "ArrowDown", 3);
+  await press(page, "ArrowUp");
+  await expect(face).toBeFocused();
+  await expect(face).toHaveValue("chest_open.111");
+  const undo = page.getByRole("button", { name: /^Undo/ });
+  await expect(undo).toBeDisabled();
+
+  // Enter makes the choice.
+  await press(page, "Enter");
+  await expect(undo).toBeEnabled();
+  await press(page, "Control+e");
+  const now = await page
+    .getByRole("textbox", { name: "File text" })
+    .inputValue();
+  expect(now).toMatch(
+    /^arch chest\n(?:(?!end\n)[^\n]*\n)*face chest_open\.111\n/m,
+  );
+});
+
+test("arrow keys move through a table and Delete removes a row", async ({
+  page,
+}, info) => {
+  const text = await (
+    await page.request.get("/api/v1/content/maps/test/start")
+  ).text();
+  const res = await page.request.post("/api/v1/copies", {
+    data: {
+      path: `maps/test/e2e-table-${info.project.name}-${Date.now()}`,
+      new: true,
+      content: text,
+    },
+  });
+  const id = ((await res.json()) as { id: number }).id;
+  const index = page.waitForResponse((r) => r.url().endsWith("/api/v1/arches"));
+  await page.goto(`/#copy=${id}`);
+  await index;
+  const map = page.getByRole("application", { name: /^Map maps\/test\// });
+  await expect(map).toBeVisible();
+
+  // The door at 2,2, in the raw view: slaying, hp and sp.
+  await press(page, "g");
+  await press(page, "ArrowRight");
+  await press(page, "ArrowRight", 2);
+  await press(page, "ArrowDown", 2);
+  await page.getByRole("button", { name: "Raw", exact: true }).click();
+  const slaying = page.getByRole("button", { name: "Remove slaying" });
+  await slaying.focus();
+  await press(page, "ArrowDown");
+  await expect(page.getByRole("button", { name: "Remove hp" })).toBeFocused();
+  await press(page, "ArrowLeft");
+  await expect(
+    page.getByRole("textbox", { name: "hp", exact: true }),
+  ).toBeFocused();
+  await page.getByRole("button", { name: "Remove hp" }).focus();
+  await press(page, "Home");
+  await expect(slaying).toBeFocused();
+
+  // Delete on the hp row removes hp, and focus stays in the table.
+  await press(page, "ArrowDown");
+  await press(page, "Delete");
+  await expect(page.getByRole("button", { name: "Remove hp" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Remove sp" })).toBeFocused();
+  // The map's selection is still there: Delete did not remove the door.
+  await expect(
+    page.getByRole("button", { name: "Remove slaying" }),
+  ).toBeVisible();
+});

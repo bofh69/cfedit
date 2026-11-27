@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { settle } from "./keys";
   // A `.face` file as a form: each face with its image and how the server
   // shows it (magic map colour, visibility, floor, smoothing face), and each
   // animation with its frames, which can be reordered, added and removed.
@@ -285,6 +286,7 @@
                       : "transparent"}
                   ></span>
                   <select
+                    use:settle
                     id={`${listId}-${at}-${field.key}`}
                     value={colour ?? ""}
                     disabled={readonly}

@@ -30,10 +30,89 @@ export function inDialog(e: Event): boolean {
   return e.target instanceof Element && e.target.closest("dialog") !== null;
 }
 
+/** What a row's remove button is called: Remove…, Delete…, ✕ or ×. */
+const REMOVE = /^(remove|delete)\b|^[✕×]$/i;
+
+/**
+ * Delete on an item of a list or table row: presses the
+ * row's remove button, if it has one. True when it did.
+ */
+function removeRow(e: KeyboardEvent, node: HTMLElement): boolean {
+  if (e.key !== "Delete") return false;
+  const row = (document.activeElement as HTMLElement | null)?.closest("tr, li");
+  if (!row || !node.contains(row)) return false;
+  const button = [...row.querySelectorAll<HTMLButtonElement>("button")].find(
+    (b) =>
+      !b.disabled &&
+      b.closest("tr, li") === row &&
+      REMOVE.test((b.getAttribute("aria-label") ?? b.textContent ?? "").trim()),
+  );
+  if (!button) return false;
+  e.preventDefault();
+  e.stopPropagation();
+  button.click();
+  return true;
+}
+
+/** The controls of a table row that the arrow keys move between. */
+const CONTROLS =
+  "a[href], button:not(:disabled), input[type=checkbox]:not(:disabled), select:not(:disabled), input:not([type=hidden]):not(:disabled), textarea:not(:disabled)";
+
+/**
+ * A Svelte action for a table with links, buttons or fields in its rows:
+ * from a link, button or checkbox, Up and Down go to the same column of
+ * the row above or below (or its nearest control), Left and Right along
+ * the row, Home and End to the first and last row; Delete presses the
+ * row's Remove or Delete button. Keys in text fields stay theirs.
+ */
+export function tableKeys(node: HTMLElement) {
+  const onkeydown = (e: KeyboardEvent) => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+    if (inField(e) || inDialog(e)) return;
+    const t = e.target;
+    if (!(t instanceof HTMLElement) || !t.matches(CONTROLS)) return;
+    if (t instanceof HTMLInputElement && t.type !== "checkbox") return;
+    if (removeRow(e, node)) return;
+    const row = t.closest("tr");
+    if (!row || !node.contains(row)) return;
+    const rows = [...node.querySelectorAll<HTMLTableRowElement>("tr")].filter(
+      (r) => r.closest("table") === row.closest("table") && controls(r).length,
+    );
+    const here = controls(row);
+    const col = here.indexOf(t);
+    const i = rows.indexOf(row);
+    let to: HTMLElement | undefined;
+    const sameColumn = (r: HTMLTableRowElement | undefined) => {
+      if (!r) return undefined;
+      const c = controls(r);
+      return c[Math.min(col, c.length - 1)];
+    };
+    if (e.key === "ArrowLeft") to = here[col - 1];
+    else if (e.key === "ArrowRight") to = here[col + 1];
+    else if (e.key === "ArrowUp") to = sameColumn(rows[i - 1]);
+    else if (e.key === "ArrowDown") to = sameColumn(rows[i + 1]);
+    else if (e.key === "Home") to = sameColumn(rows[0]);
+    else if (e.key === "End") to = sameColumn(rows.at(-1));
+    else return;
+    e.preventDefault();
+    e.stopPropagation();
+    to?.focus();
+  };
+  const controls = (r: HTMLTableRowElement) =>
+    [...r.querySelectorAll<HTMLElement>(CONTROLS)].filter(
+      (el) => el.closest("tr") === r && el.offsetParent !== null,
+    );
+  node.addEventListener("keydown", onkeydown);
+  return {
+    destroy: () => node.removeEventListener("keydown", onkeydown),
+  };
+}
+
 /**
  * A Svelte action for a list of buttons (or links): Up and Down (and Left
  * and Right with `grid`) move focus between the items matching `items`,
- * Home and End go to the first and last. Tab still goes through them too.
+ * Home and End go to the first and last; Delete presses the item's Remove
+ * button, if its row has one. Tab still goes through them too.
  */
 export function listKeys(
   node: HTMLElement,
@@ -47,6 +126,7 @@ export function listKeys(
     ].filter((el) => !(el as HTMLButtonElement).disabled);
     const i = els.indexOf(document.activeElement as HTMLElement);
     if (i < 0) return;
+    if (removeRow(e, node)) return;
     let j: number;
     if (opts.grid && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
       // The item straight above or below: the nearest one in that row.
@@ -132,4 +212,87 @@ export function keepFocus(node: HTMLElement, buttons: string) {
   };
   node.addEventListener("click", onclick, true);
   return { destroy: () => node.removeEventListener("click", onclick, true) };
+}
+
+/** The keys that step through a closed dropdown's choices. */
+const STEP_KEYS = new Set([
+  "ArrowUp",
+  "ArrowDown",
+  "ArrowLeft",
+  "ArrowRight",
+  "Home",
+  "End",
+  "PageUp",
+  "PageDown",
+]);
+
+/**
+ * A Svelte action for a dropdown whose change edits something: stepping
+ * through it with the arrow keys (or typing letters) while it is closed
+ * only shows the choice; the change goes through on Enter or when focus
+ * leaves, and Escape puts back the one before. A choice made with the
+ * mouse, or in the open list, goes through at once.
+ */
+export function settle(node: HTMLSelectElement) {
+  /** The value last let through. */
+  let settled = node.value;
+  let byKey = false;
+  let pending = false;
+  let passing = false;
+
+  const pass = () => {
+    if (!pending) return;
+    pending = false;
+    if (node.value === settled) return;
+    settled = node.value;
+    passing = true;
+    node.dispatchEvent(new Event("change", { bubbles: true }));
+    passing = false;
+  };
+  const onchange = (e: Event) => {
+    if (passing) return;
+    if (byKey) {
+      // Held back, until Enter or blur.
+      e.stopImmediatePropagation();
+      pending = true;
+      return;
+    }
+    settled = node.value;
+  };
+  const onkeydown = (e: KeyboardEvent) => {
+    if (e.key === "Enter" && pending) {
+      e.preventDefault();
+      pass();
+    } else if (e.key === "Escape" && pending) {
+      e.preventDefault();
+      e.stopPropagation();
+      pending = false;
+      node.value = settled;
+    }
+    byKey =
+      !e.altKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      (STEP_KEYS.has(e.key) || e.key.length === 1);
+  };
+  const onpointer = () => {
+    byKey = false;
+  };
+  const onfocus = () => {
+    settled = node.value;
+  };
+  node.addEventListener("change", onchange, true);
+  node.addEventListener("keydown", onkeydown);
+  node.addEventListener("pointerdown", onpointer);
+  node.addEventListener("focus", onfocus);
+  node.addEventListener("blur", pass);
+  return {
+    destroy() {
+      node.removeEventListener("change", onchange, true);
+      node.removeEventListener("keydown", onkeydown);
+      node.removeEventListener("pointerdown", onpointer);
+      node.removeEventListener("focus", onfocus);
+      node.removeEventListener("blur", pass);
+    },
+  };
 }
