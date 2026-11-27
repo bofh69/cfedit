@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { listKeys, tableKeys } from "./keys";
+  import { inDialog, inField, listKeys, tableKeys } from "./keys";
   import ArchEditor from "./ArchEditor.svelte";
   import FaceEditor from "./FaceEditor.svelte";
   import MapCanvas from "./MapCanvas.svelte";
@@ -20,6 +20,8 @@
   import { useCommands } from "./commands.svelte";
   import { typedTile } from "./palette";
   import { marksOf, summaryOf, useChecks } from "./checks.svelte";
+  import MapOverview from "./MapOverview.svelte";
+  import { exits } from "./overview";
 
   let {
     path,
@@ -177,8 +179,44 @@
         : null,
   );
 
+  /** The exit X last went to, for the next one. */
+  let exitAt = -1;
+
+  /** X and Shift+X in the viewer: inspect the next or previous exit. */
+  function stepExit(by: 1 | -1) {
+    if (shown?.kind !== "map") return;
+    const list = exits(shown.map, index, path);
+    if (list.length === 0) return;
+    exitAt =
+      (Math.max(-1, Math.min(exitAt, list.length)) + by + list.length) %
+      list.length;
+    const e = list[exitAt]!;
+    viewer?.inspect({ x: e.x, y: e.y });
+  }
+
   /** Ctrl+S edits: the browser's own "save page" is never wanted here. */
   function onkeydown(e: KeyboardEvent) {
+    if (
+      (e.key === "x" || e.key === "X") &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      !e.defaultPrevented &&
+      !inField(e) &&
+      !inDialog(e) &&
+      shown?.kind === "map"
+    ) {
+      const t = e.target;
+      if (
+        t === document.body ||
+        (t instanceof HTMLCanvasElement &&
+          t.getAttribute("role") === "application")
+      ) {
+        e.preventDefault();
+        stepExit(e.shiftKey ? -1 : 1);
+        return;
+      }
+    }
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== "s")
       return;
     e.preventDefault();
@@ -243,6 +281,7 @@
               ["Alt+Page Up, Alt+Page Down", "A screen left or right"],
               ["Ctrl+arrows", "Move it to the map's edge"],
               ["Enter", "Follow an exit on the tile"],
+              ["X, Shift+X", "Inspect the next or previous exit"],
               ["Escape", "Stop inspecting the tile"],
               ["+  -", "Zoom in and out"],
             ]
@@ -333,6 +372,26 @@
               exit.x !== undefined ? { x: exit.x, y: exit.y ?? 0 } : undefined,
           })}
       />
+      <details class="mapoverview">
+        <summary>
+          Overview: connections, exits, monsters, locks and keys
+        </summary>
+        <MapOverview
+          map={shown.map}
+          {index}
+          {path}
+          onshow={(e) => viewer?.inspect({ x: e.x, y: e.y })}
+          onfollow={(exit) =>
+            go({
+              kind: "file",
+              path: exit.path,
+              tile:
+                exit.x !== undefined
+                  ? { x: exit.x, y: exit.y ?? 0 }
+                  : undefined,
+            })}
+        />
+      </details>
       {#if checks.problems.length}
         <details class="problems">
           <summary>Problems: {summaryOf(checks.problems)}</summary>
@@ -436,6 +495,13 @@
 {/if}
 
 <style>
+  .mapoverview {
+    margin: 8px 0;
+    font-size: 13px;
+  }
+  .mapoverview summary {
+    margin-bottom: 4px;
+  }
   .problems {
     margin: 8px 0;
     font-size: 13px;

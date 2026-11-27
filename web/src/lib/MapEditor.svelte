@@ -11,6 +11,8 @@
   import IconButton from "./IconButton.svelte";
   import ObjectForm from "./ObjectForm.svelte";
   import MapCanvas from "./MapCanvas.svelte";
+  import MapOverview from "./MapOverview.svelte";
+  import { exits } from "./overview";
   import Splitter from "./Splitter.svelte";
   import { inDialog, inField, keepFocus, listKeys, tableKeys } from "./keys";
   import { useShortcuts } from "./shortcuts.svelte";
@@ -516,14 +518,46 @@
   /** The problem last gone to with F8, for the next one. */
   let problemAt = -1;
 
-  /** Selects a problem's tile and object (or inventory item). */
-  function showProblem(p: Problem) {
+  /** Selects a tile and an object on it (or an inventory item in it). */
+  function showProblem(p: {
+    x: number;
+    y: number;
+    object?: number;
+    item?: number[];
+  }) {
     if (!doc || !view) return;
     const id = p.object !== undefined ? view.objects[p.object]?.id : undefined;
     selection = rectFrom(p, p);
     keyTile = { x: p.x, y: p.y };
     keyAnchor = keyTile;
     select(id ?? null, p.item ?? []);
+  }
+
+  /** The selected object's index in the map's objects, for the overview. */
+  const selectedIndex = $derived.by(() => {
+    if (!view || selectedId === null) return null;
+    const i = view.objects.findIndex((o) => o.id === selectedId);
+    return i < 0 ? null : i;
+  });
+
+  /** X and Shift+X: the next or previous exit, from the selected one. */
+  function stepExit(by: 1 | -1) {
+    if (!view) return;
+    const list = exits(view, index, path);
+    if (list.length === 0) {
+      flash("No exits on this map.");
+      return;
+    }
+    const at = list.findIndex((e) => e.object === selectedIndex);
+    const next =
+      at < 0
+        ? by > 0
+          ? 0
+          : list.length - 1
+        : (at + by + list.length) % list.length;
+    const e = list[next]!;
+    showProblem(e);
+    flash(`Exit ${next + 1} of ${list.length}: ${e.label} ${e.detail}`);
   }
 
   /** F8 and Shift+F8: the next or previous problem, on the map. */
@@ -2153,6 +2187,7 @@
               ["Shift+Space, Ctrl+Space", "Press with Shift or Ctrl held"],
               ["+  -", "Zoom in and out"],
               ["F8, Shift+F8", "Go to the next or previous problem"],
+              ["X, Shift+X", "Go to the next or previous exit"],
             ],
           },
           {
@@ -2242,6 +2277,8 @@
         c("Go to the object's fields", () => jump("o"), "O"),
         c("Go to the map's fields", () => jump("p"), "P"),
         c("Go to the next problem", () => stepProblem(1), "F8"),
+        c("Go to the next exit", () => stepExit(1), "X"),
+        c("Go to the previous exit", () => stepExit(-1), "Shift+X"),
         c("Go to the previous problem", () => stepProblem(-1), "Shift+F8"),
       ];
       if (selection)
@@ -2399,6 +2436,14 @@
         else flash("Nothing copied yet.");
       } else if (selection) copySelection(k === "x");
       else flash("Select something to copy first.");
+    } else if (
+      (e.key === "x" || e.key === "X") &&
+      !mod &&
+      !e.altKey &&
+      forMap(e)
+    ) {
+      e.preventDefault();
+      stepExit(e.shiftKey ? -1 : 1);
     } else if (e.key === "F8" && !mod && !e.altKey) {
       e.preventDefault();
       stepProblem(e.shiftKey ? -1 : 1);
@@ -3084,6 +3129,26 @@
           </p>
         {/if}
       </section>
+
+      {#if view}
+        <section class="overview">
+          <MapOverview
+            map={view}
+            {index}
+            {path}
+            selected={selectedIndex}
+            onshow={showProblem}
+            onfollow={onopen &&
+              ((exit) =>
+                onopen(
+                  exit.path,
+                  exit.x !== undefined
+                    ? { x: exit.x, y: exit.y ?? 0 }
+                    : undefined,
+                ))}
+          />
+        </section>
+      {/if}
 
       {#if selectedObject && target}
         <section class="object">

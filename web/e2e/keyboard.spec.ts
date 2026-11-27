@@ -623,3 +623,50 @@ test("the map's problems are listed, marked and gone to with F8", async ({
   await error.click();
   await expect(tiles).toContainText("Tile 2, 2");
 });
+
+test("the map overview lists exits; X goes from one to the next", async ({
+  page,
+}, info) => {
+  await openCopy(page, "overview", info.project.name);
+  const overview = page.locator("section.overview");
+  const tiles = page.locator(".tiles h3");
+  await overview.getByRole("button", { name: /^Exits/ }).click();
+  await expect(overview.getByRole("button", { name: /^Exits/ })).toContainText(
+    "2",
+  );
+  const rows = overview.locator(".row");
+  await expect(rows).toHaveText([
+    /2, 2\s*door\s*→ maps\/test\/dest \(1, 1\)/,
+    /0, 2\s*tower\s*→ maps\/test\/dest \(3, 3\)/,
+  ]);
+  // Choosing one selects it on the map; the arrow keys go down the list.
+  await rows.first().click();
+  await expect(tiles).toContainText("Tile 2, 2");
+  await press(page, "ArrowDown");
+  await expect(rows.nth(1)).toBeFocused();
+  await press(page, "Enter");
+  await expect(tiles).toContainText("Tile 0, 2");
+
+  // X and Shift+X from the map.
+  await press(page, "g");
+  await press(page, "x");
+  await expect(tiles).toContainText("Tile 2, 2");
+  await press(page, "x");
+  await expect(tiles).toContainText("Tile 0, 2");
+  await press(page, "Shift+X");
+  await expect(tiles).toContainText("Tile 2, 2");
+
+  // The other tabs say when there is nothing.
+  await overview.getByRole("button", { name: /^Connections/ }).click();
+  await expect(overview).toContainText("No connections on this map.");
+
+  // "go" opens the copy of the map an exit leads to.
+  await overview.getByRole("button", { name: /^Exits/ }).click();
+  await overview
+    .getByRole("button", { name: "Go to maps/test/dest" })
+    .first()
+    .click();
+  await expect(
+    page.getByRole("application", { name: /^Map maps\/test\/dest/ }),
+  ).toBeVisible();
+});

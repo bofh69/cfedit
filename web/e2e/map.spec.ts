@@ -151,6 +151,19 @@ test.describe("map viewer", () => {
     await loaded(page, "maps/test/start");
   });
 
+  test("the overview and X go to the map's exits", async ({ page }) => {
+    await openMap(page, "maps/test/start");
+    await page.locator("details.mapoverview summary").click();
+    const overview = page.locator("details.mapoverview");
+    await overview.getByRole("button", { name: /^Exits/ }).click();
+    await overview.locator(".row").nth(1).click();
+    await expect(inspector(page).getByRole("heading")).toHaveText(/Tile 0, 2/);
+    await page.keyboard.press("x");
+    await expect(inspector(page).getByRole("heading")).toHaveText(/Tile 2, 2/);
+    await page.keyboard.press("x");
+    await expect(inspector(page).getByRole("heading")).toHaveText(/Tile 0, 2/);
+  });
+
   test("lists the map's problems; choosing one inspects its tile", async ({
     page,
   }) => {

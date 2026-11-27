@@ -63,6 +63,11 @@ const SINKS = new Set<number>([
   T.SIGN,
 ]);
 
+/** What an object of `type` does with its connection. */
+export function connectionRole(type: number): "source" | "sink" | "other" {
+  return SOURCES.has(type) ? "source" : SINKS.has(type) ? "sink" : "other";
+}
+
 /** Types whose `slaying` is the key string or item that works them. */
 const NEEDS_SLAYING: Record<number, string> = {
   [T.LOCKED_DOOR]: "the key string of the special key that opens it",

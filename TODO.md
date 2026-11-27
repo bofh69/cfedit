@@ -85,7 +85,7 @@ fill, users and rights) are done apart from what is listed here.
       change one attribute on every selected object at once.
 - [ ] Exits and wiring:
   - [ ] create two-way exit pairs;
-  - [ ] show `connected` numbers and what shares them;
+  - [x] show `connected` numbers and what shares them (the overview);
   - [ ] warn about dangling connections;
   - [ ] copy a tile as a "destination" (map path and x, y), then paste
         it onto an exit in the same map or another one to set its
@@ -141,13 +141,17 @@ convenience later. Split `MapEditor.svelte` before phases 6 and 7.
         status names them; the viewer lists them too.
   - [ ] value ranges: the type schema has none yet (it would need them
         from the server's documentation).
-- [ ] **2. Map overviews**, as tabs next to the tile list:
-  - [ ] Connections: each `connected` number and the objects that share
-        it (the "show `connected` numbers" item);
-  - [ ] Exits: the map's exits, Enter goes to one; next and previous
-        exit keys;
-  - [ ] Monsters, and Locked items (locked doors, keys, altars, markers,
-        inventory checkers, containers): filters over one list.
+- [x] **2. Map overviews**, as tabs below the tile list (and under the
+      map in the viewer; `MapOverview.svelte`, `overview.ts`):
+  - [x] Connections: each `connected` number and the objects that share
+        it, those that set it off first, marked when nothing sets it off
+        or it works nothing (the "show `connected` numbers" item);
+  - [x] Exits: the map's exits and where they lead, Enter goes to one,
+        "go" opens the map; X and Shift+X go to the next and previous;
+  - [x] Monsters (with level and inventory), and Locks and keys (locked
+        doors, keys, altars, markers, inventory checkers, containers
+        with a key string, keys inside other objects), sorted by key
+        string so a door and its key come together.
 - [ ] **3. Find, replace and mass change:**
   - [ ] Find in the map by name, arch, `msg`, face, `slaying` or any
         attribute, with next and previous (F3, Shift+F3);
