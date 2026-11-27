@@ -110,6 +110,13 @@ export interface ArchInfo {
   type?: number;
   /** For exits: the destination x and y the arch sets (`-1 -1`: entry point). */
   dest?: [number, number];
+  /** Stops walking (`no_pass`, or `move_block` with walk). */
+  blocks?: boolean;
+  /** A monster or another living thing. */
+  alive?: boolean;
+  no_pick?: boolean;
+  /** The weight in grams, when the arch sets one. */
+  weight?: number;
 }
 
 export interface ArchIndex {

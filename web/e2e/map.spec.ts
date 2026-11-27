@@ -151,6 +151,26 @@ test.describe("map viewer", () => {
     await loaded(page, "maps/test/start");
   });
 
+  test("lists the map's problems; choosing one inspects its tile", async ({
+    page,
+  }) => {
+    await openMap(page, "maps/test/start");
+    const problems = page.locator("details.problems");
+    await expect(problems.locator("summary")).toHaveText(
+      "Problems: 0 errors, 2 warnings",
+    );
+    await problems.locator("summary").click();
+    await problems.getByRole("button", { name: /tower/ }).click();
+    await expect(inspector(page).getByRole("heading")).toHaveText(/Tile 0, 2/);
+    // The tile's problems are its tooltip.
+    const t = await tile(page, 6, 2, 2);
+    await page.mouse.move(t.x, t.y);
+    await expect(page.locator(".scroll canvas")).toHaveAttribute(
+      "title",
+      /not absolute/,
+    );
+  });
+
   test("double-clicking a neighbouring map goes there, focused", async ({
     page,
   }) => {

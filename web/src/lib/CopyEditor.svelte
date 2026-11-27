@@ -1,6 +1,8 @@
 <script lang="ts">
   import { useShortcuts } from "./shortcuts.svelte";
   import { useCommands, type Command } from "./commands.svelte";
+  import type { Problem } from "./checks";
+  import { summaryOf } from "./checks.svelte";
   import { tick } from "svelte";
   import ArchEditor from "./ArchEditor.svelte";
   import FaceEditor from "./FaceEditor.svelte";
@@ -38,6 +40,8 @@
   let detail = $state<CopyDetail | null>(null);
   let text = $state("");
   let saved = $state("");
+  /** The map's problems, from the map editor's checks. */
+  let mapProblems = $state.raw<Problem[]>([]);
   let message = $state("");
   let busy = $state(false);
   let error = $state<string | null>(null);
@@ -453,8 +457,11 @@
     >
       Save version
     </button>
-    <span class="muted">
-      {dirty ? "Unsaved changes (Ctrl+S saves)" : "All changes saved"}
+    <span class="muted" aria-live="polite">
+      {dirty
+        ? "Unsaved changes (Ctrl+S saves)"
+        : "All changes saved"}{#if isMap && mapProblems.length}
+        · the map has {summaryOf(mapProblems)} (F8 goes to them){/if}
     </span>
   </div>
   {#if error}<p class="error">{error}</p>{/if}
@@ -506,6 +513,7 @@
         focus={tile ?? null}
         onopen={openMap}
         onchange={(t) => (text = t)}
+        onproblems={(p) => (mapProblems = p)}
         oninfo={(i) => (mapInfo = i)}
       />
     </div>

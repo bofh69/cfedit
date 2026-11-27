@@ -19,6 +19,7 @@
   import { useShortcuts } from "./shortcuts.svelte";
   import { useCommands } from "./commands.svelte";
   import { typedTile } from "./palette";
+  import { marksOf, summaryOf, useChecks } from "./checks.svelte";
 
   let {
     path,
@@ -192,6 +193,12 @@
 
   let viewer: ReturnType<typeof MapCanvas> | undefined = $state();
 
+  // The checks the map editor runs, here to see before editing.
+  const checks = useChecks(
+    () => (shown?.kind === "map" ? { map: shown.map, path, index } : null),
+    0,
+  );
+
   useCommands(
     () =>
       editAction
@@ -317,6 +324,7 @@
         commit={at}
         focus={tile ?? null}
         heading={false}
+        problems={marksOf(checks.problems)}
         onfollow={(exit) =>
           go({
             kind: "file",
@@ -325,6 +333,27 @@
               exit.x !== undefined ? { x: exit.x, y: exit.y ?? 0 } : undefined,
           })}
       />
+      {#if checks.problems.length}
+        <details class="problems">
+          <summary>Problems: {summaryOf(checks.problems)}</summary>
+          <ul use:listKeys>
+            {#each checks.problems as p, i (i)}
+              <li>
+                <button
+                  class:error={p.level === "error"}
+                  onclick={() => viewer?.inspect({ x: p.x, y: p.y })}
+                >
+                  <span class="muted">{p.x}, {p.y}</span>
+                  <span class="visually-hidden">
+                    {p.level === "error" ? "Error:" : "Warning:"}
+                  </span>
+                  {p.message}
+                </button>
+              </li>
+            {/each}
+          </ul>
+        </details>
+      {/if}
     {:else if shown.kind === "arch"}
       <ArchEditor text={shown.text} {index} {path} readonly />
     {:else if shown.kind === "face"}
@@ -407,6 +436,35 @@
 {/if}
 
 <style>
+  .problems {
+    margin: 8px 0;
+    font-size: 13px;
+  }
+  .problems ul {
+    list-style: none;
+    margin: 4px 0 0;
+    padding: 0;
+    max-height: 200px;
+    overflow: auto;
+  }
+  .problems button {
+    display: flex;
+    gap: 8px;
+    width: 100%;
+    text-align: left;
+    border: 0;
+    border-left: 3px solid #ff9f0a;
+    background: none;
+    padding: 2px 6px;
+    color: inherit;
+  }
+  .problems button.error {
+    border-left-color: #ff3b30;
+  }
+  .problems button:hover,
+  .problems button:focus-visible {
+    background: var(--panel);
+  }
   .shown {
     position: relative;
   }

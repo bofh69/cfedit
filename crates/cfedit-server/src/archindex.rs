@@ -45,11 +45,39 @@ pub struct ArchInfo {
     /// map's entry point.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dest: Option<[i64; 2]>,
+    /// Stops walking (`no_pass 1`, or `move_block` with `walk` or `all`).
+    /// The editor's checks use it for entry points.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub blocks: bool,
+    /// A monster or another living thing (`alive 1`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub alive: bool,
+    /// Cannot be picked up (`no_pick 1`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub no_pick: bool,
+    /// The weight in grams, when set; an object weighing nothing cannot
+    /// be picked up either.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub weight: Option<i64>,
+}
+
+/// Whether a `move_block` value stops walking: `all` or `walk`, unless
+/// taken away again (`all -walk`).
+fn blocks_walking(v: &str) -> bool {
+    let mut walk = false;
+    for t in v.split_whitespace() {
+        match t {
+            "all" | "walk" => walk = true,
+            "-all" | "-walk" => walk = false,
+            _ => {}
+        }
+    }
+    walk
 }
 
 /// Bump when the serialised index changes shape, so clients holding an
 /// index for the same commit fetch the new one.
-pub const INDEX_FORMAT: u32 = 6;
+pub const INDEX_FORMAT: u32 = 7;
 
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct ArchIndex {
@@ -207,6 +235,11 @@ pub fn add_arches(text: &str, arches: &mut BTreeMap<String, ArchInfo>) -> Vec<St
                             dest: (matches!(o.int_attr("type", 0), 41 | 66)
                                 && (o.attr("hp").is_some() || o.attr("sp").is_some()))
                             .then(|| [o.int_attr("hp", 0), o.int_attr("sp", 0)]),
+                            blocks: o.attr("no_pass").is_some_and(|v| v.trim() == "1")
+                                || o.attr("move_block").is_some_and(blocks_walking),
+                            alive: o.attr("alive").is_some_and(|v| v.trim() == "1"),
+                            no_pick: o.attr("no_pick").is_some_and(|v| v.trim() == "1"),
+                            weight: o.attr("weight").and_then(|w| w.trim().parse().ok()),
                         },
                     );
                     head = Some(o.name.clone());
@@ -289,5 +322,21 @@ mod tests {
         assert_eq!(arches["exit"].kind, Some(66));
         assert_eq!(arches["exit"].dest, Some([-1, -1]));
         assert_eq!(arches["floor"].kind, None);
+    }
+
+    #[test]
+    fn blocking_living_and_pickable() {
+        let mut arches = BTreeMap::new();
+        add_arches(
+            "Object wall\nno_pass 1\nno_pick 1\nend\nObject hedge\nmove_block all -fly_low\nend\nObject gap\nmove_block all -walk\nend\nObject orc\nalive 1\nweight 50000\nend\nObject coin\nweight 10\nend\n",
+            &mut arches,
+        );
+        assert!(arches["wall"].blocks && arches["wall"].no_pick);
+        assert!(arches["hedge"].blocks);
+        assert!(!arches["gap"].blocks);
+        assert!(arches["orc"].alive);
+        assert_eq!(arches["orc"].weight, Some(50000));
+        assert_eq!(arches["coin"].weight, Some(10));
+        assert!(!arches["coin"].no_pick && !arches["coin"].alive);
     }
 }

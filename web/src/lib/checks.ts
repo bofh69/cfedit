@@ -4,6 +4,7 @@
 
 import type { ArchIndex, FaceIndex, MapView, ObjectView } from "./api";
 import { EXIT, TELEPORTER, objectType, resolveMapPath } from "./exits";
+import { MOVES, type TypeSchema } from "./typeschema";
 
 /** Object types, as the server numbers them (typeschema.json). */
 export const T = {
@@ -96,10 +97,139 @@ export interface CheckContext {
    * `wanted` collects the paths asked about, to look up and check again.
    */
   exists: (path: string) => boolean | undefined;
+  /** The object type schema, for the kinds of values; optional. */
+  schema?: TypeSchema | null;
+}
+
+/** Types that only work inside another object (a monster, an item). */
+const INSIDE_ONLY: Record<number, string> = {
+  101: "a spell",
+  116: "an event connector",
+  158: "a disease",
+};
+
+/** Types that do nothing inside another object. */
+const ON_MAP_ONLY: Record<number, string> = {
+  [EXIT]: "an exit",
+  [TELEPORTER]: "a teleporter",
+  [T.GATE]: "a gate",
+  [T.TIMED_GATE]: "a gate",
+  [T.BUTTON]: "a button",
+  [T.HANDLE]: "a lever",
+  [T.PIT]: "a pit",
+  95: "a trapdoor",
+  68: "a shop floor",
+  69: "a shop mat",
+};
+
+/** A creator makes copies of what is inside it: anything may be there. */
+const CREATOR = 42;
+
+const MOVE_WORDS = new Set<string>([...MOVES, "all"]);
+
+/**
+ * Why `value` is not right for a field of `kind`, or null when it is.
+ * `bits` are the known bits of a `bits` field.
+ */
+export function badValue(
+  kind: string,
+  value: string,
+  bits?: [number, string][],
+): string | null {
+  const v = value.trim();
+  switch (kind) {
+    case "int":
+      return /^-?\d+$/.test(v) ? null : "is not a whole number";
+    case "float":
+      return v !== "" && Number.isFinite(Number(v)) ? null : "is not a number";
+    case "bool":
+      return /^-?\d+$/.test(v) ? null : "is not 0 or 1";
+    case "bits": {
+      if (!/^\d+$/.test(v)) return "is not a whole number of 0 or more";
+      const known = (bits ?? []).reduce((a, [b]) => a + b, 0);
+      // Beyond 2^31 the bit operators would wrap.
+      const n = Number(v);
+      return n > 0x7fffffff || (n & ~known) === 0 ? null : "has unknown bits";
+    }
+    case "move":
+      return v
+        .split(/\s+/)
+        .every((w) => /^\d+$/.test(w) || MOVE_WORDS.has(w.replace(/^-/, "")))
+        ? null
+        : "has a movement type that does not exist";
+  }
+  return null;
+}
+
+/**
+ * Problems with an NPC's or magic ear's dialogue in `msg`: once a line
+ * starts with `@match`, the lines that start with @ must be `@match
+ * <words>`, `@reply <word> <text>` or `@question <word> <text>`.
+ */
+export function dialogueProblems(msg: string): string[] {
+  const lines = msg.split(/\r?\n/);
+  if (!lines.some((l) => /^@match\b/.test(l))) return [];
+  const out: string[] = [];
+  let matched = false;
+  let early = false;
+  lines.forEach((line, i) => {
+    const n = i + 1;
+    const m = /^@(\w*)\s*(.*)$/.exec(line);
+    if (!m) {
+      if (!matched && line.trim()) early = true;
+      return;
+    }
+    const [, word, rest] = m as unknown as [string, string, string];
+    if (word === "match") {
+      matched = true;
+      if (!rest.trim()) out.push(`line ${n}: @match has nothing to match`);
+      else if (/^\||\|$|\|\|/.test(rest.trim()))
+        out.push(`line ${n}: @match has an empty choice between the |`);
+    } else if (word === "reply" || word === "question") {
+      if (!matched) out.push(`line ${n}: @${word} before any @match`);
+      else if (!/^\S+\s+\S/.test(rest))
+        out.push(`line ${n}: @${word} needs a word and then the text`);
+    } else out.push(`line ${n}: @${word} is not a dialogue keyword`);
+  });
+  if (early) out.unshift("the text before the first @match is never said");
+  return out;
 }
 
 function attr(o: ObjectView, key: string): string | undefined {
   return o.attrs.find(([k]) => k === key)?.[1]?.trim();
+}
+
+/** A flag: the object's own value, else its arch's. */
+function flag(o: ObjectView, key: string, fromArch: boolean | undefined) {
+  const v = attr(o, key);
+  return v !== undefined ? v === "1" : !!fromArch;
+}
+
+/** Whether an object stops walking: `no_pass`, or `move_block` walk. */
+export function blocksWalking(o: ObjectView, index: ArchIndex | null): boolean {
+  const own = attr(o, "move_block");
+  if (own !== undefined) {
+    let walk = false;
+    for (const t of own.split(/\s+/)) {
+      if (t === "all" || t === "walk") walk = true;
+      else if (t === "-all" || t === "-walk") walk = false;
+    }
+    if (walk) return true;
+  }
+  return flag(o, "no_pass", own === undefined && index?.arches[o.arch]?.blocks);
+}
+
+/** Whether something is alive: a monster, an NPC, a pet. */
+export function isAlive(o: ObjectView, index: ArchIndex | null): boolean {
+  return flag(o, "alive", index?.arches[o.arch]?.alive);
+}
+
+/** Whether a player could pick it up: not `no_pick`, not weightless. */
+export function isPickable(o: ObjectView, index: ArchIndex | null): boolean {
+  const arch = index?.arches[o.arch];
+  if (flag(o, "no_pick", arch?.no_pick) || isAlive(o, index)) return false;
+  const w = Number(attr(o, "weight") ?? arch?.weight ?? 0);
+  return Number.isFinite(w) && w > 0;
 }
 
 /**
@@ -146,6 +276,19 @@ export function checkMap(
         level: "error",
         message: `The entry point (${ex ?? 0}, ${ey ?? 0}) is off the map.`,
       });
+    else {
+      const wall = map.objects.find(
+        (o) => o.x === x && o.y === y && blocksWalking(o, ctx.index),
+      );
+      if (wall)
+        problems.push({
+          x,
+          y,
+          object: map.objects.indexOf(wall),
+          level: "warning",
+          message: `The entry point (${x}, ${y}) is blocked by ${wall.arch}.`,
+        });
+    }
   }
   for (let n = 1; n <= 4; n++) {
     const t = header(`tile_path_${n}`)?.trim();
@@ -172,7 +315,11 @@ export function checkMap(
     { sources: Problem[]; sinks: Problem[]; others: Problem[] }
   >();
 
-  const visit = (o: ObjectView, where: Omit<Problem, "level" | "message">) => {
+  const visit = (
+    o: ObjectView,
+    where: Omit<Problem, "level" | "message">,
+    parentType?: number,
+  ) => {
     const say = (level: Problem["level"], message: string) =>
       problems.push({ ...where, level, message });
     const name = o.arch;
@@ -190,6 +337,36 @@ export function checkMap(
     }
     const type = objectType(o, ctx.index);
     const slaying = attr(o, "slaying");
+
+    // Where it is: on the map, or inside another object.
+    if (where.item === undefined && INSIDE_ONLY[type])
+      say(
+        "error",
+        `${name} is ${INSIDE_ONLY[type]}, which only works inside another object.`,
+      );
+    else if (where.item !== undefined && parentType !== CREATOR) {
+      const what =
+        ON_MAP_ONLY[type] ??
+        (ctx.index?.arches[o.arch]?.is_floor ? "a floor" : undefined);
+      if (what)
+        say(
+          "warning",
+          `${name} is ${what}, which does nothing inside another object.`,
+        );
+    }
+
+    // The kinds of its values.
+    const fields = ctx.schema?.fields;
+    if (fields)
+      for (const [k, v] of o.attrs) {
+        const f = fields[k] ?? fields[k.toLowerCase()];
+        const why = f && badValue(f.kind, v, f.bits);
+        if (why) say("warning", `${name}: ${k} “${v}” ${why}.`);
+      }
+
+    if (o.msg !== undefined)
+      for (const d of dialogueProblems(o.msg))
+        say("warning", `${name}: in its dialogue, ${d}.`);
 
     if (type === EXIT || type === TELEPORTER) {
       if (!slaying) {
@@ -234,6 +411,11 @@ export function checkMap(
     if (c && where.item === undefined) {
       const w = wires.get(c) ?? { sources: [], sinks: [], others: [] };
       const p: Problem = { ...where, level: "warning", message: "" };
+      if (isPickable(o, ctx.index))
+        say(
+          "warning",
+          `${name}: connected ${c} on an item that can be picked up; it stops working once taken.`,
+        );
       if (SOURCES.has(type)) w.sources.push(p);
       else if (SINKS.has(type)) w.sinks.push(p);
       else w.others.push(p);
@@ -245,11 +427,30 @@ export function checkMap(
       );
 
     o.inventory?.forEach((it, i) =>
-      visit(it, { ...where, item: [...(where.item ?? []), i] }),
+      visit(it, { ...where, item: [...(where.item ?? []), i] }, type),
     );
   };
 
   map.objects.forEach((o, i) => visit(o, { x: o.x, y: o.y, object: i }));
+
+  // ── More than one monster on a tile ───────────────────────────────
+  const living = new Map<string, number[]>();
+  map.objects.forEach((o, i) => {
+    if (!isAlive(o, ctx.index)) return;
+    const k = `${o.x},${o.y}`;
+    living.set(k, [...(living.get(k) ?? []), i]);
+  });
+  for (const ids of living.values())
+    for (const i of ids.slice(1)) {
+      const o = map.objects[i]!;
+      problems.push({
+        x: o.x,
+        y: o.y,
+        object: i,
+        level: "warning",
+        message: `${o.arch}: another monster (${map.objects[ids[0]!]!.arch}) is on this tile already.`,
+      });
+    }
 
   // ── Connections ───────────────────────────────────────────────────
   for (const [c, w] of [...wires].sort(([a], [b]) => a.localeCompare(b))) {

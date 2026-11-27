@@ -18,14 +18,7 @@
   import { typedTile } from "./palette";
   import ViewMenu from "./ViewMenu.svelte";
   import { isTiled } from "./neighbours";
-  import {
-    copyOverlay,
-    faceIndex,
-    faceUrl,
-    saveCopyOverlay,
-    type ArchIndex,
-    type FaceIndex,
-  } from "./api";
+  import { copyOverlay, faceUrl, saveCopyOverlay, type ArchIndex } from "./api";
   import {
     buildProblem,
     byTile,
@@ -111,8 +104,8 @@
   } from "./library.svelte";
   import { ATTR_NAME, MapDocument, MapObject } from "./mapdoc";
   import type { TileEvent } from "./tiles";
-  import { checkMap, type Problem } from "./checks";
-  import { fileExists } from "./neighbours";
+  import type { Problem } from "./checks";
+  import { marksOf, summaryOf, useChecks } from "./checks.svelte";
 
   let {
     text,
@@ -124,6 +117,7 @@
     focus = null,
     onopen,
     onchange,
+    onproblems,
     oninfo,
   }: {
     text: string;
@@ -141,6 +135,8 @@
     onopen?: (path: string, tile?: { x: number; y: number }) => void;
     /** Called with the new file text after each edit. */
     onchange?: (text: string) => void;
+    /** The map's problems, each time the checks run. */
+    onproblems?: (problems: Problem[]) => void;
     /** Called with the map's name, size and object count when they change. */
     oninfo?: (info: MapInfo) => void;
   } = $props();
@@ -510,63 +506,13 @@
   let failed = $state.raw<{ x: number; y: number }[]>([]);
 
   // ── Checks ────────────────────────────────────────────────────────
-  // Run a moment after each edit; maps that exits and tile paths lead to
-  // are looked up as they come, and the checks run again.
-  let faces = $state.raw<FaceIndex | null>(null);
-  void faceIndex().then((f) => (faces = f));
-  let mapsKnown = $state.raw<Record<string, boolean>>({});
-  let problems = $state.raw<Problem[]>([]);
-  $effect(() => {
-    const v = view;
-    const f = faces;
-    const known = mapsKnown;
-    if (!v || !path) {
-      problems = [];
-      return;
-    }
-    const timer = setTimeout(() => {
-      const r = checkMap(v, {
-        index,
-        faces: f,
-        path,
-        exists: (p) => known[p],
-      });
-      problems = r.problems;
-      for (const p of r.wanted)
-        void fileExists(p).then(
-          (ok) => (mapsKnown = { ...mapsKnown, [p]: ok }),
-        );
-    }, 250);
-    return () => clearTimeout(timer);
-  });
-  /** The problems as tile marks, with each tile's problems as its tooltip. */
-  const problemMarks = $derived.by(() => {
-    const byTile = new Map<
-      string,
-      { x: number; y: number; error: boolean; text: string }
-    >();
-    for (const p of problems) {
-      const k = `${p.x},${p.y}`;
-      const t = byTile.get(k);
-      if (t) {
-        t.error ||= p.level === "error";
-        t.text += `\n${p.message}`;
-      } else
-        byTile.set(k, {
-          x: p.x,
-          y: p.y,
-          error: p.level === "error",
-          text: p.message,
-        });
-    }
-    return [...byTile.values()];
-  });
-  const problemSummary = $derived.by(() => {
-    if (problems.length === 0) return "none found";
-    const n = (k: number, what: string) => `${k} ${what}${k === 1 ? "" : "s"}`;
-    const errors = problems.filter((p) => p.level === "error").length;
-    return `${n(errors, "error")}, ${n(problems.length - errors, "warning")}`;
-  });
+  const checks = useChecks(() =>
+    view && path ? { map: view, path, index } : null,
+  );
+  const problems = $derived(checks.problems);
+  const problemMarks = $derived(marksOf(problems));
+  const problemSummary = $derived(summaryOf(problems));
+  $effect(() => onproblems?.(problems));
   /** The problem last gone to with F8, for the next one. */
   let problemAt = -1;
 

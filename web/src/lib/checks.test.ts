@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ArchIndex, FaceIndex, MapView, ObjectView } from "./api";
-import { checkMap, type CheckContext } from "./checks";
+import { checkMap, dialogueProblems, type CheckContext } from "./checks";
+import type { TypeSchema } from "./typeschema";
 
 const index: ArchIndex = {
   commit: "c",
@@ -126,18 +127,102 @@ describe("checkMap", () => {
         3,
         [["carrying", "100"]],
         [
-          o("grass", 0, 0),
+          o("chest", 0, 0),
           o("nosuch", 0, 0),
-          o("button", 0, 0, [["connected", "4"]]),
+          o("key", 0, 0, [
+            ["slaying", "crypt"],
+            ["connected", "4"],
+          ]),
         ],
       ),
     ]);
     expect(messages(r)).toEqual([
       "2,3 warning: chest: carrying is set, but the server works it out from the inventory.",
       "2,3 error: There is no arch called “nosuch”.",
-      "2,3 warning: button: connected 4 inside another object does nothing.",
+      "2,3 warning: key: connected 4 inside another object does nothing.",
     ]);
     expect(r.problems[1]!.item).toEqual([1]);
+  });
+
+  it("knows what belongs inside objects and what on the map", () => {
+    const idx: ArchIndex = {
+      ...index,
+      arches: {
+        ...index.arches,
+        spell: { type: 101 },
+        creator: { type: 42 },
+      },
+    };
+    const r = check(
+      [
+        o("spell", 0, 0),
+        o(
+          "chest",
+          1,
+          0,
+          [],
+          [o("spell", 0, 0), o("door", 0, 0), o("grass", 0, 0)],
+        ),
+        o("creator", 2, 0, [], [o("door", 0, 0)]),
+      ],
+      [],
+      { index: idx },
+    );
+    expect(messages(r)).toEqual([
+      "0,0 error: spell is a spell, which only works inside another object.",
+      "1,0 warning: door is an exit, which does nothing inside another object.",
+      "1,0 warning: door: the exit leads nowhere (no slaying).",
+      "1,0 warning: grass is a floor, which does nothing inside another object.",
+      "2,0 warning: door: the exit leads nowhere (no slaying).",
+    ]);
+  });
+
+  it("checks the kinds of values against the type schema", () => {
+    const schema = {
+      source: "",
+      types: [],
+      texts: [],
+      fields: {
+        hp: { kind: "int" },
+        speed: { kind: "float" },
+        no_pick: { kind: "bool" },
+        attacktype: {
+          kind: "bits",
+          bits: [
+            [1, "physical"],
+            [2, "magic"],
+          ],
+        },
+        move_block: { kind: "move" },
+      },
+    } as unknown as TypeSchema;
+    const r = check(
+      [
+        o("grass", 0, 0, [
+          ["hp", "12"],
+          ["speed", "0.5"],
+          ["no_pick", "1"],
+          ["attacktype", "3"],
+          ["move_block", "all -fly_low"],
+        ]),
+        o("grass", 1, 0, [
+          ["hp", "lots"],
+          ["speed", "fast"],
+          ["no_pick", "yes"],
+          ["attacktype", "5"],
+          ["move_block", "walk hop"],
+        ]),
+      ],
+      [],
+      { schema },
+    );
+    expect(messages(r)).toEqual([
+      "1,0 warning: grass: hp “lots” is not a whole number.",
+      "1,0 warning: grass: speed “fast” is not a number.",
+      "1,0 warning: grass: no_pick “yes” is not 0 or 1.",
+      "1,0 warning: grass: attacktype “5” has unknown bits.",
+      "1,0 warning: grass: move_block “walk hop” has a movement type that does not exist.",
+    ]);
   });
 
   it("checks the header: difficulty, entry point and tile paths", () => {
@@ -156,6 +241,88 @@ describe("checkMap", () => {
       "0,0 error: The difficulty is not a whole number of 0 or more: “-2”.",
       "0,0 error: The entry point (9, 1) is off the map.",
       "0,0 error: tile_path_4: there is no map maps/a/gone.",
+    ]);
+  });
+});
+
+describe("checks that need the arch's flags", () => {
+  const idx: ArchIndex = {
+    ...index,
+    arches: {
+      ...index.arches,
+      wall: { blocks: true, no_pick: true },
+      orc: { alive: true, weight: 50000 },
+      coin: { weight: 10 },
+      lever: { type: 93, no_pick: true },
+    },
+  };
+  const run = (objects: ObjectView[], header: [string, string][] = []) =>
+    messages(check(objects, header, { index: idx }));
+
+  it("finds an entry point on a blocked tile", () => {
+    expect(
+      run(
+        [o("wall", 1, 1)],
+        [
+          ["enter_x", "1"],
+          ["enter_y", "1"],
+        ],
+      ),
+    ).toEqual(["1,1 warning: The entry point (1, 1) is blocked by wall."]);
+    // A wall made passable on the map does not block.
+    expect(
+      run(
+        [o("wall", 1, 1, [["no_pass", "0"]])],
+        [
+          ["enter_x", "1"],
+          ["enter_y", "1"],
+        ],
+      ),
+    ).toEqual([]);
+  });
+
+  it("finds two monsters on one tile", () => {
+    expect(run([o("orc", 2, 2), o("orc", 2, 2), o("orc", 3, 2)])).toEqual([
+      "2,2 warning: orc: another monster (orc) is on this tile already.",
+    ]);
+  });
+
+  it("finds connected on items that can be picked up", () => {
+    expect(
+      run([
+        o("lever", 0, 0, [["connected", "5"]]),
+        o("coin", 1, 0, [["connected", "5"]]),
+        o("coin", 2, 0, [
+          ["connected", "5"],
+          ["no_pick", "1"],
+        ]),
+      ]),
+    ).toEqual([
+      "1,0 warning: coin: connected 5 on an item that can be picked up; it stops working once taken.",
+    ]);
+  });
+});
+
+describe("dialogueProblems", () => {
+  it("accepts a good dialogue, and plain text", () => {
+    expect(
+      dialogueProblems(
+        "@match hello|hi\nWelcome!\n@reply quest Tell me of the quest\n@match *\nWhat?",
+      ),
+    ).toEqual([]);
+    expect(dialogueProblems("Just a sign.\n@ the end")).toEqual([]);
+  });
+  it("finds mistakes", () => {
+    expect(
+      dialogueProblems(
+        "Never said\n@match\n@match a||b\n@reply\n@matc x\n@match y",
+      ),
+    ).toEqual([
+      "the text before the first @match is never said",
+      "line 2: @match has nothing to match",
+      "line 3: @match has an empty choice between the |",
+      "line 4: @reply needs a word and then the text",
+      "line 5: @matc is not a dialogue keyword",
     ]);
   });
 });

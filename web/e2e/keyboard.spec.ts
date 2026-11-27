@@ -592,6 +592,10 @@ test("the map's problems are listed, marked and gone to with F8", async ({
   // The fixture's exits use relative paths: a warning each, the door at
   // 2,2 and the tower at 0,2.
   await expect(panel.locator("h3")).toContainText("0 errors, 2 warnings");
+  // The save status says so too.
+  await expect(
+    page.getByText(/the map has 0 errors, 2 warnings/),
+  ).toBeVisible();
   const tiles = page.locator(".tiles h3");
 
   await press(page, "F8");

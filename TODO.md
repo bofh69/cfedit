@@ -113,8 +113,8 @@ From a survey of Gridarta's Crossfire editor
 they are noted. The phases are in order of value: correctness first,
 convenience later. Split `MapEditor.svelte` before phases 6 and 7.
 
-- [ ] **1. Checking.** Validators in a shared module (`checks.ts`), run
-      a moment after every edit in the map editor:
+- [x] **1. Checking.** Validators in a shared module (`checks.ts`), run
+      a moment after every edit in the map editor, and in the viewer:
   - [x] connections without sources or without sinks (also "dangling
         connections" above);
   - [x] exits with no target or to a map that does not exist; exit paths
@@ -122,25 +122,25 @@ convenience later. Split `MapEditor.svelte` before phases 6 and 7.
   - [x] arches, faces and animations that do not exist;
   - [x] `slaying` not set (or left as `set_individual_value`) on special
         keys, locked doors and altars;
-  - [x] map difficulty out of range; an entry point off the map; tile
-        paths that do not exist;
-  - [ ] an entry point on a blocked tile (needs `no_pass` and the like in
-        the arch index);
-  - [ ] the same monster twice on a tile (needs `alive` in the arch
-        index);
-  - [x] `carrying` on an object that has an inventory;
-  - [x] `connected` on items inside other objects;
-  - [ ] `connected` on pickable items (needs `no_pick` and `weight` in
-        the arch index);
-  - [ ] the checks again on save, with a note in the save status, and in
-        the viewer;
-  - [ ] objects where the type schema does not allow them (on the map or
-        in an inventory); values out of range;
-  - [ ] NPC `@match` dialogue syntax in `msg`;
+  - [x] map difficulty out of range; an entry point off the map or
+        blocked (the arch index now has `blocks`, `alive`, `no_pick` and
+        `weight`); tile paths that do not exist;
+  - [x] more than one monster on a tile; `carrying` on an object that has
+        an inventory;
+  - [x] `connected` on items that can be picked up, or inside other
+        objects;
+  - [x] objects where they do nothing: spells, events and diseases on the
+        map, exits, gates, buttons, floors and the like inside objects
+        (anything goes inside a creator); values of the wrong kind for
+        the type schema (whole numbers, numbers, flags, bits, movement);
+  - [x] NPC `@match` dialogue syntax in `msg`;
   - [x] a Problems panel: choosing one selects its tile and object (or
         inventory item), F8 and Shift+F8 go to the next and previous;
         marks on the map tiles with problems, the problems in the tile's
-        tooltip, and read out with the tile to screen readers.
+        tooltip, and read out with the tile to screen readers; the save
+        status names them; the viewer lists them too.
+  - [ ] value ranges: the type schema has none yet (it would need them
+        from the server's documentation).
 - [ ] **2. Map overviews**, as tabs next to the tile list:
   - [ ] Connections: each `connected` number and the objects that share
         it (the "show `connected` numbers" item);

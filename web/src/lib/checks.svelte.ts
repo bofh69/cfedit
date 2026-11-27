@@ -1,0 +1,99 @@
+// Runs the map checks (checks.ts) for a view or the editor: a moment after
+// the map changes, looking up the maps that exits and tile paths lead to
+// as they come up, and running again when the answers are in.
+
+import { faceIndex, type ArchIndex, type FaceIndex, type MapView } from "./api";
+import { checkMap, type Problem } from "./checks";
+import { fileExists } from "./neighbours";
+import { loadSchema, type TypeSchema } from "./typeschema";
+
+let faces = $state.raw<FaceIndex | null>(null);
+let schema = $state.raw<TypeSchema | null>(null);
+let asked = false;
+let known = $state.raw<Record<string, boolean>>({});
+
+/** A tile's problems: a corner mark, and the messages as its tooltip. */
+export interface ProblemMark {
+  x: number;
+  y: number;
+  error: boolean;
+  text: string;
+}
+
+/** The problems by tile, for MapCanvas's `problems`. */
+export function marksOf(problems: Problem[]): ProblemMark[] {
+  const byTile = new Map<string, ProblemMark>();
+  for (const p of problems) {
+    const k = `${p.x},${p.y}`;
+    const t = byTile.get(k);
+    if (t) {
+      t.error ||= p.level === "error";
+      t.text += `\n${p.message}`;
+    } else
+      byTile.set(k, {
+        x: p.x,
+        y: p.y,
+        error: p.level === "error",
+        text: p.message,
+      });
+  }
+  return [...byTile.values()];
+}
+
+/** "2 errors, 1 warning", or "none found". */
+export function summaryOf(problems: Problem[]): string {
+  if (problems.length === 0) return "none found";
+  const n = (k: number, what: string) => `${k} ${what}${k === 1 ? "" : "s"}`;
+  const errors = problems.filter((p) => p.level === "error").length;
+  return `${n(errors, "error")}, ${n(problems.length - errors, "warning")}`;
+}
+
+/**
+ * Checks the map `get` returns while the calling component is shown;
+ * `problems` follows it. `delay` is how long the map must stay unchanged.
+ */
+export function useChecks(
+  get: () => { map: MapView; path: string; index: ArchIndex | null } | null,
+  delay = 250,
+): { readonly problems: Problem[] } {
+  if (!asked) {
+    asked = true;
+    void faceIndex().then((f) => (faces = f));
+    loadSchema()
+      .then((s) => (schema = s))
+      .catch(() => {
+        // Checked without the value kinds.
+      });
+  }
+  let problems = $state.raw<Problem[]>([]);
+  $effect(() => {
+    const it = get();
+    const f = faces;
+    const s = schema;
+    const k = known;
+    if (!it) {
+      problems = [];
+      return;
+    }
+    const timer = setTimeout(() => {
+      const r = checkMap(it.map, {
+        index: it.index,
+        faces: f,
+        schema: s,
+        path: it.path,
+        exists: (p) => k[p],
+      });
+      problems = r.problems;
+      for (const p of r.wanted)
+        void fileExists(p).then((ok) => {
+          if (known[p] !== ok) known = { ...known, [p]: ok };
+        });
+    }, delay);
+    return () => clearTimeout(timer);
+  });
+  return {
+    get problems() {
+      return problems;
+    },
+  };
+}
