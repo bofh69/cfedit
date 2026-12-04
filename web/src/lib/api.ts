@@ -117,6 +117,18 @@ export interface ArchInfo {
   no_pick?: boolean;
   /** The weight in grams, when the arch sets one. */
   weight?: number;
+  /** The treasure list objects of this arch get. */
+  randomitems?: string;
+}
+
+/** A treasure list in the arch repository. */
+export interface TreasureInfo {
+  /** The `.trs` file that defines it, in the arch repository. */
+  file: string;
+  /** A `treasureone` list. */
+  one?: boolean;
+  /** The lists its entries name. */
+  lists?: string[];
 }
 
 export interface ArchIndex {
@@ -126,6 +138,8 @@ export interface ArchIndex {
   animations: Record<string, string>;
   /** Face name to its smoothing sprite sheet. */
   smooth_faces: Record<string, string>;
+  /** Treasure list name to where it is and what it uses (newer servers). */
+  treasures?: Record<string, TreasureInfo>;
 }
 
 /** The arch index, or `null` when the server has no arch repository. */

@@ -59,6 +59,22 @@ pub struct ArchInfo {
     /// be picked up either.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub weight: Option<i64>,
+    /// The treasure list objects of this arch get (`randomitems`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub randomitems: Option<String>,
+}
+
+/// A treasure list from a `.trs` file.
+#[derive(Debug, Clone, Serialize, Default, PartialEq, Eq)]
+pub struct TreasureInfo {
+    /// The `.trs` file that defines it.
+    pub file: String,
+    /// A `treasureone` list (one entry is picked), not `treasure`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub one: bool,
+    /// The lists its entries name (`list NAME`), each once, in order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub lists: Vec<String>,
 }
 
 /// Whether a `move_block` value stops walking: `all` or `walk`, unless
@@ -77,7 +93,7 @@ fn blocks_walking(v: &str) -> bool {
 
 /// Bump when the serialised index changes shape, so clients holding an
 /// index for the same commit fetch the new one.
-pub const INDEX_FORMAT: u32 = 7;
+pub const INDEX_FORMAT: u32 = 8;
 
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct ArchIndex {
@@ -91,6 +107,8 @@ pub struct ArchIndex {
     /// Face name to the sprite sheet used to blend it onto neighbours
     /// (`smoothface` in `.face` files).
     pub smooth_faces: BTreeMap<String, String>,
+    /// Treasure list name to where it is defined and the lists it uses.
+    pub treasures: BTreeMap<String, TreasureInfo>,
     /// Face name to image path in the arch repository.
     #[serde(skip)]
     pub faces: BTreeMap<String, String>,
@@ -240,6 +258,10 @@ pub fn add_arches(text: &str, arches: &mut BTreeMap<String, ArchInfo>) -> Vec<St
                             alive: o.attr("alive").is_some_and(|v| v.trim() == "1"),
                             no_pick: o.attr("no_pick").is_some_and(|v| v.trim() == "1"),
                             weight: o.attr("weight").and_then(|w| w.trim().parse().ok()),
+                            randomitems: o
+                                .attr("randomitems")
+                                .map(|v| v.trim().to_string())
+                                .filter(|v| !v.is_empty()),
                         },
                     );
                     head = Some(o.name.clone());
@@ -251,6 +273,40 @@ pub fn add_arches(text: &str, arches: &mut BTreeMap<String, ArchInfo>) -> Vec<St
         }
     }
     names
+}
+
+/// Adds the treasure lists defined in a `.trs` file: `treasure NAME` or
+/// `treasureone NAME` starts a list, and its `list NAME` lines (in any
+/// branch) are the lists it uses. Only names are read; the editor parses
+/// the file properly.
+pub fn add_treasure_file(path: &str, text: &str, out: &mut BTreeMap<String, TreasureInfo>) {
+    let mut current: Option<String> = None;
+    for line in text.lines() {
+        let line = line.trim();
+        let (key, value) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+        let value = value.trim();
+        match key {
+            "treasure" | "treasureone" if !value.is_empty() => {
+                out.insert(
+                    value.to_string(),
+                    TreasureInfo {
+                        file: path.to_string(),
+                        one: key == "treasureone",
+                        lists: Vec::new(),
+                    },
+                );
+                current = Some(value.to_string());
+            }
+            "list" if !value.is_empty() => {
+                if let Some(t) = current.as_ref().and_then(|c| out.get_mut(c))
+                    && !t.lists.iter().any(|l| l == value)
+                {
+                    t.lists.push(value.to_string());
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 #[cfg(test)]
@@ -305,6 +361,25 @@ mod tests {
     }
 
     #[test]
+    fn treasure_file() {
+        let mut t = BTreeMap::new();
+        add_treasure_file(
+            "shop/a.trs",
+            "##\ntreasureone shop\n\tlist weapons\n\t\tchance 9\nmore\n\tarch bow\n\tyes\n\t\tlist weapons\n\tend\nmore\n\tlist ammo\nend\n\ntreasure weapons\n\tarch sword\nend\n",
+            &mut t,
+        );
+        assert_eq!(
+            t["shop"],
+            TreasureInfo {
+                file: "shop/a.trs".into(),
+                one: true,
+                lists: vec!["weapons".into(), "ammo".into()],
+            }
+        );
+        assert!(!t["weapons"].one && t["weapons"].lists.is_empty());
+    }
+
+    #[test]
     fn multipart_bounds() {
         let mut arches = BTreeMap::new();
         add_arches(
@@ -322,6 +397,17 @@ mod tests {
         assert_eq!(arches["exit"].kind, Some(66));
         assert_eq!(arches["exit"].dest, Some([-1, -1]));
         assert_eq!(arches["floor"].kind, None);
+    }
+
+    #[test]
+    fn random_items() {
+        let mut arches = BTreeMap::new();
+        add_arches(
+            "Object orc\nrandomitems orc\nend\nObject rock\nend\n",
+            &mut arches,
+        );
+        assert_eq!(arches["orc"].randomitems.as_deref(), Some("orc"));
+        assert_eq!(arches["rock"].randomitems, None);
     }
 
     #[test]

@@ -358,7 +358,7 @@ async fn arch_index(state: &AppState) -> ApiResult<Arc<ArchIndex>> {
     let files = repo.list_tree(&head).await?;
     let wanted: Vec<String> = files
         .iter()
-        .filter(|p| p.ends_with(".arc") || p.ends_with(".face"))
+        .filter(|p| p.ends_with(".arc") || p.ends_with(".face") || p.ends_with(".trs"))
         .cloned()
         .collect();
     let contents = repo.read_many(&head, &wanted).await?;
@@ -379,6 +379,8 @@ async fn arch_index(state: &AppState) -> ApiResult<Arc<ArchIndex>> {
                 for name in archindex::add_arches(&text, &mut index.arches) {
                     index.sources.insert(name, path.clone());
                 }
+            } else if path.ends_with(".trs") {
+                archindex::add_treasure_file(path, &text, &mut index.treasures);
             } else {
                 archindex::add_face_file(
                     path,
@@ -399,11 +401,12 @@ async fn arch_index(state: &AppState) -> ApiResult<Arc<ArchIndex>> {
         )
     })?;
     tracing::info!(
-        "arch index for {}: {} arches, {} faces, {} animations in {:?}",
+        "arch index for {}: {} arches, {} faces, {} animations, {} treasure lists in {:?}",
         index.commit,
         index.arches.len(),
         index.faces.len(),
         index.animations.len(),
+        index.treasures.len(),
         started.elapsed()
     );
     let index = Arc::new(index);
