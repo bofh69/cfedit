@@ -66,6 +66,11 @@
         : null,
   );
   const changedUpstream = $derived(detail?.changed_in_git === true);
+  /**
+   * You may no longer change this copy (you lost `edit` on its path): it
+   * is shown read-only, and only Discard is left.
+   */
+  const locked = $derived(detail !== null && !detail.can_edit);
 
   /**
    * The copy `detail` belongs to. The old copy stays in place until the
@@ -155,7 +160,7 @@
   }
 
   function save() {
-    if (!detail?.current || !dirty || busy) return;
+    if (!detail?.current || !dirty || busy || locked) return;
     const current = detail.current.number;
     // What is sent; edits made while the save is on its way stay.
     const sent = text;
@@ -169,6 +174,7 @@
   }
 
   function restore(number: number) {
+    if (locked) return;
     if (
       dirty &&
       !confirm("Discard your unsaved edits and restore this version?")
@@ -182,6 +188,7 @@
   }
 
   function bringIn() {
+    if (locked) return;
     if (dirty) {
       alert("Save your changes first, then bring in the changes from git.");
       return;
@@ -246,7 +253,11 @@
   let formUndo = $state.raw<string[]>([]);
   let formRedo = $state.raw<string[]>([]);
   const formShown = $derived(
-    formKind !== null && !isMap && mode === "map" && viewing === null,
+    formKind !== null &&
+      !isMap &&
+      mode === "map" &&
+      viewing === null &&
+      !locked,
   );
 
   function formChange(t: string) {
@@ -276,7 +287,9 @@
     {
       title: "Editing a copy",
       keys: [
-        ["Ctrl+S", "Save a version"],
+        ...(locked
+          ? []
+          : ([["Ctrl+S", "Save a version"]] as [string, string][])),
         ...((isMap || formKind) && viewing === null
           ? ([
               ["Ctrl+E", `Switch between ${isMap ? "Map" : "Form"} and Text`],
@@ -324,20 +337,28 @@
 
   useCommands(() => {
     const g = "Editing a copy";
-    const out: Command[] = [
-      { label: "Save a version", group: g, keys: "Ctrl+S", run: saveFromKeys },
-    ];
+    const out: Command[] = locked
+      ? []
+      : [
+          {
+            label: "Save a version",
+            group: g,
+            keys: "Ctrl+S",
+            run: saveFromKeys,
+          },
+        ];
+    const as = locked ? "Show as" : "Edit as";
     if ((isMap || formKind) && viewing === null)
       out.push(
         mode === "map"
           ? {
-              label: "Edit as text",
+              label: `${as} text`,
               group: g,
               keys: "Ctrl+E",
               run: () => switchMode("text"),
             }
           : {
-              label: isMap ? "Edit as a map" : "Edit as a form",
+              label: `${as} ${isMap ? "a map" : "a form"}`,
               group: g,
               keys: "Ctrl+E",
               run: () => switchMode("map"),
@@ -408,9 +429,11 @@
         This file has changed in git since you started this copy (now at
         <code>{detail.latest_commit?.slice(0, 9)}</code>).
       </p>
-      <button onclick={bringIn} disabled={busy}>
-        Bring in changes from git
-      </button>
+      {#if !locked}
+        <button onclick={bringIn} disabled={busy}>
+          Bring in changes from git
+        </button>
+      {/if}
     </div>
   {/if}
   {#if conflict}
@@ -442,36 +465,52 @@
     </p>
   {/if}
 
-  <div class="savebar">
-    <input
-      type="text"
-      placeholder="What did you change? (optional)"
-      bind:value={message}
-      disabled={busy || viewing !== null}
-      aria-label="Version message"
-    />
-    <button
-      class="primary"
-      onclick={save}
-      disabled={!dirty || busy || viewing !== null}
-    >
-      Save version
-    </button>
-    <span class="muted" aria-live="polite">
-      {dirty
-        ? "Unsaved changes (Ctrl+S saves)"
-        : "All changes saved"}{#if isMap && mapProblems.length}
-        · the map has {summaryOf(mapProblems)} (F8 goes to them){/if}
-    </span>
-  </div>
+  {#if locked}
+    <div class="warn-box" role="status">
+      <p>
+        You no longer have edit access to {detail.path}, so this copy is
+        read-only. You can still look at it and discard it.
+      </p>
+    </div>
+    {#if isMap && mapProblems.length}
+      <p class="muted">
+        The map has {summaryOf(mapProblems)} (F8 goes to them).
+      </p>
+    {/if}
+  {:else}
+    <div class="savebar">
+      <input
+        type="text"
+        placeholder="What did you change? (optional)"
+        bind:value={message}
+        disabled={busy || viewing !== null}
+        aria-label="Version message"
+      />
+      <button
+        class="primary"
+        onclick={save}
+        disabled={!dirty || busy || viewing !== null}
+      >
+        Save version
+      </button>
+      <span class="muted" aria-live="polite">
+        {dirty
+          ? "Unsaved changes (Ctrl+S saves)"
+          : "All changes saved"}{#if isMap && mapProblems.length}
+          · the map has {summaryOf(mapProblems)} (F8 goes to them){/if}
+      </span>
+    </div>
+  {/if}
   {#if error}<p class="error">{error}</p>{/if}
 
   {#if viewing}
     <p class="viewing">
       Looking at version {viewing.number} (read-only).
-      <button onclick={() => restore(viewing!.number)} disabled={busy}>
-        Restore this version
-      </button>
+      {#if !locked}
+        <button onclick={() => restore(viewing!.number)} disabled={busy}>
+          Restore this version
+        </button>
+      {/if}
       <button onclick={() => (viewing = null)}>Back to current</button>
     </p>
   {/if}
@@ -480,7 +519,7 @@
     <div
       class="modes"
       role="group"
-      aria-label="Edit as"
+      aria-label={locked ? "Show as" : "Edit as"}
       use:listKeys={{ grid: true }}
     >
       <button
@@ -507,6 +546,7 @@
       <MapEditor
         {text}
         {index}
+        readonly={locked}
         active={mode === "map" && viewing === null}
         path={detail.path}
         copyId={detail.id}
@@ -556,14 +596,14 @@
         text={viewing ? viewing.text : text}
         path={detail.path}
         {index}
-        readonly={viewing !== null}
+        readonly={viewing !== null || locked}
         onchange={formChange}
       />
     {:else}
       <FaceEditor
         text={viewing ? viewing.text : text}
         {index}
-        readonly={viewing !== null}
+        readonly={viewing !== null || locked}
         onchange={formChange}
       />
     {/if}
@@ -573,7 +613,7 @@
       spellcheck="false"
       value={viewing ? viewing.text : text}
       oninput={(e) => (text = e.currentTarget.value)}
-      readonly={viewing !== null}
+      readonly={viewing !== null || locked}
       aria-label="File text"></textarea>
   {/if}
 
@@ -597,13 +637,15 @@
               >
                 View
               </button>
-              <button
-                class="link"
-                onclick={() => restore(v.number)}
-                disabled={busy}
-              >
-                Restore
-              </button>
+              {#if !locked}
+                <button
+                  class="link"
+                  onclick={() => restore(v.number)}
+                  disabled={busy}
+                >
+                  Restore
+                </button>
+              {/if}
             {/if}
           </td>
         </tr>

@@ -41,6 +41,9 @@
         <button
           class:selected={c.id === selected}
           onclick={() => go({ kind: "copy", id: c.id })}
+          title={c.can_edit
+            ? undefined
+            : "You no longer have edit access to this file"}
         >
           <span class="path">{c.path}</span>
           <span class="meta">
@@ -48,6 +51,7 @@
               .slice(0, 16)
               .replace("T", " ")}
             {#if c.state !== "open"}· {c.state.replace("_", " ")}{/if}
+            {#if !c.can_edit}· read-only{/if}
           </span>
         </button>
       </li>

@@ -159,6 +159,11 @@ export interface CopyInfo {
   created_at: string;
   updated_at: string;
   current?: VersionInfo;
+  /**
+   * Whether you may change the copy: it is yours and you still have
+   * `edit` on its path. Shown read-only otherwise.
+   */
+  can_edit: boolean;
 }
 
 export interface CopyDetail extends CopyInfo {

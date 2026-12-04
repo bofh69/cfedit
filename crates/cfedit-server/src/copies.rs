@@ -118,6 +118,11 @@ pub struct CopyInfo {
     /// The current (highest-numbered) version.
     #[sqlx(skip)]
     pub current: Option<VersionInfo>,
+    /// Whether the user asking may change the copy: it is theirs and they
+    /// still have `edit` on its path. The client shows the copy read-only
+    /// otherwise (the server checks again on every change).
+    #[sqlx(skip)]
+    pub can_edit: bool,
 }
 
 impl From<sqlx::Error> for ApiError {
@@ -170,11 +175,18 @@ async fn load_copy(
     if !mine && !(usage == Use::Look && user.is_admin) {
         return Err(not_found());
     }
+    let access = user.access(state).await?;
     if usage == Use::Change {
-        user.require(state, &copy.path, Permission::Edit).await?;
+        crate::auth::require(&access, &copy.path, Permission::Edit)?;
     }
+    copy.can_edit = mine && can_edit(&access, &copy.path);
     copy.current = current_version(state, id).await?;
     Ok(copy)
+}
+
+/// Whether `access` lets its user change a copy of `path`.
+fn can_edit(access: &crate::access::Access, path: &str) -> bool {
+    access.can(path, Permission::Read) && access.can(path, Permission::Edit)
 }
 
 #[derive(sqlx::FromRow)]
@@ -372,8 +384,10 @@ async fn list(
     .bind(user.id)
     .fetch_all(&state.store.pool)
     .await?;
+    let access = user.access(&state).await?;
     for c in &mut copies {
         c.current = current_version(&state, c.id).await?;
+        c.can_edit = can_edit(&access, &c.path);
     }
     Ok(Json(copies))
 }

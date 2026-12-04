@@ -367,6 +367,48 @@ async fn copies_are_private_to_their_owner() {
 }
 
 #[tokio::test]
+async fn copies_say_whether_they_can_be_changed() {
+    let (_dir, app, admin) = setup().await;
+    let (bob_id, bob) = invite(&app, &admin, "bob").await;
+    let r = bob
+        .post(&app, "/api/v1/copies", json!({ "path": "maps/test/small" }))
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    assert_eq!(r.json()["can_edit"], true);
+    let id = r.json()["id"].as_i64().unwrap();
+    let uri = format!("/api/v1/copies/{id}");
+    assert_eq!(bob.get(&app, &uri).await.json()["can_edit"], true);
+    assert_eq!(
+        bob.get(&app, "/api/v1/copies").await.json()[0]["can_edit"],
+        true
+    );
+    // Administrators may look at it, not change it.
+    assert_eq!(admin.get(&app, &uri).await.json()["can_edit"], false);
+
+    // Bob loses `edit` on the map: the copy is still his to read and
+    // discard, but no longer to change.
+    let r = admin
+        .post(
+            &app,
+            "/api/v1/grants",
+            json!({ "user_id": bob_id, "pattern": "maps/test/**", "permissions": ["edit"], "effect": "deny" }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    assert_eq!(bob.get(&app, &uri).await.json()["can_edit"], false);
+    assert_eq!(
+        bob.get(&app, "/api/v1/copies").await.json()[0]["can_edit"],
+        false
+    );
+    let r = bob
+        .send(&app, "PUT", &format!("{uri}/overlay"), json!({}))
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    let r = bob.send(&app, "DELETE", &uri, json!({})).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
 async fn editor_objects_belong_to_their_owner() {
     let (_dir, app, admin) = setup().await;
     let (_, bob) = invite(&app, &admin, "bob").await;

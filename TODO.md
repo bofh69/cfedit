@@ -28,8 +28,9 @@ fill, users and rights) are done apart from what is listed here.
       permissions, shown once, stored hashed, revocable one by one. Sync
       (milestone 7) needs them. (Scoping to sync profiles comes with
       milestone 7.)
-- [ ] Hide the Edit buttons in the copy editor and copy list when the user
-      has lost `edit` on a path (the server already refuses the change).
+- [x] Show a copy read-only in the copy editor and copy list when the
+      user has lost `edit` on its path (the server already refuses the
+      change).
 
 These should be done last:
 - [ ] Kinds in grants (`map`, `arch`, `text`, …), as in DESIGN.md.
