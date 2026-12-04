@@ -49,8 +49,10 @@ These should be done last:
       picker and chances shown as shares; check that arches and lists
       exist. (The model is in TypeScript, `treasurefile.ts`, round-tripped
       over crossfire-arch; the server's arch index only reads list names.)
-- [ ] NPC dialogues (`.msg`, 103): rules as cards, with links to quests;
-      check the JSON shape and the quests and map it refers to.
+- [x] NPC dialogues (`.msg`, 103): rules as cards, with links to quests;
+      check the JSON shape and the quests it refers to (`dialogue.ts`;
+      the server's `/quests` index). Not done: which maps use a dialogue
+      (their `event_say` objects).
 - [ ] Quests (`.quests`, 21): steps in order, and what refers to each
       step.
 - [ ] CFAnim scenes (`.animation`, `.anim`, 7): the settings form and a

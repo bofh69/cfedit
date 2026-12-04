@@ -13,6 +13,7 @@ pub mod objects;
 pub mod oidc;
 pub mod passkey;
 pub mod paths;
+pub mod quests;
 pub mod repo;
 pub mod store;
 pub mod tokens;
@@ -74,6 +75,7 @@ pub async fn app(config: &config::Config) -> anyhow::Result<Router> {
     let state = Arc::new(api::AppState {
         repositories,
         arch_index: Default::default(),
+        quest_index: Default::default(),
         store,
         metrics: Default::default(),
         single_user: config.single_user,

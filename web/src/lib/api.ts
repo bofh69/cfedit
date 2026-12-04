@@ -433,3 +433,26 @@ export function faceIndex(): Promise<FaceIndex | null> {
     .catch(() => null);
   return faceIndexPromise;
 }
+
+/** A quest from a `.quests` file. */
+export interface QuestInfo {
+  /** The `.quests` file that defines it (`maps/…`). */
+  file: string;
+  title?: string;
+  steps: number[];
+  finishing?: number[];
+}
+
+let questsPromise: Promise<Record<string, QuestInfo> | null> | null = null;
+/**
+ * Every quest in files you may read, or `null` when the server cannot say
+ * (an older server). Fetched once per page.
+ */
+export function questIndex(): Promise<Record<string, QuestInfo> | null> {
+  questsPromise ??= apiFetch(`${BASE}/quests`)
+    .then((r) =>
+      r.ok ? (r.json() as Promise<Record<string, QuestInfo>>) : null,
+    )
+    .catch(() => null);
+  return questsPromise;
+}

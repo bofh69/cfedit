@@ -146,6 +146,32 @@ const maps = {
   ]),
   // Big enough to scroll at any zoom.
   "test/big": map("Big", 80, 80, floor(80, 80)),
+  // A quest, and a dialogue that uses it (its rule 3 names a step the
+  // quest does not have).
+  "test/test.quests":
+    "quest test/Gate\ntitle The gate\nstep 10\ndescription\nAsk the guard.\nend_description\nend_step\nstep 20\nfinishes_quest\ndescription\nDone.\nend_description\nend_step\nend_quest\n",
+  "test/guard.msg": `{
+  "location" : "test_guard",
+  "rules": [
+  {
+  "match" : ["hello", "hi"],
+  "pre" : [["token", "met", "0"]],
+  "post" : [["settoken", "met", "1"]],
+  "msg" : ["Halt! Who goes there?"],
+  "replies" : [["gate", "Can I pass the gate?", "2"]]
+  }, {
+  "match" : ["gate"],
+  "pre" : [],
+  "post" : [["quest", "test/Gate", "10"]],
+  "msg" : ["Only with a pass."]
+  }, {
+  "match" : ["pass"],
+  "pre" : [["quest", "test/Gate", "15"]],
+  "post" : [],
+  "msg" : ["Go on, then."]
+  }
+]}
+`,
 };
 
 const mapsRepo = repo("crossfire-maps", maps);

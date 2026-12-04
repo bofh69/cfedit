@@ -409,6 +409,38 @@ async fn copies_say_whether_they_can_be_changed() {
 }
 
 #[tokio::test]
+async fn quests_are_listed_from_files_the_user_may_read() {
+    let (dir, app, admin) = setup().await;
+    let maps = dir.path().join("maps");
+    let quest = |name: &str| {
+        format!(
+            "quest {name}\ntitle The {name}\nstep 10\nend_step\nstep 20\nfinishes_quest\nend_step\nend_quest\n"
+        )
+    };
+    commit_file(&maps, "test/test.quests", &quest("test/Q"), "Add quest");
+    commit_file(&maps, "scorn/scorn.quests", &quest("scorn/Q"), "Add quest");
+    let all = admin.get(&app, "/api/v1/quests").await.json();
+    assert_eq!(
+        all["test/Q"],
+        json!({ "file": "maps/test/test.quests", "title": "The test/Q", "steps": [10, 20], "finishing": [20] })
+    );
+    assert_eq!(all["scorn/Q"]["file"], "maps/scorn/scorn.quests");
+
+    let (bob_id, bob) = invite(&app, &admin, "bob").await;
+    let r = admin
+        .post(
+            &app,
+            "/api/v1/grants",
+            json!({ "user_id": bob_id, "pattern": "maps/scorn/**", "permissions": ["read"], "effect": "deny" }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED);
+    let mine = bob.get(&app, "/api/v1/quests").await.json();
+    assert!(mine.get("test/Q").is_some());
+    assert!(mine.get("scorn/Q").is_none());
+}
+
+#[tokio::test]
 async fn editor_objects_belong_to_their_owner() {
     let (_dir, app, admin) = setup().await;
     let (_, bob) = invite(&app, &admin, "bob").await;

@@ -25,6 +25,8 @@ pub struct AppState {
     /// The arch index for the arch repository's current HEAD, rebuilt when
     /// HEAD moves.
     pub arch_index: tokio::sync::Mutex<Option<Arc<ArchIndex>>>,
+    /// Every quest in the repositories' `.quests` files.
+    pub quest_index: crate::quests::QuestCache,
     pub store: crate::store::Store,
     pub metrics: crate::metrics::Metrics,
     /// Requests without a session act as user 1, an administrator.
@@ -50,6 +52,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/arches/{name}", get(arch_detail))
         .route("/faces/{face}", get(face))
         .route("/face-index", get(face_index))
+        .route("/quests", get(crate::quests::quests))
         .route("/repositories/{name}/fetch", post(fetch))
         .route("/hooks/git/{name}", post(webhook))
         .route("/parse/map", post(parse_map))

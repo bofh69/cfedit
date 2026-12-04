@@ -3,6 +3,7 @@
   import ArchEditor from "./ArchEditor.svelte";
   import FaceEditor from "./FaceEditor.svelte";
   import TreasureEditor from "./TreasureEditor.svelte";
+  import DialogueEditor from "./DialogueEditor.svelte";
   import MapCanvas from "./MapCanvas.svelte";
   import {
     contentUrl,
@@ -43,6 +44,7 @@
     | { kind: "arch"; text: string }
     | { kind: "face"; text: string }
     | { kind: "treasure"; text: string }
+    | { kind: "dialogue"; text: string }
     | { kind: "text"; text: string }
     | { kind: "image" };
 
@@ -80,13 +82,14 @@
   let shownKey = $state<string | null>(null);
   const key = $derived(`${path}@${at ?? ""}`);
   const loading = $derived(shownKey !== key);
-  /** Maps, arches, faces and treasure lists have a Source tab: other files are shown as text. */
+  /** Maps, arches, faces, treasure lists and dialogues have a Source tab: other files are shown as text. */
   const hasSource = $derived(
     !loading &&
       (shown?.kind === "map" ||
         shown?.kind === "arch" ||
         shown?.kind === "face" ||
-        shown?.kind === "treasure"),
+        shown?.kind === "treasure" ||
+        shown?.kind === "dialogue"),
   );
   const shownTab = $derived(hasSource ? tab : "history");
 
@@ -110,7 +113,9 @@
                 ? { kind: "face", text }
                 : p.endsWith(".trs")
                   ? { kind: "treasure", text }
-                  : { kind: "text", text };
+                  : p.endsWith(".msg")
+                    ? { kind: "dialogue", text }
+                    : { kind: "text", text };
         }
         if (cancelled) return;
         shown = next;
@@ -424,6 +429,8 @@
       <FaceEditor text={shown.text} {index} readonly />
     {:else if shown.kind === "treasure"}
       <TreasureEditor text={shown.text} {index} {path} readonly />
+    {:else if shown.kind === "dialogue"}
+      <DialogueEditor text={shown.text} {path} readonly />
     {:else}
       <pre>{shown.text}</pre>
     {/if}
