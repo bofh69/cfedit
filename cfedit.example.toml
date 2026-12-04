@@ -65,3 +65,18 @@ arches = true
 # Count the provider's e-mail addresses as verified even without an
 # email_verified claim (only for providers that check them).
 # trust_email = false
+
+# Sign-in with GitHub (plain OAuth 2.0; GitHub has no OpenID Connect for
+# this). Register an OAuth app under Settings > Developer settings with the
+# callback URL <public_url>/api/v1/auth/oidc/github/callback. Linking,
+# invitations and first_sign_in work as above; the e-mail addresses GitHub
+# has verified count for first_sign_in = "email".
+# [[oidc]]
+# id = "github"
+# name = "GitHub"
+# kind = "github"
+# url = "https://github.example.org"   # GitHub Enterprise Server only
+# client_id = "Ov23li..."
+# client_secret = "change me"
+# scopes = ["read:user", "user:email"]   # the default
+# first_sign_in = "link"

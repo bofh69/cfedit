@@ -18,8 +18,8 @@ fill, users and rights) are done apart from what is listed here.
 ## Left over from milestone 3 (polish)
 
 - [x] OIDC sign-in.
-- [ ] GitHub sign-in through plain OAuth 2.0 (GitHub has no ID tokens), as a
-      provider kind next to OIDC; DESIGN.md (User management) has the plan.
+- [x] GitHub sign-in through plain OAuth 2.0 (GitHub has no ID tokens), as a
+      provider kind next to OIDC.
 - [ ] Export. This needs sync profiles (milestone 7).
 
 ## Left over from milestone 5 (users and rights)

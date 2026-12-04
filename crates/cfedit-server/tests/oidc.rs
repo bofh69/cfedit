@@ -895,3 +895,299 @@ async fn first_sign_in_can_create_users() {
         .unwrap_err();
     assert!(e.contains("disabled"), "{e}");
 }
+
+// ── GitHub: plain OAuth 2.0, who signed in comes from its API ──────────
+
+#[derive(Clone)]
+struct GhUser {
+    id: u64,
+    login: String,
+    emails: Value,
+}
+
+struct GhGrant {
+    challenge: String,
+    redirect_uri: String,
+    user: GhUser,
+}
+
+#[derive(Default)]
+struct GhState {
+    grants: Mutex<HashMap<String, GhGrant>>,
+    tokens: Mutex<HashMap<String, GhUser>>,
+    /// `/user/emails` answers 404, as without the e-mail permission.
+    no_emails: Mutex<bool>,
+}
+
+/// A fake GitHub Enterprise Server: the OAuth endpoints under
+/// `/login/oauth` and the API under `/api/v3`.
+struct FakeGitHub {
+    base: String,
+    state: Arc<GhState>,
+}
+
+impl FakeGitHub {
+    async fn start() -> FakeGitHub {
+        use axum::response::IntoResponse;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!(
+            "http://127.0.0.1:{}/gh",
+            listener.local_addr().unwrap().port()
+        );
+        let state = Arc::new(GhState::default());
+        type S = axum::extract::State<Arc<GhState>>;
+        fn bearer(s: &GhState, headers: &axum::http::HeaderMap) -> Option<GhUser> {
+            let token = headers
+                .get("authorization")?
+                .to_str()
+                .ok()?
+                .strip_prefix("Bearer ")?;
+            s.tokens.lock().unwrap().get(token).cloned()
+        }
+        let app = axum::Router::new()
+            .route(
+                "/gh/login/oauth/access_token",
+                routing::post(
+                    |axum::extract::State(s): S,
+                     headers: axum::http::HeaderMap,
+                     axum::Form(form): axum::Form<HashMap<String, String>>| async move {
+                        // GitHub answers errors with 200 OK.
+                        let refuse = |why: &str| {
+                            axum::Json(json!({ "error": "bad_verification_code", "error_description": why }))
+                        };
+                        if headers.get("accept").and_then(|v| v.to_str().ok()) != Some("application/json") {
+                            return "access_token=form-encoded".into_response();
+                        }
+                        if form.get("client_id").map(String::as_str) != Some(CLIENT_ID)
+                            || form.get("client_secret").map(String::as_str) != Some(CLIENT_SECRET)
+                        {
+                            return refuse("bad client credentials").into_response();
+                        }
+                        let Some(grant) = form.get("code").and_then(|c| s.grants.lock().unwrap().remove(c)) else {
+                            return refuse("The code passed is incorrect or expired.").into_response();
+                        };
+                        let verifier = form.get("code_verifier").cloned().unwrap_or_default();
+                        if B64.encode(Sha256::digest(verifier.as_bytes())) != grant.challenge {
+                            return refuse("PKCE verifier does not match").into_response();
+                        }
+                        if form.get("redirect_uri") != Some(&grant.redirect_uri) {
+                            return refuse("redirect_uri differs").into_response();
+                        }
+                        let token = format!("gho_{}", rand_hex());
+                        s.tokens.lock().unwrap().insert(token.clone(), grant.user);
+                        axum::Json(json!({ "access_token": token, "token_type": "bearer", "scope": "read:user,user:email" }))
+                            .into_response()
+                    },
+                ),
+            )
+            .route(
+                "/gh/api/v3/user",
+                routing::get(|axum::extract::State(s): S, headers: axum::http::HeaderMap| async move {
+                    match bearer(&s, &headers) {
+                        Some(u) => axum::Json(json!({
+                            "id": u.id, "login": u.login, "name": format!("{} Hub", u.login),
+                            "email": null,
+                        }))
+                        .into_response(),
+                        None => StatusCode::UNAUTHORIZED.into_response(),
+                    }
+                }),
+            )
+            .route(
+                "/gh/api/v3/user/emails",
+                routing::get(|axum::extract::State(s): S, headers: axum::http::HeaderMap| async move {
+                    if *s.no_emails.lock().unwrap() {
+                        return StatusCode::NOT_FOUND.into_response();
+                    }
+                    match bearer(&s, &headers) {
+                        Some(u) => axum::Json(u.emails).into_response(),
+                        None => StatusCode::UNAUTHORIZED.into_response(),
+                    }
+                }),
+            )
+            .with_state(state.clone());
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        FakeGitHub { base, state }
+    }
+
+    fn config(&self, first_sign_in: &str) -> String {
+        format!(
+            "[[oidc]]\nid = \"github\"\nname = \"GitHub\"\nkind = \"github\"\nurl = {:?}\n\
+             client_id = {CLIENT_ID:?}\nclient_secret = {CLIENT_SECRET:?}\n\
+             first_sign_in = {first_sign_in:?}\n",
+            self.base
+        )
+    }
+
+    /// Plays GitHub's authorization page for `user`; returns the callback
+    /// query.
+    fn approve(&self, url: &str, user: GhUser) -> String {
+        let url = url::Url::parse(url).unwrap();
+        assert_eq!(
+            url.as_str().split('?').next().unwrap(),
+            format!("{}/login/oauth/authorize", self.base)
+        );
+        let q: HashMap<String, String> = url.query_pairs().into_owned().collect();
+        assert_eq!(q["client_id"], CLIENT_ID);
+        assert_eq!(q["scope"], "read:user user:email");
+        assert_eq!(q["code_challenge_method"], "S256");
+        assert_eq!(q["allow_signup"], "false");
+        assert!(!q.contains_key("nonce"), "GitHub gets no nonce");
+        assert_eq!(
+            q["redirect_uri"],
+            format!("{ORIGIN}/api/v1/auth/oidc/github/callback")
+        );
+        let code = rand_hex();
+        self.state.grants.lock().unwrap().insert(
+            code.clone(),
+            GhGrant {
+                challenge: q["code_challenge"].clone(),
+                redirect_uri: q["redirect_uri"].clone(),
+                user,
+            },
+        );
+        format!("code={code}&state={}", q["state"])
+    }
+}
+
+fn gh_user(id: u64, login: &str, verified: bool) -> GhUser {
+    GhUser {
+        id,
+        login: login.into(),
+        emails: json!([
+            { "email": format!("{login}@example.org"), "primary": true, "verified": verified },
+        ]),
+    }
+}
+
+async fn gh_sign_in(app: &axum::Router, gh: &FakeGitHub, user: GhUser) -> Result<Session, String> {
+    let s = start(app, "/api/v1/auth/oidc/github", None, json!({})).await;
+    let q = gh.approve(&s.url, user);
+    let r = callback(app, "github", &q, &s.state_cookie).await;
+    if let Some(e) = error_of(&r) {
+        return Err(e);
+    }
+    let cookie = cookie(&r, "cfedit_session").expect("a session cookie");
+    let me = raw(
+        app,
+        Request::get("/api/v1/auth/me")
+            .header("cookie", &cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    let csrf = serde_json::from_str::<Value>(&me.body).unwrap()["csrf"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    Ok(Session { cookie, csrf })
+}
+
+#[tokio::test]
+async fn github_signs_in_through_its_api() {
+    let gh = FakeGitHub::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let app = app_with(
+        &data,
+        &format!("public_url = {ORIGIN:?}\n{}", gh.config("email")),
+    )
+    .await;
+    let store = cfedit_server::store::Store::open(&data).await.unwrap();
+    assert!(
+        cfedit_server::auth::set_password(&store.pool, 1, ADMIN_PW)
+            .await
+            .is_ok()
+    );
+    let admin = login(&app, "local", ADMIN_PW).await;
+    let r = get(&app, "/api/v1/auth/oidc").await;
+    assert_eq!(r.json(), json!([{ "id": "github", "name": "GitHub" }]));
+
+    // A user whose git e-mail GitHub vouches for is linked on first sign-in.
+    let r = admin
+        .post(&app, "/api/v1/users", json!({ "name": "dave" }))
+        .await;
+    let id = r.json()["user"]["id"].as_i64().unwrap();
+    let r = admin
+        .send(
+            &app,
+            "PUT",
+            &format!("/api/v1/users/{id}"),
+            json!({
+                "name": "dave", "display_name": "Dave", "git_email": "dave@example.org",
+                "is_admin": false, "disabled": false, "groups": [],
+            }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let e = gh_sign_in(&app, &gh, gh_user(4242, "dave", false))
+        .await
+        .unwrap_err();
+    assert!(e.contains("not linked"), "{e}");
+    let s = gh_sign_in(&app, &gh, gh_user(4242, "dave", true))
+        .await
+        .unwrap();
+    assert_eq!(me(&app, &s).await["name"], "dave");
+    let (issuer, subject): (String, String) =
+        sqlx::query_as("SELECT issuer, subject FROM oidc_identity WHERE user_id = ?")
+            .bind(id)
+            .fetch_one(&store.pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        (issuer.as_str(), subject.as_str()),
+        (gh.base.as_str(), "4242")
+    );
+
+    // The account is the user id, not the login or the address: renamed,
+    // and without the e-mail permission, it still signs in as dave.
+    *gh.state.no_emails.lock().unwrap() = true;
+    let s = gh_sign_in(&app, &gh, gh_user(4242, "dave-renamed", true))
+        .await
+        .unwrap();
+    assert_eq!(me(&app, &s).await["name"], "dave");
+    // Without verified addresses, nobody is matched by e-mail.
+    let e = gh_sign_in(&app, &gh, gh_user(77, "dave", true))
+        .await
+        .unwrap_err();
+    assert!(e.contains("not linked"), "{e}");
+    *gh.state.no_emails.lock().unwrap() = false;
+
+    // Linking from the account menu.
+    let st = start(
+        &app,
+        "/api/v1/me/identities",
+        Some(&admin),
+        json!({ "provider": "github" }),
+    )
+    .await;
+    let q = gh.approve(&st.url, gh_user(1, "boss", true));
+    let r = callback(&app, "github", &q, &st.state_cookie).await;
+    assert_eq!(r.location.as_deref(), Some("/#oidc-linked=GitHub"));
+    let s = gh_sign_in(&app, &gh, gh_user(1, "boss", true))
+        .await
+        .unwrap();
+    assert_eq!(me(&app, &s).await["name"], "local");
+
+    // A refused code (GitHub says so with 200 OK) is reported.
+    let st = start(&app, "/api/v1/auth/oidc/github", None, json!({})).await;
+    let q = gh.approve(&st.url, gh_user(1, "boss", true));
+    let q = q.replacen("code=", "code=x", 1);
+    let e = error_of(&callback(&app, "github", &q, &st.state_cookie).await).unwrap();
+    assert!(e.contains("incorrect or expired"), "{e}");
+}
+
+#[test]
+fn github_configuration_is_checked() {
+    let base = "[[oidc]]\nid = \"gh\"\nname = \"GitHub\"\nkind = \"github\"\nclient_id = \"x\"\n";
+    let ok = format!("{base}client_secret = \"y\"\n");
+    assert!(cfedit_server::config::Config::from_toml(&ok).is_ok());
+    // GitHub needs the secret, and has no issuer.
+    assert!(cfedit_server::config::Config::from_toml(base).is_err());
+    let issuer = format!("{ok}issuer = \"https://github.com\"\n");
+    assert!(cfedit_server::config::Config::from_toml(&issuer).is_err());
+    // `url` is only for GitHub.
+    let oidc = "[[oidc]]\nid = \"k\"\nname = \"K\"\nissuer = \"https://k.example.org\"\n\
+                client_id = \"x\"\nurl = \"https://k.example.org\"\n";
+    assert!(cfedit_server::config::Config::from_toml(oidc).is_err());
+}

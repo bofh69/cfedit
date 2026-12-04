@@ -21,11 +21,19 @@
 //! The provider's discovery document and keys are fetched when first
 //! needed and kept for an hour; the keys are fetched again when a token is
 //! signed with a key they do not have.
+//!
+//! GitHub (`kind = "github"`) is plain OAuth 2.0: it has no discovery
+//! document and issues no ID token. Its endpoints are fixed, the code is
+//! traded for an access token, and who signed in is asked from its API
+//! (`/user` and `/user/emails`). The proof is then that cfedit asked
+//! GitHub itself, over HTTPS, with a token only it holds. Its accounts are
+//! stored like the others, under GitHub's address as the issuer and the
+//! numeric user id as the subject.
 
 use crate::api::{ApiError, ApiResult, SharedState, bad_request};
 use crate::audit;
 use crate::auth::{self, CurrentUser};
-use crate::config::{FirstSignIn, OidcConfig};
+use crate::config::{FirstSignIn, OidcConfig, ProviderKind};
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
@@ -113,6 +121,39 @@ struct Provider {
     config: OidcConfig,
     redirect_uri: String,
     discovered: tokio::sync::Mutex<Option<Arc<Discovered>>>,
+    /// GitHub's fixed endpoints and API, for `kind = "github"`.
+    github: Option<GitHub>,
+}
+
+struct GitHub {
+    endpoints: Arc<Discovered>,
+    /// The REST API, e.g. `https://api.github.com`.
+    api: String,
+}
+
+impl GitHub {
+    /// The endpoints of GitHub at `base` (github.com or an Enterprise
+    /// Server).
+    fn new(base: &str) -> Self {
+        let api = if base == "https://github.com" {
+            "https://api.github.com".to_string()
+        } else {
+            format!("{base}/api/v3")
+        };
+        GitHub {
+            endpoints: Arc::new(Discovered {
+                fetched: Instant::now(),
+                keys_refreshed: None,
+                issuer: base.to_string(),
+                authorization_endpoint: format!("{base}/login/oauth/authorize"),
+                token_endpoint: format!("{base}/login/oauth/access_token"),
+                jwks_uri: String::new(),
+                secret_in_form: true,
+                keys: JwkSet { keys: Vec::new() },
+            }),
+            api,
+        }
+    }
 }
 
 /// The configured providers and the sign-ins in progress.
@@ -138,9 +179,10 @@ impl Oidc {
         let providers = configs
             .iter()
             .map(|c| {
-                if c.issuer.starts_with("http://") && !is_local(&c.issuer) {
+                let issuer = c.issuer();
+                if issuer.starts_with("http://") && !is_local(issuer) {
                     tracing::warn!(
-                        "oidc provider {}: the issuer is not HTTPS; tokens can be read on the way",
+                        "oidc provider {}: {issuer} is not HTTPS; tokens can be read on the way",
                         c.id
                     );
                 }
@@ -148,6 +190,7 @@ impl Oidc {
                     redirect_uri: format!("{public_url}/api/v1/auth/oidc/{}/callback", c.id),
                     config: c.clone(),
                     discovered: Default::default(),
+                    github: (c.kind == ProviderKind::Github).then(|| GitHub::new(issuer)),
                 }
             })
             .collect();
@@ -196,6 +239,9 @@ impl Oidc {
     /// old, or (`refresh_keys`) to look for a new signing key.
     async fn discovered(&self, i: usize, refresh_keys: bool) -> Result<Arc<Discovered>, String> {
         let p = &self.providers[i];
+        if let Some(g) = &p.github {
+            return Ok(g.endpoints.clone());
+        }
         let mut cached = p.discovered.lock().await;
         if let Some(d) = cached.as_ref() {
             let fresh = d.fetched.elapsed() < DISCOVERY_TTL;
@@ -223,16 +269,14 @@ impl Oidc {
                 return Ok(d);
             }
         }
-        let url = format!(
-            "{}/.well-known/openid-configuration",
-            p.config.issuer.trim_end_matches('/')
-        );
+        let issuer = p.config.issuer().trim_end_matches('/');
+        let url = format!("{issuer}/.well-known/openid-configuration");
         let doc: DiscoveryDoc = serde_json::from_value(self.fetch_json(&url).await?)
             .map_err(|e| format!("the provider's discovery document does not read: {e}"))?;
-        if doc.issuer.trim_end_matches('/') != p.config.issuer.trim_end_matches('/') {
+        if doc.issuer.trim_end_matches('/') != issuer {
             return Err(format!(
-                "the provider says its issuer is {}, not {}",
-                doc.issuer, p.config.issuer
+                "the provider says its issuer is {}, not {issuer}",
+                doc.issuer
             ));
         }
         let keys: JwkSet = serde_json::from_value(self.fetch_json(&doc.jwks_uri).await?)
@@ -274,14 +318,14 @@ impl Oidc {
             .map_err(|e| format!("{url} did not answer JSON: {e}"))
     }
 
-    /// Trades an authorization code for the ID token.
+    /// Trades an authorization code for the token endpoint's answer.
     async fn exchange(
         &self,
         i: usize,
         d: &Discovered,
         code: &str,
         verifier: &str,
-    ) -> Result<String, String> {
+    ) -> Result<Value, String> {
         let c = &self.providers[i].config;
         let mut form = vec![
             ("grant_type", "authorization_code"),
@@ -311,7 +355,8 @@ impl Oidc {
             .map_err(|e| format!("cannot reach the provider's token endpoint: {e}"))?;
         let status = res.status();
         let body: Value = res.json().await.unwrap_or(Value::Null);
-        if !status.is_success() {
+        // GitHub answers errors with 200 OK.
+        if !status.is_success() || body["error"].is_string() {
             let why = body["error_description"]
                 .as_str()
                 .or(body["error"].as_str())
@@ -320,10 +365,60 @@ impl Oidc {
                 "the provider refused the sign-in code ({status}): {why}"
             ));
         }
-        body["id_token"]
-            .as_str()
-            .map(str::to_string)
-            .ok_or_else(|| "the provider sent no ID token".to_string())
+        Ok(body)
+    }
+
+    /// Asks GitHub's API who holds the access token.
+    async fn github_claims(&self, g: &GitHub, token: &str) -> Result<Claims, String> {
+        let user = self
+            .github_get(g, "/user", token)
+            .await
+            .map_err(|e| format!("cannot ask GitHub who you are: {e}"))?;
+        let id = user["id"]
+            .as_u64()
+            .filter(|&id| id > 0)
+            .ok_or("GitHub did not say who you are (no user id)")?;
+        // Needs the `user:email` scope (or, for a GitHub App, the e-mail
+        // permission); without it only the public address is known, and
+        // it does not count as verified.
+        let emails = match self.github_get(g, "/user/emails", token).await {
+            Ok(v) => v,
+            Err(e) => {
+                tracing::info!("github: cannot read the user's e-mail addresses: {e}");
+                Value::Null
+            }
+        };
+        let (email, verified) = github_email(&emails, &user);
+        let text = |v: &Value| v.as_str().map(str::to_string);
+        Ok(Claims {
+            sub: id.to_string(),
+            aud: Value::Null,
+            azp: None,
+            nonce: None,
+            email,
+            email_verified: json!(verified),
+            preferred_username: text(&user["login"]),
+            name: text(&user["name"]),
+        })
+    }
+
+    async fn github_get(&self, g: &GitHub, path: &str, token: &str) -> Result<Value, String> {
+        let url = format!("{}{path}", g.api);
+        let res = self
+            .http
+            .get(&url)
+            .bearer_auth(token)
+            .header(header::ACCEPT, "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .send()
+            .await
+            .map_err(|e| format!("cannot reach {url}: {e}"))?;
+        if !res.status().is_success() {
+            return Err(format!("{url} answered {}", res.status()));
+        }
+        res.json()
+            .await
+            .map_err(|e| format!("{url} did not answer JSON: {e}"))
     }
 
     /// Checks an ID token and returns its claims.
@@ -380,6 +475,24 @@ impl Oidc {
 fn is_local(url: &str) -> bool {
     url::Url::parse(url)
         .is_ok_and(|u| matches!(u.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")))
+}
+
+/// The e-mail address to use from GitHub's `/user/emails` (the primary
+/// one if verified, else any verified one) and whether it is verified;
+/// else the public address from `/user`, unverified.
+fn github_email(emails: &Value, user: &Value) -> (Option<String>, bool) {
+    let list = emails.as_array().map(Vec::as_slice).unwrap_or_default();
+    let verified = |e: &&Value| e["verified"] == json!(true);
+    let pick = list
+        .iter()
+        .filter(verified)
+        .find(|e| e["primary"] == json!(true))
+        .or_else(|| list.iter().find(verified))
+        .and_then(|e| e["email"].as_str());
+    match pick {
+        Some(e) => (Some(e.to_string()), true),
+        None => (user["email"].as_str().map(str::to_string), false),
+    }
 }
 
 /// The key a token names, or, when it names none, the only signing key.
@@ -472,6 +585,7 @@ async fn start(state: &SharedState, provider: usize, purpose: Purpose) -> ApiRes
             format!("cannot reach {}: {e}", oidc.providers[provider].config.name),
         )
     })?;
+    let github = oidc.providers[provider].github.is_some();
     let verifier = auth::random_token();
     let nonce = auth::random_token();
     let challenge = pkce_challenge(&verifier);
@@ -483,19 +597,30 @@ async fn start(state: &SharedState, provider: usize, purpose: Purpose) -> ApiRes
         purpose,
     })?;
     let p = &oidc.providers[provider];
-    let mut scopes = vec!["openid".to_string()];
-    scopes.extend(p.config.scopes.iter().filter(|s| *s != "openid").cloned());
+    let mut scopes = Vec::new();
+    if !github {
+        scopes.push("openid".to_string());
+    }
+    scopes.extend(p.config.scopes().into_iter().filter(|s| s != "openid"));
     let mut url = url::Url::parse(&d.authorization_endpoint)
         .map_err(|_| ApiError::new(StatusCode::BAD_GATEWAY, "the provider's sign-in URL is bad"))?;
-    url.query_pairs_mut()
-        .append_pair("response_type", "code")
-        .append_pair("client_id", &p.config.client_id)
-        .append_pair("redirect_uri", &p.redirect_uri)
-        .append_pair("scope", &scopes.join(" "))
-        .append_pair("state", &flow_state)
-        .append_pair("nonce", &nonce)
-        .append_pair("code_challenge", &challenge)
-        .append_pair("code_challenge_method", "S256");
+    {
+        let mut q = url.query_pairs_mut();
+        q.append_pair("response_type", "code")
+            .append_pair("client_id", &p.config.client_id)
+            .append_pair("redirect_uri", &p.redirect_uri)
+            .append_pair("scope", &scopes.join(" "))
+            .append_pair("state", &flow_state);
+        if !github {
+            q.append_pair("nonce", &nonce);
+        }
+        q.append_pair("code_challenge", &challenge)
+            .append_pair("code_challenge_method", "S256");
+        if github {
+            // Do not offer to sign up for a GitHub account on the way.
+            q.append_pair("allow_signup", "false");
+        }
+    }
     Ok((
         [(
             header::SET_COOKIE,
@@ -689,11 +814,21 @@ async fn finish(
         Ok(d) => d,
         Err(e) => return Err(failed(format!("cannot reach {name}: {e}")).await),
     };
-    let token = match oidc.exchange(i, &d, &code, &flow.verifier).await {
-        Ok(t) => t,
+    let answer = match oidc.exchange(i, &d, &code, &flow.verifier).await {
+        Ok(a) => a,
         Err(e) => return Err(failed(e).await),
     };
-    let claims = match oidc.validate(i, &token, &flow.nonce).await {
+    let claims = match &oidc.providers[i].github {
+        Some(g) => match answer["access_token"].as_str() {
+            Some(token) => oidc.github_claims(g, token).await,
+            None => Err("GitHub sent no access token".to_string()),
+        },
+        None => match answer["id_token"].as_str() {
+            Some(token) => oidc.validate(i, token, &flow.nonce).await,
+            None => Err("the provider sent no ID token".to_string()),
+        },
+    };
+    let claims = match claims {
         Ok(c) => c,
         Err(e) => return Err(failed(e).await),
     };
@@ -717,7 +852,8 @@ async fn finish(
     }
 }
 
-/// An account at a provider, as its ID token describes it.
+/// An account at a provider, as its ID token (or GitHub's API) describes
+/// it.
 struct Account {
     provider: String,
     issuer: String,
@@ -1175,6 +1311,52 @@ mod tests {
         assert_eq!(user_name_from(&c), "bo.ek");
         let c = claims(json!({ "sub": "1", "preferred_username": "åäö" }));
         assert_eq!(user_name_from(&c), "user");
+    }
+
+    #[test]
+    fn github_emails() {
+        let user = json!({ "id": 1, "email": "public@example.org" });
+        let emails = json!([
+            { "email": "old@example.org", "primary": false, "verified": true },
+            { "email": "main@example.org", "primary": true, "verified": true },
+        ]);
+        assert_eq!(
+            github_email(&emails, &user),
+            (Some("main@example.org".into()), true)
+        );
+        let emails = json!([
+            { "email": "main@example.org", "primary": true, "verified": false },
+            { "email": "old@example.org", "primary": false, "verified": true },
+        ]);
+        assert_eq!(
+            github_email(&emails, &user),
+            (Some("old@example.org".into()), true)
+        );
+        let emails = json!([{ "email": "main@example.org", "primary": true, "verified": false }]);
+        assert_eq!(
+            github_email(&emails, &user),
+            (Some("public@example.org".into()), false)
+        );
+        assert_eq!(
+            github_email(&Value::Null, &json!({ "id": 1 })),
+            (None, false)
+        );
+    }
+
+    #[test]
+    fn github_endpoints() {
+        let g = GitHub::new("https://github.com");
+        assert_eq!(g.api, "https://api.github.com");
+        assert_eq!(
+            g.endpoints.token_endpoint,
+            "https://github.com/login/oauth/access_token"
+        );
+        let g = GitHub::new("https://ghe.example.org");
+        assert_eq!(g.api, "https://ghe.example.org/api/v3");
+        assert_eq!(
+            g.endpoints.authorization_endpoint,
+            "https://ghe.example.org/login/oauth/authorize"
+        );
     }
 
     #[test]

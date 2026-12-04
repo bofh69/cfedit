@@ -33,12 +33,12 @@ pub struct Config {
     /// used in the setup link printed for the first administrator. Default:
     /// `http://` and the listen address.
     pub public_url: Option<String>,
-    /// OpenID Connect providers users can sign in with.
+    /// OpenID Connect providers (and GitHub) users can sign in with.
     #[serde(rename = "oidc", default)]
     pub oidc: Vec<OidcConfig>,
 }
 
-/// One OpenID Connect provider (`[[oidc]]`).
+/// One OpenID Connect provider, or GitHub (`[[oidc]]`).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OidcConfig {
@@ -48,14 +48,22 @@ pub struct OidcConfig {
     pub id: String,
     /// Shown on the sign-in button, e.g. `Keycloak`.
     pub name: String,
+    /// OpenID Connect (the default) or GitHub's plain OAuth 2.0.
+    #[serde(default)]
+    pub kind: ProviderKind,
     /// The issuer URL; its `/.well-known/openid-configuration` is read.
-    pub issuer: String,
+    /// Needed for OpenID Connect, not allowed for GitHub.
+    pub issuer: Option<String>,
+    /// GitHub only: the GitHub Enterprise Server address. Default:
+    /// `https://github.com`.
+    pub url: Option<String>,
     pub client_id: String,
-    /// Leave out for a public client (PKCE only).
+    /// Leave out for a public client (PKCE only). GitHub needs it.
     pub client_secret: Option<String>,
-    /// Scopes to ask for; `openid` is always added.
-    #[serde(default = "default_scopes")]
-    pub scopes: Vec<String>,
+    /// Scopes to ask for. For OpenID Connect `openid` is always added and
+    /// the default is `openid email profile`; for GitHub the default is
+    /// `read:user user:email`.
+    pub scopes: Option<Vec<String>>,
     /// What a sign-in with an account that is not linked to a cfedit user
     /// does.
     #[serde(default)]
@@ -64,6 +72,41 @@ pub struct OidcConfig {
     /// `email_verified` claim (some providers never send one).
     #[serde(default)]
     pub trust_email: bool,
+}
+
+/// See [`OidcConfig::kind`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProviderKind {
+    #[default]
+    Oidc,
+    /// GitHub, or GitHub Enterprise Server: OAuth 2.0 without ID tokens;
+    /// who signed in is asked from its API.
+    Github,
+}
+
+impl OidcConfig {
+    /// The issuer accounts are stored under: the configured issuer, or
+    /// GitHub's address.
+    pub fn issuer(&self) -> &str {
+        match self.kind {
+            ProviderKind::Oidc => self.issuer.as_deref().unwrap_or(""),
+            ProviderKind::Github => self
+                .url
+                .as_deref()
+                .unwrap_or("https://github.com")
+                .trim_end_matches('/'),
+        }
+    }
+
+    /// The scopes to ask for (without the `openid` OIDC adds).
+    pub fn scopes(&self) -> Vec<String> {
+        match (&self.scopes, self.kind) {
+            (Some(s), _) => s.clone(),
+            (None, ProviderKind::Oidc) => ["openid", "email", "profile"].map(String::from).to_vec(),
+            (None, ProviderKind::Github) => ["read:user", "user:email"].map(String::from).to_vec(),
+        }
+    }
 }
 
 /// See [`OidcConfig::first_sign_in`].
@@ -79,10 +122,6 @@ pub enum FirstSignIn {
     Email,
     /// As `email`, and otherwise a new user is created.
     Create,
-}
-
-fn default_scopes() -> Vec<String> {
-    ["openid", "email", "profile"].map(String::from).to_vec()
 }
 
 fn default_true() -> bool {
@@ -156,11 +195,38 @@ impl Config {
                 p.id
             );
             anyhow::ensure!(ids.insert(&p.id), "oidc provider {}: duplicate id", p.id);
-            anyhow::ensure!(
-                p.issuer.starts_with("https://") || p.issuer.starts_with("http://"),
-                "oidc provider {}: issuer must be an http(s) URL",
-                p.id
-            );
+            let http = |u: &str| u.starts_with("https://") || u.starts_with("http://");
+            match p.kind {
+                ProviderKind::Oidc => {
+                    anyhow::ensure!(
+                        p.issuer.as_deref().is_some_and(http),
+                        "oidc provider {}: issuer must be an http(s) URL",
+                        p.id
+                    );
+                    anyhow::ensure!(
+                        p.url.is_none(),
+                        "oidc provider {}: url is only for kind = \"github\"; use issuer",
+                        p.id
+                    );
+                }
+                ProviderKind::Github => {
+                    anyhow::ensure!(
+                        p.issuer.is_none(),
+                        "oidc provider {}: GitHub has no issuer; use url for GitHub Enterprise",
+                        p.id
+                    );
+                    anyhow::ensure!(
+                        p.url.as_deref().is_none_or(http),
+                        "oidc provider {}: url must be an http(s) URL",
+                        p.id
+                    );
+                    anyhow::ensure!(
+                        p.client_secret.is_some(),
+                        "oidc provider {}: GitHub needs client_secret",
+                        p.id
+                    );
+                }
+            }
             anyhow::ensure!(
                 !p.name.trim().is_empty() && !p.client_id.is_empty(),
                 "oidc provider {}: name and client_id are needed",

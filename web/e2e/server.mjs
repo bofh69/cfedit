@@ -3,7 +3,8 @@
 // two servers on the same repositories: one in single-user mode on
 // E2E_PORT (default 8790), and one with accounts on the next port, at
 // http://localhost (passkeys need a host name), which can also sign in with
-// a fake OpenID Connect provider on the port after that (e2e/fake-oidc.mjs).
+// a fake OpenID Connect provider and a fake GitHub on the port after that
+// (e2e/fake-oidc.mjs).
 // The second one's setup link
 // for the first administrator is written to `setupFile` (see
 // e2e/accounts.ts). Playwright starts this as its web server and stops it
@@ -190,6 +191,15 @@ const multiConfig = config(
     `issuer = ${toml(oidc.issuer)}`,
     `client_id = ${toml(CLIENT_ID)}`,
     `client_secret = ${toml(CLIENT_SECRET)}`,
+    "",
+    "[[oidc]]",
+    'id = "github"',
+    'name = "GitHub"',
+    'kind = "github"',
+    `url = ${toml(oidc.github)}`,
+    `client_id = ${toml(CLIENT_ID)}`,
+    `client_secret = ${toml(CLIENT_SECRET)}`,
+    'first_sign_in = "create"',
     "",
   ],
 );

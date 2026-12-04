@@ -1,7 +1,8 @@
 // Signing in with an OpenID Connect provider, against the e2e server with
 // accounts and its fake provider (e2e/fake-oidc.mjs): finish an invitation
 // with it, sign in with the button, link and unlink an account from the
-// Linked accounts dialog, and see why a sign-in was refused.
+// Linked accounts dialog, see why a sign-in was refused, and sign in with
+// the fake GitHub, which makes a new user.
 
 import { expect, test, type Page } from "@playwright/test";
 import { ACCOUNTS, adminApi, invite } from "./accounts";
@@ -114,4 +115,18 @@ test("a password user links an account, and unlinks it", async ({ page }) => {
   await expect(
     dialog.getByText("You have no linked accounts yet."),
   ).toBeVisible();
+});
+
+test("signing in with GitHub makes a new user", async ({ page }) => {
+  const name = `gh${Date.now().toString(36)}`;
+  await page.goto(`${ACCOUNTS}/`);
+  await page.getByRole("button", { name: "Sign in with GitHub" }).click();
+  await expect(page).toHaveTitle("Fake GitHub");
+  await page.getByLabel("Fake GitHub user").fill(name);
+  await page.getByRole("button", { name: "Continue" }).click();
+  // Named after the GitHub login; the account is linked.
+  await expect(page.getByText(`${name} Hub`, { exact: true })).toBeVisible();
+  await linkedLink(page).click();
+  const dialog = page.getByRole("dialog", { name: "Linked accounts" });
+  await expect(dialog.getByText(`(${name}@example.org)`)).toBeVisible();
 });
