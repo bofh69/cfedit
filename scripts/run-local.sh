@@ -26,6 +26,16 @@
 #   GITLAB_URL            the GitLab to use (default: https://gitlab.com)
 #   GITLAB_FIRST_SIGN_IN  what an account not linked yet does: link (refuse,
 #                         the default), email or create (see README.md)
+#
+# Likewise "Sign in with GitHub" when GITHUB_CLIENT_ID and
+# GITHUB_CLIENT_SECRET are set. Make an OAuth app on GitHub (Settings →
+# Developer settings → OAuth Apps) with the callback URL the script prints
+# (http://localhost:8080/api/v1/auth/oidc/github/callback, or port 5173 with
+# --dev), and generate a client secret for it.
+#   GITHUB_CLIENT_ID      the OAuth app's client id
+#   GITHUB_CLIENT_SECRET  its client secret
+#   GITHUB_URL            a GitHub Enterprise Server (default: github.com)
+#   GITHUB_FIRST_SIGN_IN  as GITLAB_FIRST_SIGN_IN
 
 set -euo pipefail
 
@@ -114,6 +124,14 @@ gitlab=0
 if [[ "${MULTI_USER:-0}" == 1 && -n "${GITLAB_CLIENT_ID:-}" ]]; then
     gitlab=1
 fi
+github=0
+if [[ "${MULTI_USER:-0}" == 1 && -n "${GITHUB_CLIENT_ID:-}" ]]; then
+    if [[ -z "${GITHUB_CLIENT_SECRET:-}" ]]; then
+        echo "error: GITHUB_CLIENT_ID is set, but GitHub sign-in also needs GITHUB_CLIENT_SECRET" >&2
+        exit 1
+    fi
+    github=1
+fi
 # A TOML string: backslashes and quotes in paths escaped.
 toml() {
     local s="${1//\\/\\\\}"
@@ -153,14 +171,33 @@ toml() {
         fi
         echo "first_sign_in = $(toml "${GITLAB_FIRST_SIGN_IN:-link}")"
     fi
+    if [[ $github == 1 ]]; then
+        echo
+        echo "[[oidc]]"
+        echo 'id = "github"'
+        echo 'name = "GitHub"'
+        echo 'kind = "github"'
+        if [[ -n "${GITHUB_URL:-}" ]]; then
+            echo "url = $(toml "$GITHUB_URL")"
+        fi
+        echo "client_id = $(toml "$GITHUB_CLIENT_ID")"
+        echo "client_secret = $(toml "$GITHUB_CLIENT_SECRET")"
+        echo "first_sign_in = $(toml "${GITHUB_FIRST_SIGN_IN:-link}")"
+    fi
 } > "$config"
-# It may hold the GitLab secret.
+# It may hold the GitLab or GitHub secret.
 chmod 600 "$config"
 if [[ $gitlab == 1 ]]; then
     echo "==> Sign in with GitLab (${GITLAB_URL:-https://gitlab.com}); its redirect URI:"
     echo "    $public_url/api/v1/auth/oidc/gitlab/callback"
 elif [[ -n "${GITLAB_CLIENT_ID:-}" ]]; then
     echo "==> GITLAB_CLIENT_ID is set, but GitLab sign-in needs MULTI_USER=1"
+fi
+if [[ $github == 1 ]]; then
+    echo "==> Sign in with GitHub (${GITHUB_URL:-https://github.com}); its callback URL:"
+    echo "    $public_url/api/v1/auth/oidc/github/callback"
+elif [[ -n "${GITHUB_CLIENT_ID:-}" ]]; then
+    echo "==> GITHUB_CLIENT_ID is set, but GitHub sign-in needs MULTI_USER=1"
 fi
 
 if [[ $dev == 0 ]]; then
