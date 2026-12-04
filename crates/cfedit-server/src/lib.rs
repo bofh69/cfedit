@@ -15,6 +15,7 @@ pub mod passkey;
 pub mod paths;
 pub mod repo;
 pub mod store;
+pub mod tokens;
 pub mod webhook;
 
 use axum::Router;

@@ -17,6 +17,7 @@
   } from "../admin";
   import { clearUserPasskeys } from "../passkeys";
   import { clearUserIdentities } from "../oidc";
+  import { clearUserTokens } from "../tokens";
   import { session } from "../session.svelte";
 
   let users = $state<User[]>([]);
@@ -127,6 +128,16 @@
     act(() => clearUserIdentities(u.id), `Unlinked the accounts of ${u.name}.`);
   }
 
+  function clearTokens(u: User) {
+    if (
+      !confirm(
+        `Revoke all ${u.tokens} API token(s) of ${u.name}? Sync agents and scripts using them stop working.`,
+      )
+    )
+      return;
+    act(() => clearUserTokens(u.id), `Revoked the API tokens of ${u.name}.`);
+  }
+
   function remove(u: User) {
     if (!confirm(`Delete the account ${u.name}? This cannot be undone.`))
       return;
@@ -201,6 +212,11 @@
                 {u.identities} linked account{u.identities === 1 ? "" : "s"}
               </span>
             {/if}
+            {#if u.tokens > 0}
+              <span class="tag">
+                {u.tokens} API token{u.tokens === 1 ? "" : "s"}
+              </span>
+            {/if}
             {#if !u.has_password}
               <span class="muted">
                 {u.setup_expires_at
@@ -227,6 +243,9 @@
               <button onclick={() => clearIdentities(u)}>
                 Unlink accounts
               </button>
+            {/if}
+            {#if u.tokens > 0}
+              <button onclick={() => clearTokens(u)}>Revoke tokens</button>
             {/if}
             {#if u.id !== session.me?.id}
               <button

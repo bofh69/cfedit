@@ -24,11 +24,14 @@ fill, users and rights) are done apart from what is listed here.
 
 ## Left over from milestone 5 (users and rights)
 
-- [ ] TOTP as a second sign-in step.
-- [ ] A passkey sign-in should skip TOTP, once TOTP exists.
-- [ ] API tokens for sync agents and scripts: scoped to some of the user's
+- [x] API tokens for sync agents and scripts: scoped to some of the user's
       permissions, shown once, stored hashed, revocable one by one. Sync
-      (milestone 7) needs them.
+      (milestone 7) needs them. (Scoping to sync profiles comes with
+      milestone 7.)
+- [ ] Hide the Edit buttons in the copy editor and copy list when the user
+      has lost `edit` on a path (the server already refuses the change).
+
+These should be done last:
 - [ ] Kinds in grants (`map`, `arch`, `text`, …), as in DESIGN.md.
 - [ ] Limit failed sign-ins per client address too (needs a trusted-proxy
       setting for `X-Forwarded-For`); the per-name limit lets anyone lock
@@ -36,8 +39,8 @@ fill, users and rights) are done apart from what is listed here.
 - [ ] Show administrators a user's sessions, not just "sign out
       everywhere".
 - [ ] Metrics behind a token, once API tokens exist.
-- [ ] Hide the Edit buttons in the copy editor and copy list when the user
-      has lost `edit` on a path (the server already refuses the change).
+- [ ] TOTP as a second sign-in step.
+- [ ] A passkey sign-in should skip TOTP, once TOTP exists.
 
 ## New editors (DESIGN.md, content model)
 

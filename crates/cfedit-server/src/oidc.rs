@@ -948,6 +948,7 @@ async fn session_for(
         csrf: Some(s.csrf),
         session: Some(s.hash),
         fresh: true,
+        token: None,
     };
     audit::record(&state.store.pool, Some(&actor), action, None, details).await;
     Ok(Done::SignedIn(s.cookie))
@@ -1115,6 +1116,7 @@ async fn link(
         csrf: None,
         session: None,
         fresh: true,
+        token: None,
     };
     audit::record(
         &state.store.pool,

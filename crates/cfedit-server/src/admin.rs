@@ -96,6 +96,8 @@ struct UserRow {
     passkeys: i64,
     /// How many accounts at OpenID Connect providers are linked.
     identities: i64,
+    /// How many API tokens the user has.
+    tokens: i64,
     /// When an unused invitation or reset link stops working.
     setup_expires_at: Option<String>,
     created_at: String,
@@ -109,6 +111,7 @@ async fn load_users(state: &SharedState, id: Option<i64>) -> ApiResult<Vec<UserR
          password_hash IS NOT NULL AS has_password, \
          (SELECT count(*) FROM passkey p WHERE p.user_id = user.id) AS passkeys, \
          (SELECT count(*) FROM oidc_identity i WHERE i.user_id = user.id) AS identities, \
+         (SELECT count(*) FROM api_token t WHERE t.user_id = user.id) AS tokens, \
          CASE WHEN setup_expires_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now') \
               THEN setup_expires_at END AS setup_expires_at, created_at \
          FROM user WHERE ?1 IS NULL OR id = ?1 ORDER BY name COLLATE NOCASE",

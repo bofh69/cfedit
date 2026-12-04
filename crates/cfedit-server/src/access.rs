@@ -168,11 +168,30 @@ pub struct Decision {
     pub rule: Option<Rule>,
 }
 
+/// One rule of an API token's scope: what the token allows on the paths
+/// `pattern` matches.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScopeRule {
+    pub pattern: String,
+    pub permissions: Vec<Permission>,
+}
+
+/// Whether a scope allows `permission` on `path`: some rule matching the
+/// path lists it.
+pub fn scope_allows(scope: &[ScopeRule], path: &str, permission: Permission) -> bool {
+    scope
+        .iter()
+        .any(|r| r.permissions.contains(&permission) && matches(&r.pattern, path))
+}
+
 /// Everything that decides one user's access.
 #[derive(Debug, Clone, Default)]
 pub struct Access {
     pub admin: bool,
     pub rules: Vec<Rule>,
+    /// Set for a request made with an API token: only what the token's
+    /// scope also allows is allowed, and never `grant`.
+    pub scope: Option<Vec<ScopeRule>>,
 }
 
 impl Access {
@@ -181,7 +200,20 @@ impl Access {
         Access {
             admin: true,
             rules: Vec::new(),
+            scope: None,
         }
+    }
+
+    /// Limits this access to what an API token's scope allows.
+    pub fn limited_to(mut self, scope: Vec<ScopeRule>) -> Access {
+        self.scope = Some(scope);
+        self
+    }
+
+    fn in_scope(&self, path: &str, permission: Permission) -> bool {
+        self.scope
+            .as_deref()
+            .is_none_or(|s| permission != Permission::Grant && scope_allows(s, path, permission))
     }
 
     pub fn decide(&self, path: &str, permission: Permission) -> Decision {
@@ -204,14 +236,18 @@ impl Access {
         }
         Decision {
             permission,
-            allowed: self.admin || best.is_some_and(|r| r.allow),
+            allowed: (self.admin || best.is_some_and(|r| r.allow))
+                && self.in_scope(path, permission),
             admin: self.admin,
             rule: best.cloned(),
         }
     }
 
     pub fn can(&self, path: &str, permission: Permission) -> bool {
-        self.admin || self.decide(path, permission).allowed
+        if self.admin {
+            return self.in_scope(path, permission);
+        }
+        self.decide(path, permission).allowed
     }
 
     /// The permissions the user has on a path.
@@ -226,6 +262,9 @@ impl Access {
     /// or someone allowed `grant` by a rule whose pattern contains it, and
     /// not denied `grant` on the pattern's fixed part.
     pub fn may_grant_on(&self, pattern: &str) -> bool {
+        if self.scope.is_some() {
+            return false;
+        }
         if self.admin {
             return true;
         }
@@ -244,11 +283,12 @@ impl Access {
 
     /// Whether the user can grant anywhere (to show the grants screen).
     pub fn grants_anything(&self) -> bool {
-        self.admin
-            || self
-                .rules
-                .iter()
-                .any(|r| r.allow && r.permissions.contains(&Permission::Grant))
+        self.scope.is_none()
+            && (self.admin
+                || self
+                    .rules
+                    .iter()
+                    .any(|r| r.allow && r.permissions.contains(&Permission::Grant)))
     }
 }
 
@@ -308,7 +348,11 @@ pub async fn load(pool: &SqlitePool, user_id: i64, admin: bool) -> sqlx::Result<
             })
         })
         .collect();
-    Ok(Access { admin, rules })
+    Ok(Access {
+        admin,
+        rules,
+        scope: None,
+    })
 }
 
 #[cfg(test)]
@@ -366,6 +410,7 @@ mod tests {
                 rule("maps/**", "read", true),
                 rule("maps/**", "read", false),
             ],
+            scope: None,
         };
         assert!(access.can("lib/help/x", Permission::Read));
         assert!(!access.can("lib/help/x", Permission::Edit));
@@ -394,10 +439,45 @@ mod tests {
                 rule("maps/**", "grant", true),
                 rule("maps/secret/**", "grant", false),
             ],
+            scope: None,
         };
         assert!(access.may_grant_on("maps/scorn/**"));
         assert!(!access.may_grant_on("maps/secret/x"));
         assert!(!access.may_grant_on("arch/**"));
         assert!(!access.may_grant_on("**"));
+    }
+
+    #[test]
+    fn a_token_scope_limits_access() {
+        let scope = vec![ScopeRule {
+            pattern: "maps/scorn/**".into(),
+            permissions: vec![Permission::Read, Permission::Edit],
+        }];
+        let access = Access {
+            admin: false,
+            rules: vec![rule("maps/**", "read edit grant", true)],
+            scope: None,
+        }
+        .limited_to(scope.clone());
+        assert!(access.can("maps/scorn/town", Permission::Read));
+        assert!(access.can("maps/scorn/town", Permission::Edit));
+        // Outside the scope, or a permission it does not list.
+        assert!(!access.can("maps/world/a", Permission::Read));
+        assert!(!access.can("maps/scorn/town", Permission::Submit));
+        // Never grant, even when listed.
+        assert!(!access.may_grant_on("maps/scorn/**"));
+        assert!(!access.grants_anything());
+        assert!(!access.decide("maps/world/a", Permission::Read).allowed);
+        // An administrator's token is limited too.
+        let admin = Access::admin().limited_to(scope);
+        assert!(admin.can("maps/scorn/x", Permission::Edit));
+        assert!(!admin.can("arch/x.arc", Permission::Read));
+        assert!(!admin.may_grant_on("maps/scorn/**"));
+        // The scope cannot add what the user lacks.
+        let none = Access::default().limited_to(vec![ScopeRule {
+            pattern: "**".into(),
+            permissions: vec![Permission::Read],
+        }]);
+        assert!(!none.can("maps/a", Permission::Read));
     }
 }

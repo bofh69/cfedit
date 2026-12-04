@@ -104,6 +104,8 @@ export interface User {
   passkeys: number;
   /** How many accounts at sign-in providers (OpenID Connect) are linked. */
   identities: number;
+  /** How many API tokens the user has. */
+  tokens: number;
   /** When an unused invitation or reset link stops working. */
   setup_expires_at: string | null;
   created_at: string;

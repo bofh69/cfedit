@@ -64,11 +64,23 @@ pub struct CurrentUser {
     /// The session signed in, or confirmed the password, within
     /// [`FRESH_MINUTES`].
     pub fresh: bool,
+    /// Set when the request came with an API token instead of a session.
+    /// `is_admin` is then false, so administration is refused, and
+    /// [`CurrentUser::access`] is limited to the token's scope.
+    pub token: Option<std::sync::Arc<crate::tokens::TokenUse>>,
 }
 
 impl CurrentUser {
     /// The rules that decide what this user may do.
     pub async fn access(&self, state: &SharedState) -> ApiResult<Access> {
+        if let Some(t) = &self.token {
+            let base = if t.user_is_admin {
+                Access::admin()
+            } else {
+                access::load(&state.store.pool, self.id, false).await?
+            };
+            return Ok(base.limited_to(t.scope.clone()));
+        }
         if self.is_admin {
             return Ok(Access::admin());
         }
@@ -140,6 +152,11 @@ impl FromRequestParts<SharedState> for CurrentUser {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &SharedState) -> ApiResult<Self> {
+        // An API token, when sent, is the only thing that counts: a wrong
+        // one is refused rather than falling back to a session.
+        if let Some(header) = parts.headers.get(header::AUTHORIZATION) {
+            return crate::tokens::authenticate(state, header).await;
+        }
         if let Some(token) = session_token(&parts.headers) {
             let hash = crate::store::sha256_hex(token.as_bytes());
             let row: Option<SessionRow> = sqlx::query_as(
@@ -177,6 +194,7 @@ impl FromRequestParts<SharedState> for CurrentUser {
                     csrf: Some(row.csrf),
                     session: Some(hash),
                     fresh: row.fresh,
+                    token: None,
                 });
             }
         }
@@ -193,6 +211,7 @@ impl FromRequestParts<SharedState> for CurrentUser {
                 csrf: None,
                 session: None,
                 fresh: true,
+                token: None,
             });
         }
         Err(unauthorized())
@@ -394,6 +413,7 @@ pub(crate) async fn signed_in(
         csrf: Some(s.csrf),
         session: Some(s.hash),
         fresh: true,
+        token: None,
     };
     audit::record(&state.store.pool, Some(&user), action, None, details).await;
     let me = me_for(state, user).await?;

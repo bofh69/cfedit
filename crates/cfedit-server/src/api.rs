@@ -56,6 +56,7 @@ pub fn router(state: SharedState) -> Router {
         .merge(crate::auth::router())
         .merge(crate::passkey::router())
         .merge(crate::oidc::router())
+        .merge(crate::tokens::router())
         .merge(crate::admin::router())
         .merge(crate::audit::router())
         .merge(crate::copies::router())
