@@ -34,7 +34,7 @@ Milestones 1 to 5 are done, apart from what [TODO.md](TODO.md) lists: formats an
   - a text editor for any file;
   - versions with view and restore, and a “Bring in changes from git” button when the file has changed in git since the copy started.
 
-  The editor changes only the lines it touches: unchanged objects keep their exact text, and new objects are added at the end of the file. The browser has its own map model (`web/src/lib/mapdoc.ts`) instead of the WASM build of `cf-formats` that DESIGN.md plans; CI checks that it also round-trips every map in crossfire-maps.
+  The editor changes only the lines it touches: unchanged objects keep their exact text, and new objects are added at the end of the file. The browser has its own map model (`web/src/lib/mapdoc.ts`); CI checks that it also round-trips every map in crossfire-maps.
 
 Not there yet: TOTP, API tokens and export; reviews and commits, and sync ([TODO.md](TODO.md) lists everything left).
 

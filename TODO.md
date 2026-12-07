@@ -69,7 +69,7 @@ These should be done last:
 - [x] Parsers for these in `cf-formats`, with round-trip tests over both
       repositories (`treasure`, `quests`, `anim`, `licence`, and
       `dialogue` as a JSON reader); the server's indexes use them. The
-      editors still use their TypeScript models (no WASM build yet).
+      editors use their own TypeScript models.
 
 ## Creating files
 

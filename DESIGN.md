@@ -47,7 +47,7 @@ cfedit is three deliverables sharing one Rust format library: a single-page web 
 
 | Component | Language / stack | Responsibility |
 | --- | --- | --- |
-| `cf-formats` (crate) | Rust, also built to WebAssembly with `wasm-bindgen` | Lossless parse/serialise of maps, `.arc`, `.face`, `.trs`, `.quests`, scenes and `.LICENSE` files (dialogues are JSON); structural diff; validation |
+| `cf-formats` (crate) | Rust | Lossless parse/serialise of maps, `.arc`, `.face`, `.trs`, `.quests`, scenes and `.LICENSE` files (dialogues are JSON); structural diff; validation |
 | `cfedit-web` | TypeScript, Svelte 5, Vite, CodeMirror 6, Canvas2D/WebGL map renderer | All UI: browse git content, map/arch/text editors, private copies, reviews, admin |
 | `cfedit-server` | Rust, `axum` + `tokio`, `gix`/`git2`, `sqlx`, `argon2`, `webauthn-rs`, `zstd` | Auth, access control, git mirror and commits, private copies, reviews, sync API, notifications |
 | `cfsync` (agent) | Rust, single static binary | Mirrors a sync profile into a server's `datadir`/`mapdir`, runs post-sync hooks |
@@ -55,7 +55,7 @@ cfedit is three deliverables sharing one Rust format library: a single-page web 
 ### Key decisions
 
 - **Git holds official content; cfedit holds work in progress.** The server keeps a local clone of each configured repository and reads all official files and history from it. Private copies, users, rights and reviews live in cfedit's database. Nothing becomes official except by a git commit.
-- **One parser, two runtimes.** The same `cf-formats` code validates saves on the server and powers the editor in the browser via WASM. A map is never re-serialised in a way the server would reject, and unknown attributes and comments survive a round trip.
+- **Two lossless models, checked against the same files.** `cf-formats` (Rust) reads files on the server: indexes, merges and validation of saves. The editors in the browser have their own TypeScript models of each format. Both keep every line they do not change, so unknown attributes and comments survive a round trip, and both are tested by round-tripping every file in crossfire-maps and crossfire-arch.
 - **Database + content-addressed blobs for copies.** Metadata lives in SQLite by default, PostgreSQL for larger installs (`sqlx` supports both). Copy file bytes are stored once by SHA-256 in a blob store (a directory by default, S3-compatible optional). Official files are served straight from git objects.
 - **Typed API contract.** The server publishes an OpenAPI document generated with `utoipa`; the TypeScript client and types are generated from it at build time, so the web app and server cannot drift.
 - **Push, then pull.** Clients and sync agents keep a WebSocket (or Server-Sent Events fallback) open for change notifications, then fetch only what changed over plain HTTPS.
@@ -65,7 +65,7 @@ The diagram below shows the components and what calls what.
 
 ```mermaid
 flowchart LR
-    web["cfedit-web<br/>TypeScript, Svelte, Vite<br/>Map, arch, text editors<br/>Review, sync, admin UI<br/>uses cf-formats (WASM)"]
+    web["cfedit-web<br/>TypeScript, Svelte, Vite<br/>Map, arch, text editors<br/>Review, sync, admin UI<br/>TypeScript models of each format"]
     server["cfedit-server<br/>Rust, axum, tokio<br/>Auth and access rules<br/>Git mirror and commits<br/>Private copies, reviews<br/>uses cf-formats (native)"]
     subgraph storage["Copy storage"]
         db[("Metadata DB<br/>SQLite or PostgreSQL")]
@@ -92,10 +92,10 @@ cfedit lives in its own git repository, separate from the Crossfire repositories
 
 ```
 cfedit/
-  crates/cf-formats/      # parser, serializer, diff, validation (+ wasm feature)
+  crates/cf-formats/      # parser, serializer, diff, validation
   crates/cfedit-server/   # axum app, storage, auth, review, sync API
   crates/cfsync/          # sync agent
-  web/                    # Svelte 5 + TypeScript + Vite app, imports cf-formats wasm pkg
+  web/                    # Svelte 5 + TypeScript + Vite app, with its own format models
   api/openapi.json        # generated; source of the TS client
 ```
 
@@ -365,11 +365,11 @@ The server materialises each profile as a *manifest* — a list of (path, SHA-25
 
 ## Web client
 
-The client is a Vite-built TypeScript single-page app whose editors all work on `cf-formats` trees in the browser and save whole-file versions to the server.
+The client is a Vite-built TypeScript single-page app whose editors work on lossless TypeScript models of each format in the browser and save whole-file versions to the server.
 
 ### Stack
 
-- **Build:** Vite with `@sveltejs/vite-plugin-svelte`, TypeScript in strict mode, `vite-plugin-wasm` for the `cf-formats` package. This matches crossfire-web-client's toolchain, so the two projects share conventions (Svelte 5 runes, `svelte-check`, Prettier with `prettier-plugin-svelte`).
+- **Build:** Vite with `@sveltejs/vite-plugin-svelte`, TypeScript in strict mode. This matches crossfire-web-client's toolchain, so the two projects share conventions (Svelte 5 runes, `svelte-check`, Prettier with `prettier-plugin-svelte`).
 - **UI:** Svelte 5 components, with shared state in rune-based stores (`*.svelte.ts`). A small typed router on the History API picks the screen. A thin caching layer wraps the generated API client and applies live updates from the WebSocket.
 - **Text editing:** CodeMirror 6 with Lezer grammars for map/arch syntax, attribute autocompletion from the arch index, inline validation markers, and its merge view for diffs.
 - **Map rendering:** a Canvas2D tile renderer drawn at device-pixel resolution, based on crossfire-web-client's map view (see below). Face images load from the server per commit and are decoded once into `ImageBitmap`s.
@@ -410,7 +410,7 @@ crossfire-web-client (`../crossfire-web-client`) is already a Svelte 5 + Vite + 
 | `mapdata.ts` map cells and layers | Not reused directly: it is fed by the server's `map2` protocol. cfedit builds the same cell/layer structure from the parsed map file instead |
 | Fog of war, darkness, magic map, player position | Left out at first; darkness could later become an optional “preview lighting” overlay |
 
-The adapter's main job is what the game server does before sending a map: turning each object on a tile into a face and a layer (from the arch's `map_layer` and visibility rules) and resolving multi-part arches. That logic lives in `cf-formats`, so it is tested in Rust and shared with server-side thumbnails.
+The adapter's main job is what the game server does before sending a map: turning each object on a tile into a face and a layer (from the arch's `map_layer` and visibility rules) and resolving multi-part arches. That logic lives in the client, next to the drawing code.
 
 Once both projects use the drawing code, it can move into a small shared package (e.g. `crossfire-map-render`) that both depend on. crossfire-web-client is GPL-2.0, so cfedit needs a GPL-compatible licence to copy its code.
 
@@ -506,7 +506,7 @@ Instead of choosing arches, the user paints *what kind of content* an area shoul
 
 **Implementation**
 
-- The solver is TypeScript (`web/src/lib/wfc.ts`), run in a Web Worker so the editor stays responsive. It was planned as a Rust crate built for WASM, but like the editor's map model it lives in the browser, which keeps a WASM toolchain out of the build. Domains are bitsets, propagation is arc consistency, and a failed run backs up at most 64 choices before it restarts with a new seed (five seeds in all).
+- The solver is TypeScript (`web/src/lib/wfc.ts`), run in a Web Worker so the editor stays responsive. Like the editor's format models, it lives in the browser. Domains are bitsets, propagation is arc consistency, and a failed run backs up at most 64 choices before it restarts with a new seed (five seeds in all).
 - A tile is written as a key: the floor arches for types that fill the floor, floor and objects for types that fill every layer, and for cells outside the painted area the objects on them (so a wall is the same wall whatever floor is under it), or the floor when there is nothing on it. Arches in a random or shape group are written as the group.
 - A tile with no observation in some direction, and a neighbour never seen in an example, constrain nothing, so a few examples go a long way; rules come from what the examples did show.
 - Rules are learned from all examples when Generate is pressed; that takes milliseconds, so they are not cached.
