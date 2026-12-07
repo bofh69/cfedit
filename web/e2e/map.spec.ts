@@ -350,6 +350,27 @@ test.describe("map viewer", () => {
     await expect.poll(pixels).toBe(before);
   });
 
+  test("clicking a setting's text toggles it and keeps the menu open", async ({
+    page,
+  }) => {
+    await openMap(page, "maps/test/start");
+    await page.getByRole("button", { name: "View", exact: true }).click();
+    const panel = page.getByRole("group", { name: "View settings" });
+    const box = panel.getByRole("checkbox", { name: "Monsters" });
+    await expect(box).toBeChecked();
+    // On the words, well clear of the box itself.
+    await panel.getByText("Monsters", { exact: true }).click({
+      position: { x: 60, y: 8 },
+    });
+    await expect(box).not.toBeChecked();
+    await expect(panel).toBeVisible();
+    await panel.getByText("Monsters", { exact: true }).click({
+      position: { x: 60, y: 8 },
+    });
+    await expect(box).toBeChecked();
+    await expect(panel).toBeVisible();
+  });
+
   test("dragging with the middle button scrolls the map", async ({ page }) => {
     await openMap(page, "maps/test/big");
     const scroller = page.locator(".scroll");

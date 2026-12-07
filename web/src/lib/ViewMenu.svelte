@@ -77,7 +77,11 @@
     panel.querySelector<HTMLElement>("input, select, button")?.focus();
   });
 
-  /** Tabbing out of the menu closes it. */
+  /**
+   * Tabbing out of the menu closes it. A click on a label's text focuses
+   * the nearest focusable ancestor: the panel itself, which is focusable
+   * for that reason, so it stays open.
+   */
   function onfocusout(e: FocusEvent) {
     const to = e.relatedTarget;
     if (open && to instanceof Node && !root?.contains(to)) open = false;
@@ -128,6 +132,7 @@
       {id}
       role="group"
       aria-label="View settings"
+      tabindex="-1"
       bind:this={panel}
       style:top="{place.top}px"
       style:left="{place.left}px"
@@ -201,6 +206,9 @@
     background: var(--panel);
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
     font-size: 13px;
+  }
+  .panel:focus {
+    outline: none;
   }
   fieldset {
     border: 0;
