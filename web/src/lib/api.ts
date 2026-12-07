@@ -489,3 +489,28 @@ export function questRefs(): Promise<Record<string, QuestRef[]> | null> {
     .catch(() => null);
   return questRefsPromise;
 }
+
+/** Something that starts a CFAnim scene (`/anim-refs`). */
+export interface AnimRef {
+  /** The file it is in (`maps/…`). */
+  file: string;
+  kind: "map" | "dialogue";
+  /** `x, y` on a map, `rule N (…)` in a dialogue. */
+  at: string;
+  what: string;
+  /** The scene it asks for; null for the file's own `animation`. */
+  animation: string | null;
+  /** An `event_user`: the script that fires it names the scene. */
+  from_script?: boolean;
+}
+
+let animRefsPromise: Promise<Record<string, AnimRef[]> | null> | null = null;
+/** What starts each scene file, from files you may read; fetched once. */
+export function animRefs(): Promise<Record<string, AnimRef[]> | null> {
+  animRefsPromise ??= apiFetch(`${BASE}/anim-refs`)
+    .then((r) =>
+      r.ok ? (r.json() as Promise<Record<string, AnimRef[]>>) : null,
+    )
+    .catch(() => null);
+  return animRefsPromise;
+}

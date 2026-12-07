@@ -151,6 +151,34 @@ const maps = {
     ...floor(3, 3),
     ["quest_advance_apply", 2, 1, "name test/Gate 10>20"],
   ]),
+  // A CFAnim scene, started by an event in a chest in the hall and by a
+  // dialogue rule that asks for its other scene. The scene has a command
+  // the plugin does not know.
+  "test/hall": map("Hall", 4, 3, [
+    ...floor(4, 3),
+    [
+      "chest",
+      1,
+      1,
+      "arch event_time",
+      "title Animator",
+      "slaying /test/dance.animation",
+      "end",
+    ],
+  ]),
+  "test/dance.animation":
+    "[Config]\nname= Dance\nvictimtype= object\nvictim= who\nanimation= Dance\n[Dance]\n0 say Watch this!\n1 moveto 2 1\n1 spin\n[Bow]\n1 say Thank you.\n",
+  "test/dancer.msg": `{
+  "location" : "test_dancer",
+  "rules": [
+  {
+  "match" : ["bow"],
+  "pre" : [],
+  "post" : [["animate", "/test/dance.animation", "Bow"]],
+  "msg" : ["Gladly."]
+  }
+]}
+`,
   // A quest, and a dialogue that uses it (its rule 3 names a step the
   // quest does not have).
   "test/test.quests":

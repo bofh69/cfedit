@@ -491,6 +491,55 @@ async fn quest_references_come_from_files_the_user_may_read() {
 }
 
 #[tokio::test]
+async fn scene_starters_come_from_files_the_user_may_read() {
+    let (dir, app, admin) = setup().await;
+    let maps = dir.path().join("maps");
+    commit_file(
+        &maps,
+        "test/dance.animation",
+        "[Config]\nvictim= who\nanimation= Dance\n[Dance]\n1 say Hi\n[Bow]\n1 say Bye\n",
+        "Add scene",
+    );
+    commit_file(
+        &maps,
+        "test/dancer.msg",
+        r#"{"rules": [{"match": ["bow"], "pre": [], "post": [["animate", "/test/dance.animation", "Bow"]], "msg": ["Gladly"]}]}"#,
+        "Add dialogue",
+    );
+    commit_file(
+        &maps,
+        "scorn/stage",
+        "arch map\nwidth 3\nheight 3\nend\narch chest\nx 1\ny 2\narch event_user\ntitle Animator\nslaying /test/dance.animation\nend\nend\n",
+        "Add map",
+    );
+    let all = admin.get(&app, "/api/v1/anim-refs").await.json();
+    let refs = all["maps/test/dance.animation"].as_array().unwrap();
+    assert_eq!(refs.len(), 2, "{refs:?}");
+    assert!(refs.contains(&json!({
+        "file": "maps/scorn/stage", "kind": "map", "at": "1, 2",
+        "what": "event_user on chest starts it", "animation": null, "from_script": true
+    })));
+    assert!(refs.contains(&json!({
+        "file": "maps/test/dancer.msg", "kind": "dialogue", "at": "rule 1 (bow)",
+        "what": "the NPC acts it out", "animation": "Bow", "from_script": false
+    })));
+
+    let (bob_id, bob) = invite(&app, &admin, "bob").await;
+    let r = admin
+        .post(
+            &app,
+            "/api/v1/grants",
+            json!({ "user_id": bob_id, "pattern": "maps/scorn/**", "permissions": ["read"], "effect": "deny" }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED);
+    let mine = bob.get(&app, "/api/v1/anim-refs").await.json();
+    let refs = mine["maps/test/dance.animation"].as_array().unwrap();
+    assert_eq!(refs.len(), 1);
+    assert_eq!(refs[0]["file"], "maps/test/dancer.msg");
+}
+
+#[tokio::test]
 async fn editor_objects_belong_to_their_owner() {
     let (_dir, app, admin) = setup().await;
     let (_, bob) = invite(&app, &admin, "bob").await;

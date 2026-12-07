@@ -5,6 +5,8 @@
   import TreasureEditor from "./TreasureEditor.svelte";
   import DialogueEditor from "./DialogueEditor.svelte";
   import QuestEditor from "./QuestEditor.svelte";
+  import AnimEditor from "./AnimEditor.svelte";
+  import { isAnimFile } from "./animfile";
   import MapCanvas from "./MapCanvas.svelte";
   import {
     contentUrl,
@@ -47,6 +49,7 @@
     | { kind: "treasure"; text: string }
     | { kind: "dialogue"; text: string }
     | { kind: "quest"; text: string }
+    | { kind: "scene"; text: string }
     | { kind: "text"; text: string }
     | { kind: "image" };
 
@@ -84,7 +87,7 @@
   let shownKey = $state<string | null>(null);
   const key = $derived(`${path}@${at ?? ""}`);
   const loading = $derived(shownKey !== key);
-  /** Maps, arches, faces, treasure lists, dialogues and quests have a Source tab: other files are shown as text. */
+  /** Maps, arches, faces, treasure lists, dialogues, quests and scenes have a Source tab: other files are shown as text. */
   const hasSource = $derived(
     !loading &&
       (shown?.kind === "map" ||
@@ -92,7 +95,8 @@
         shown?.kind === "face" ||
         shown?.kind === "treasure" ||
         shown?.kind === "dialogue" ||
-        shown?.kind === "quest"),
+        shown?.kind === "quest" ||
+        shown?.kind === "scene"),
   );
   const shownTab = $derived(hasSource ? tab : "history");
 
@@ -120,7 +124,9 @@
                     ? { kind: "dialogue", text }
                     : p.endsWith(".quests")
                       ? { kind: "quest", text }
-                      : { kind: "text", text };
+                      : isAnimFile(p, text)
+                        ? { kind: "scene", text }
+                        : { kind: "text", text };
         }
         if (cancelled) return;
         shown = next;
@@ -438,6 +444,8 @@
       <DialogueEditor text={shown.text} {path} readonly />
     {:else if shown.kind === "quest"}
       <QuestEditor text={shown.text} {path} {index} readonly />
+    {:else if shown.kind === "scene"}
+      <AnimEditor text={shown.text} {path} readonly />
     {:else}
       <pre>{shown.text}</pre>
     {/if}

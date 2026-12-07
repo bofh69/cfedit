@@ -57,8 +57,11 @@ These should be done last:
       step (`questfile.ts`; the server's `/quest-refs` index of dialogues,
       maps, quests and Python scripts). Not found: steps set by Python
       code with computed quest names or steps.
-- [ ] CFAnim scenes (`.animation`, `.anim`, 7): the settings form and a
-      timeline per actor.
+- [x] CFAnim scenes (`.animation`, `.anim`, 7, and 2 named otherwise):
+      the settings form, what starts each scene, and a timeline per scene
+      (`animfile.ts`; the server's `/anim-refs` index of map events and
+      dialogue `animate` effects). Not found: the scene a Python script
+      names when it fires an `event_user`.
 - [ ] Image licences (`.LICENSE`, 466): a form beside the image, with
       licences picked from a list.
 - [ ] Parsers for these in `cf-formats`, with round-trip tests over both

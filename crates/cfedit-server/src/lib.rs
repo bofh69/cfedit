@@ -2,6 +2,7 @@
 
 pub mod access;
 pub mod admin;
+pub mod anims;
 pub mod api;
 pub mod archindex;
 pub mod audit;
@@ -77,6 +78,7 @@ pub async fn app(config: &config::Config) -> anyhow::Result<Router> {
         arch_index: Default::default(),
         quest_index: Default::default(),
         quest_refs: Default::default(),
+        anim_refs: Default::default(),
         store,
         metrics: Default::default(),
         single_user: config.single_user,

@@ -468,7 +468,7 @@ pub fn script_refs(path: &str, text: &str, quests: &BTreeMap<String, Quest>) -> 
 /// What refers to each quest, rebuilt when a repository's HEAD moves.
 pub type QuestRefCache = tokio::sync::Mutex<Option<(String, Arc<BTreeMap<String, Vec<QuestRef>>>)>>;
 
-async fn heads(state: &SharedState) -> ApiResult<String> {
+pub(crate) async fn heads(state: &SharedState) -> ApiResult<String> {
     let mut heads = String::new();
     for repo in &state.repositories {
         heads.push_str(&repo.head().await?);

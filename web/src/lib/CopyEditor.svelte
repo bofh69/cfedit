@@ -9,6 +9,8 @@
   import TreasureEditor from "./TreasureEditor.svelte";
   import DialogueEditor from "./DialogueEditor.svelte";
   import QuestEditor from "./QuestEditor.svelte";
+  import AnimEditor from "./AnimEditor.svelte";
+  import { isAnimFile } from "./animfile";
   import IconButton from "./IconButton.svelte";
   import MapEditor from "./MapEditor.svelte";
   import {
@@ -60,7 +62,7 @@
   const isMap = $derived(
     text.startsWith("arch map") || saved.startsWith("arch map"),
   );
-  /** Arch, face, treasure, dialogue and quest files also have a form view. */
+  /** Arch, face, treasure, dialogue, quest and scene files also have a form view. */
   const formKind = $derived(
     detail?.path.endsWith(".arc")
       ? "arch"
@@ -72,7 +74,9 @@
             ? "dialogue"
             : detail?.path.endsWith(".quests")
               ? "quest"
-              : null,
+              : detail && isAnimFile(detail.path, saved || text)
+                ? "scene"
+                : null,
   );
   const changedUpstream = $derived(detail?.changed_in_git === true);
   /**
@@ -605,6 +609,13 @@
         text={viewing ? viewing.text : text}
         path={detail.path}
         {index}
+        readonly={viewing !== null || locked}
+        onchange={formChange}
+      />
+    {:else if formKind === "scene"}
+      <AnimEditor
+        text={viewing ? viewing.text : text}
+        path={detail.path}
         readonly={viewing !== null || locked}
         onchange={formChange}
       />
