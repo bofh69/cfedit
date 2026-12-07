@@ -81,9 +81,9 @@ These should be done last:
 
 ## Text editing and checks
 
-- [ ] Replace the plain textarea with CodeMirror 6: syntax for maps and
+- [x] Replace the plain textarea with CodeMirror 6: syntax for maps and
       arches, attribute completion from the arch index, and validation
-      markers.
+      markers (`codetext.ts`, `codemirror.ts`, `CodeEditor.svelte`).
 - [ ] Validation on save, per kind, as in the DESIGN.md table:
   - [ ] every arch exists;
   - [ ] exits lead to maps that exist (a warning);

@@ -15,6 +15,7 @@
   import { isLicenceFile } from "./licensefile";
   import IconButton from "./IconButton.svelte";
   import MapEditor from "./MapEditor.svelte";
+  import CodeEditor from "./CodeEditor.svelte";
   import {
     copyContentUrl,
     copyDetail,
@@ -378,7 +379,7 @@
       const q = (sel: string) => document.querySelector<HTMLElement>(sel);
       const el =
         mode === "text"
-          ? q('textarea[aria-label="File text"]')
+          ? q('.cm-content[aria-label="File text"]')
           : (q("main [role=application]") ??
             q(".modes button[aria-pressed=true]"));
       el?.focus();
@@ -718,12 +719,17 @@
       {/if}
     </div>
   {:else if (!isMap && !formKind) || mode === "text"}
-    <textarea
-      spellcheck="false"
-      value={viewing ? viewing.text : text}
-      oninput={(e) => (text = e.currentTarget.value)}
-      readonly={viewing !== null || locked}
-      aria-label="File text"></textarea>
+    {#key viewing?.number}
+      <CodeEditor
+        value={viewing ? viewing.text : text}
+        path={detail.path}
+        {index}
+        readonly={viewing !== null || locked}
+        onchange={(t) => {
+          if (viewing === null) text = t;
+        }}
+      />
+    {/key}
   {/if}
 
   <h3>Versions</h3>
@@ -811,23 +817,6 @@
     border: 1px solid var(--border);
     border-radius: 6px;
     background: var(--bg);
-  }
-  textarea {
-    display: block;
-    width: 100%;
-    box-sizing: border-box;
-    min-height: 40vh;
-    margin-top: 12px;
-    padding: 12px;
-    font-family: ui-monospace, monospace;
-    font-size: 13px;
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    resize: vertical;
-  }
-  textarea[readonly] {
-    opacity: 0.8;
   }
   table {
     border-collapse: collapse;

@@ -2,11 +2,18 @@
 // erase, pick, paint, select, move and save with keys. Tile positions are
 // those of the fixture map maps/test/start in e2e/server.mjs.
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 /** Presses `key` `n` times. */
 async function press(page: Page, key: string, n = 1) {
   for (let i = 0; i < n; i++) await page.keyboard.press(key);
+}
+
+/** The whole text of the text editor (it shows only what is in view). */
+function editorText(box: Locator): Promise<string> {
+  return box.evaluate((el) =>
+    (el as HTMLElement & { cfeditText: () => string }).cfeditText(),
+  );
 }
 
 /** The arches on tile (x, y) of a map file's text, bottom first. */
@@ -368,7 +375,7 @@ test("Shift+letters run the selection's commands; Ctrl+E switches to Text", asyn
   await press(page, "Control+e");
   const box = page.getByRole("textbox", { name: "File text" });
   await expect(box).toBeFocused();
-  const now = await box.inputValue();
+  const now = await editorText(box);
   expect(archesAt(now, 5, 3)).toContain("chest");
   expect(archesAt(now, 4, 3)).not.toContain("chest");
   await press(page, "Control+e");
@@ -415,9 +422,9 @@ test("stepping through a dropdown with the arrow keys changes nothing until Ente
   await press(page, "Enter");
   await expect(undo).toBeEnabled();
   await press(page, "Control+e");
-  const now = await page
-    .getByRole("textbox", { name: "File text" })
-    .inputValue();
+  const now = await editorText(
+    page.getByRole("textbox", { name: "File text" }),
+  );
   expect(now).toMatch(
     /^arch chest\n(?:(?!end\n)[^\n]*\n)*face chest_open\.111\n/m,
   );
@@ -500,7 +507,7 @@ async function mapText(page: Page): Promise<string> {
   await press(page, "Control+e");
   const box = page.getByRole("textbox", { name: "File text" });
   await expect(box).toBeFocused();
-  const text = await box.inputValue();
+  const text = await editorText(box);
   await press(page, "Control+e");
   return text;
 }
