@@ -132,6 +132,35 @@ These should be done last:
   - [ ] configurable shortcuts;
   - [ ] push a copy to a test server (needs sync).
 
+## Seeing maps and NPCs in action
+
+In this order, cheapest first:
+
+- [ ] Animated faces on the map: redraw the visible tiles on a timer,
+      each object at its own `anim_speed` (or `speed`), with frames picked
+      by direction for `facings`. A View menu setting, off by default.
+      The frames are already in the arch index; `FacePreview.svelte`
+      already plays them.
+- [ ] A dialogue tester for `.msg` files: say a line to the NPC and see
+      the answer and the replies offered. A pretend player in a side
+      panel (quest steps, tokens, items carried, level) that `pre`
+      checks read and `post` effects change. The standard
+      `python/dialog/pre` and `post` scripts rewritten in TypeScript;
+      custom Python checks shown as "unknown", with true or false picked
+      by hand. Old-style `@match` messages too.
+- [ ] Play a CFAnim scene on the map it runs on: the steps (`moveto`,
+      `say`, waits, …) shown as they happen, with a timeline to scrub.
+- [ ] Show how monsters will move, without simulating the server's AI:
+      waypoint paths as lines, stand-still monsters marked, wander
+      areas, and the range of each spawn generator.
+- [ ] In the CFAnim scene editor, pick a `moveto` or `teleport`
+      destination by pointing at a tile on the map instead of typing
+      x and y (for `teleport`, after choosing the map; for `moveto`, on
+      the map that calls the scene, from the `/anim-refs` index).
+- [ ] Maybe later: run the edited map on a real Crossfire server in a
+      sandbox, to watch monsters exactly as the game moves them. Only if
+      the overlays above are not enough.
+
 ## Map editor: what Gridarta does that cfedit does not yet
 
 From a survey of Gridarta's Crossfire editor
