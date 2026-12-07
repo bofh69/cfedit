@@ -60,3 +60,47 @@ test("the text editor completes arch names and marks unknown arches", async ({
   ).text();
   expect(saved.trimEnd().endsWith("arch chest\nend")).toBe(true);
 });
+
+test("a saved version is checked, and its problems lead to their lines", async ({
+  page,
+}, info) => {
+  const text = await (
+    await page.request.get("/api/v1/content/maps/test/start")
+  ).text();
+  const res = await page.request.post("/api/v1/copies", {
+    data: {
+      path: `maps/test/e2e-check-${info.project.name}-${Date.now()}`,
+      new: true,
+      content: text,
+    },
+  });
+  const id = ((await res.json()) as { id: number }).id;
+  await page.goto(`/#copy=${id}`);
+  await expect(page.getByText("Version 1 passes the checks.")).toBeVisible();
+
+  // An arch that does not exist, off the map, saved: the server finds both.
+  await page.getByRole("button", { name: "Text", exact: true }).click();
+  const box = page.getByRole("textbox", { name: "File text" });
+  await box.click();
+  await page.keyboard.press("Control+End");
+  await page.keyboard.type("arch nosuch\nx 40\n");
+  await page.keyboard.press("Escape");
+  await page.keyboard.type("end\n");
+  await page.keyboard.press("Control+s");
+  const report = page.getByRole("list", {
+    name: "Problems in the saved version",
+  });
+  await expect(page.getByText("Checks of version 2: 2 errors")).toBeVisible();
+  await expect(report).toContainText("No arch is named nosuch.");
+  await expect(report).toContainText("nosuch is at 40, 0, outside the map");
+
+  // Its line link goes to the line, from the map view too.
+  await page.getByRole("button", { name: "Map", exact: true }).click();
+  const lines = text.trimEnd().split("\n").length;
+  await report
+    .getByRole("button", { name: `line ${lines + 1}` })
+    .first()
+    .click();
+  await expect(box).toBeFocused();
+  await expect(page.locator(".cm-activeLine")).toHaveText("arch nosuch");
+});

@@ -84,12 +84,12 @@ These should be done last:
 - [x] Replace the plain textarea with CodeMirror 6: syntax for maps and
       arches, attribute completion from the arch index, and validation
       markers (`codetext.ts`, `codemirror.ts`, `CodeEditor.svelte`).
-- [ ] Validation on save, per kind, as in the DESIGN.md table:
-  - [ ] every arch exists;
-  - [ ] exits lead to maps that exist (a warning);
-  - [ ] `Object` names are unique;
-  - [ ] faces and images exist;
-  - [ ] Python files compile.
+- [x] Validation on save, per kind, as in the DESIGN.md table
+      (`cf-formats` `check`, the server's `validate`, shown under the
+      save bar with links to the lines): every arch exists; exits lead
+      to maps that exist (a warning); `Object` names are unique; faces
+      and images exist; Python files compile. Errors do not stop a save:
+      review (milestone 6) is where they should block.
 - [ ] History: a diff between any two commits.
 
 ## Map editor features from DESIGN.md not built yet

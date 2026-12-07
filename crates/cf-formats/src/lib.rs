@@ -11,6 +11,7 @@
 //! cfedit commit small, reviewable diffs.
 
 pub mod anim;
+pub mod check;
 pub mod dialogue;
 pub mod licence;
 mod merge;

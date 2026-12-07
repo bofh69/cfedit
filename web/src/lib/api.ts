@@ -262,6 +262,26 @@ export async function saveCopy(
   return res.json() as Promise<VersionInfo>;
 }
 
+/** A problem the server's checks found in a saved version. */
+export interface SavedProblem {
+  /** The line, from 1, or missing for the whole file. */
+  line?: number | null;
+  level: "error" | "warning";
+  message: string;
+}
+
+/** The server's checks of a version (the current one by default). */
+export async function checkCopy(
+  id: number,
+  version?: number,
+): Promise<{ version: number | null; problems: SavedProblem[] }> {
+  const q = version === undefined ? "" : `?version=${version}`;
+  return (await request(`${BASE}/copies/${id}/check${q}`)).json() as Promise<{
+    version: number | null;
+    problems: SavedProblem[];
+  }>;
+}
+
 /** Where a copy's version is served (as an image, for PNGs). */
 export function copyContentUrl(id: number, version: number): string {
   return `${BASE}/copies/${id}/versions/${version}/content`;

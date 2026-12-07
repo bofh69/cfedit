@@ -33,6 +33,7 @@ pub fn router() -> Router<SharedState> {
         .route("/copies/{id}", get(show).delete(discard))
         .route("/copies/{id}/content", get(current_content))
         .route("/copies/{id}/map", get(map))
+        .route("/copies/{id}/check", get(check))
         .route("/copies/{id}/versions", post(save))
         .route(
             "/copies/{id}/versions/{number}/content",
@@ -548,6 +549,23 @@ async fn version_content(
 #[derive(Deserialize)]
 struct VersionQuery {
     version: Option<i64>,
+}
+
+/// The problems in a version (the current one by default): what does not
+/// work in the game, and what is likely a mistake, per kind of file. The
+/// user's other open copies count as existing.
+async fn check(
+    State(state): State<SharedState>,
+    user: CurrentUser,
+    Path(id): Path<i64>,
+    Query(q): Query<VersionQuery>,
+) -> ApiResult<Response> {
+    let (copy, bytes) = version_bytes(&state, &user, id, q.version, Use::Look).await?;
+    let version = q
+        .version
+        .or_else(|| copy.current.as_ref().map(|v| v.number));
+    let problems = crate::validate::check(&state, user.id, id, &copy.path, &bytes).await;
+    Ok(Json(serde_json::json!({ "version": version, "problems": problems })).into_response())
 }
 
 async fn map(

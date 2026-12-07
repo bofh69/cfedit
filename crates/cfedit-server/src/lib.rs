@@ -18,6 +18,7 @@ pub mod quests;
 pub mod repo;
 pub mod store;
 pub mod tokens;
+pub mod validate;
 pub mod webhook;
 
 use axum::Router;

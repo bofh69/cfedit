@@ -123,6 +123,18 @@
 
   onDestroy(() => view?.destroy());
 
+  /** Puts the cursor on line `n` (from 1), in view, and focuses it. */
+  export function gotoLine(n: number) {
+    if (!view) return;
+    const doc = view.state.doc;
+    const line = doc.line(Math.min(Math.max(n, 1), doc.lines));
+    view.dispatch({
+      selection: { anchor: line.from },
+      effects: EditorView.scrollIntoView(line.from, { y: "center" }),
+    });
+    view.focus();
+  }
+
   // A text from outside (a form, a restore, another version) replaces it.
   $effect(() => {
     const text = value;

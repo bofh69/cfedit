@@ -428,3 +428,50 @@ async fn overlay_stays_with_the_copy() {
     assert_eq!(r.status, StatusCode::NO_CONTENT);
     assert_eq!(get(&app, &url).await.status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn checks_a_version() {
+    let (_dir, app, _) = setup().await;
+    // An exit to a map that is not there, and a wall off the map.
+    let map = "arch map\nname T\nwidth 2\nheight 1\nend\n\
+        arch exit\ntype 66\nslaying /test/later\nend\n\
+        arch wall\nx 5\nend\n";
+    let r = post_json(
+        &app,
+        "/api/v1/copies",
+        json!({ "path": "maps/test/checked", "new": true, "content": map }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let id = r.json()["id"].as_i64().unwrap();
+    let r = get(&app, &format!("/api/v1/copies/{id}/check")).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(
+        r.json(),
+        json!({ "version": 1, "problems": [
+            { "line": 8, "level": "warning", "message": "The exit leads to maps/test/later, which does not exist." },
+            { "line": 10, "level": "error", "message": "wall is at 5, 0, outside the map (2 × 1)." },
+        ]})
+    );
+    // A new map in another copy counts as existing.
+    let r = post_json(
+        &app,
+        "/api/v1/copies",
+        json!({ "path": "maps/test/later", "new": true, "content": MAP }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let r = get(&app, &format!("/api/v1/copies/{id}/check")).await;
+    assert_eq!(r.json()["problems"].as_array().unwrap().len(), 1);
+    // An existing map in git is fine too; a dialogue that is not JSON is not.
+    let r = post_json(
+        &app,
+        "/api/v1/copies",
+        json!({ "path": "maps/test/x.msg", "new": true, "content": "{\n  \"rules\": [,]\n}\n" }),
+    )
+    .await;
+    let id = r.json()["id"].as_i64().unwrap();
+    let r = get(&app, &format!("/api/v1/copies/{id}/check?version=1")).await;
+    assert_eq!(r.json()["problems"][0]["line"], 2);
+    assert_eq!(r.json()["problems"][0]["level"], "error");
+}

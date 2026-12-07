@@ -130,7 +130,7 @@ pub struct Animation {
 }
 
 /// Splits `dir/wall_1.base.111.png` into the face name and image set.
-fn face_of_png(path: &str) -> Option<(String, &str)> {
+pub fn face_of_png(path: &str) -> Option<(String, &str)> {
     let file = path.rsplit('/').next()?.strip_suffix(".png")?;
     let (rest, number) = file.rsplit_once('.')?;
     let (name, set) = rest.rsplit_once('.')?;

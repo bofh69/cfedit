@@ -17,8 +17,10 @@
   import MapEditor from "./MapEditor.svelte";
   import CodeEditor from "./CodeEditor.svelte";
   import {
+    checkCopy,
     copyContentUrl,
     copyDetail,
+    type SavedProblem,
     copyText,
     discardCopy,
     rebaseCopy,
@@ -48,6 +50,11 @@
   } = $props();
 
   let detail = $state<CopyDetail | null>(null);
+  /** The server's checks of the current version. */
+  let report = $state<{ version: number; problems: SavedProblem[] } | null>(
+    null,
+  );
+  let codeEditor = $state<{ gotoLine: (n: number) => void } | null>(null);
   let text = $state("");
   let saved = $state("");
   /** The map's problems, from the map editor's checks. */
@@ -115,6 +122,7 @@
       message = "";
       detail = await copyDetail(id);
       onchange();
+      void refreshReport();
     });
   }
   /**
@@ -145,6 +153,33 @@
       formRedo = [];
     }
     loadedId = want;
+    void refreshReport();
+  }
+
+  /** Asks the server to check the current version. */
+  async function refreshReport() {
+    const want = id;
+    const number = detail?.current?.number;
+    if (number === undefined) {
+      report = null;
+      return;
+    }
+    try {
+      const r = await checkCopy(want, number);
+      if (want === id && detail?.current?.number === number)
+        report = { version: number, problems: r.problems };
+    } catch {
+      report = null;
+    }
+  }
+
+  /** Shows line `n` in the text. */
+  async function showLine(n: number) {
+    if (isMap || formKind) switchMode("text");
+    viewing = null;
+    await tick();
+    await tick();
+    codeEditor?.gotoLine(n);
   }
 
   $effect(() => {
@@ -221,6 +256,7 @@
       saved = sent;
       detail = await copyDetail(id);
       onchange();
+      void refreshReport();
     });
   }
 
@@ -553,6 +589,35 @@
     </div>
   {/if}
   {#if error}<p class="error">{error}</p>{/if}
+  {#if report && report.problems.length}
+    {@const errors = report.problems.filter((p) => p.level === "error").length}
+    {@const warnings = report.problems.length - errors}
+    <details class="report" open={errors > 0}>
+      <summary>
+        Checks of version {report.version}:
+        {[
+          errors ? `${errors} error${errors > 1 ? "s" : ""}` : "",
+          warnings ? `${warnings} warning${warnings > 1 ? "s" : ""}` : "",
+        ]
+          .filter(Boolean)
+          .join(", ")}
+      </summary>
+      <ul aria-label="Problems in the saved version">
+        {#each report.problems as p, i (i)}
+          <li class={p.level}>
+            {#if p.line}
+              <button class="link" onclick={() => showLine(p.line!)}>
+                line {p.line}
+              </button>:
+            {/if}
+            {p.message}
+          </li>
+        {/each}
+      </ul>
+    </details>
+  {:else if report}
+    <p class="muted small">Version {report.version} passes the checks.</p>
+  {/if}
 
   {#if viewing}
     <p class="viewing">
@@ -721,6 +786,7 @@
   {:else if (!isMap && !formKind) || mode === "text"}
     {#key viewing?.number}
       <CodeEditor
+        bind:this={codeEditor}
         value={viewing ? viewing.text : text}
         path={detail.path}
         {index}
@@ -877,6 +943,26 @@
   }
   .error {
     color: #c0392b;
+  }
+  .report {
+    margin: 8px 0;
+    padding: 6px 12px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .report ul {
+    margin: 6px 0 0;
+    padding-left: 18px;
+  }
+  .report li.error::marker {
+    color: #c0392b;
+  }
+  .report li.warning::marker {
+    color: #b9770e;
+  }
+  .small {
+    font-size: 12px;
+    margin: 4px 0;
   }
   .image {
     display: flex;

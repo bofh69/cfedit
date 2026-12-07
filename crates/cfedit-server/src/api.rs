@@ -343,7 +343,7 @@ pub fn map_response(bytes: Vec<u8>) -> ApiResult<Response> {
 
 /// Returns the arch index for the arch repository's HEAD, building it if
 /// HEAD has moved since the last build.
-async fn arch_index(state: &AppState) -> ApiResult<Arc<ArchIndex>> {
+pub(crate) async fn arch_index(state: &AppState) -> ApiResult<Arc<ArchIndex>> {
     let repo = state
         .repositories
         .iter()
