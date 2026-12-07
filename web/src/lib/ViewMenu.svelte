@@ -1,7 +1,9 @@
 <script lang="ts">
   // A button that opens the map view's settings: zoom, floor smoothing,
-  // exits and neighbouring maps.
+  // exits, neighbouring maps and the layers shown. While layers are
+  // hidden, a note beside it says so.
   import IconButton from "./IconButton.svelte";
+  import { LAYER_NAMES, LAYERS, type Layer } from "./faces";
   import {
     viewSettings,
     ZOOM_MAX,
@@ -61,6 +63,12 @@
       window.removeEventListener("scroll", position, true);
     };
   });
+  function toggle(l: Layer, shown: boolean) {
+    vs.hidden = shown
+      ? vs.hidden.filter((h) => h !== l)
+      : LAYERS.filter((x) => x === l || vs.hidden.includes(x));
+  }
+
   const id = `view-${Math.random().toString(36).slice(2, 8)}`;
 
   // Opening moves focus to the first setting, so the keyboard is there.
@@ -104,10 +112,16 @@
   <IconButton
     icon="view"
     label="View"
-    hint="Zoom, floor smoothing, exits and neighbouring maps"
+    hint="Zoom, floor smoothing, exits, neighbouring maps and layers"
     expanded={open}
     onclick={() => (open = !open)}
   />
+  {#if vs.hidden.length}
+    <span class="hidden-note">
+      Hidden: {vs.hidden.map((l) => LAYER_NAMES[l].toLowerCase()).join(", ")}
+      <button class="link" onclick={() => (vs.hidden = [])}>Show all</button>
+    </span>
+  {/if}
   {#if open}
     <div
       class="panel"
@@ -152,6 +166,19 @@
           </select>
         </label>
       {/if}
+      <fieldset>
+        <legend>Layers shown</legend>
+        {#each LAYERS as l (l)}
+          <label>
+            <input
+              type="checkbox"
+              checked={!vs.hidden.includes(l)}
+              onchange={(e) => toggle(l, e.currentTarget.checked)}
+            />
+            {LAYER_NAMES[l]}
+          </label>
+        {/each}
+      </fieldset>
     </div>
   {/if}
 </span>
@@ -174,6 +201,25 @@
     background: var(--panel);
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
     font-size: 13px;
+  }
+  fieldset {
+    border: 0;
+    border-top: 1px solid var(--border);
+    margin: 0;
+    padding: 6px 0 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  legend {
+    padding: 0;
+    color: var(--muted, #888);
+  }
+  .hidden-note {
+    margin-left: 6px;
+    font-size: 12px;
+    color: var(--muted, #888);
+    white-space: nowrap;
   }
   label {
     display: flex;

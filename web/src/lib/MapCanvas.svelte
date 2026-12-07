@@ -38,6 +38,7 @@
     imageOffset,
     isFloor,
     isMultiPart,
+    layerOf,
     objectFace,
     smoothLevel,
   } from "./faces";
@@ -668,13 +669,15 @@
     const y0 = Math.max(0, r.y0);
     const x1 = Math.min(m.width, r.x1);
     const y1 = Math.min(m.height, r.y1);
+    const hidden = new Set(vs.hidden);
     const each = (f: (o: ObjectView) => void) => {
       for (let y = y0; y < y1; y++)
         for (let x = x0; x < x1; x++)
-          for (const o of st[y * m.width + x] ?? []) f(o);
+          for (const o of st[y * m.width + x] ?? [])
+            if (hidden.size === 0 || !hidden.has(layerOf(o, index))) f(o);
     };
     each((o) => index && isFloor(o, index) && draw(ctx, o, s));
-    if (vs.smoothing && index && cache && grid) {
+    if (vs.smoothing && !hidden.has("floor") && index && cache && grid) {
       const ts = index.tile_size;
       for (let y = y0; y < y1; y++) {
         for (let x = x0; x < x1; x++) {

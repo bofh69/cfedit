@@ -100,7 +100,9 @@ These should be done last:
 ## Map editor features from DESIGN.md not built yet
 
 - [ ] Viewing:
-  - [ ] show or hide each layer (floor, items, monsters, walls, …);
+  - [x] show or hide each layer (floor, items, monsters, walls, …), in
+        the View menu (`layerOf` in `faces.ts`). Hidden objects are only
+        not drawn: limiting edits to what is shown is phase 5 below;
   - [ ] a minimap;
   - [ ] several maps open in tabs.
 - [ ] Drawing: brush size; eraser modes (top object, one layer, the

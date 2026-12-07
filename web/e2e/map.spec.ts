@@ -314,6 +314,42 @@ test.describe("map viewer", () => {
     await expect(panel).toHaveCount(0);
   });
 
+  test("layers can be hidden, and stay hidden", async ({ page }) => {
+    await openMap(page, "maps/test/start");
+    const pixels = () =>
+      page
+        .locator(".scroll canvas")
+        .first()
+        .evaluate((c: HTMLCanvasElement) => {
+          const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height);
+          let h = 0;
+          for (let i = 0; i < d.data.length; i += 4)
+            h = (h * 31 + d.data[i]! + d.data[i + 1]! * 7) >>> 0;
+          return h;
+        });
+    const before = await pixels();
+    await page.getByRole("button", { name: "View", exact: true }).click();
+    const panel = page.getByRole("group", { name: "View settings" });
+    await panel.getByRole("checkbox", { name: "Walls and doors" }).uncheck();
+    await page.keyboard.press("Escape");
+    await expect(page.getByText("Hidden: walls and doors")).toBeVisible();
+    await expect.poll(pixels).not.toBe(before);
+
+    // Remembered in the browser.
+    await page.reload();
+    await loaded(page, "maps/test/start");
+    await expect(page.getByText("Hidden: walls and doors")).toBeVisible();
+    await page.getByRole("button", { name: "View", exact: true }).click();
+    await expect(
+      panel.getByRole("checkbox", { name: "Walls and doors" }),
+    ).not.toBeChecked();
+    await page.keyboard.press("Escape");
+
+    await page.getByRole("button", { name: "Show all" }).click();
+    await expect(page.getByText(/^Hidden:/)).toHaveCount(0);
+    await expect.poll(pixels).toBe(before);
+  });
+
   test("dragging with the middle button scrolls the map", async ({ page }) => {
     await openMap(page, "maps/test/big");
     const scroller = page.locator(".scroll");

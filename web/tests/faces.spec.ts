@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ArchIndex, ObjectView } from "../src/lib/api";
-import { imageOffset, isFloor, objectFace } from "../src/lib/faces";
+import { imageOffset, isFloor, layerOf, objectFace } from "../src/lib/faces";
 
 const index: ArchIndex = {
   commit: "abc1234",
@@ -51,5 +51,49 @@ describe("layout helpers", () => {
     expect(isFloor(obj("grass"), index)).toBe(true);
     expect(isFloor(obj("grass", [["is_floor", "0"]]), index)).toBe(false);
     expect(isFloor(obj("titan"), index)).toBe(false);
+  });
+});
+
+describe("layerOf", () => {
+  const ix: ArchIndex = {
+    ...index,
+    arches: {
+      grass: { is_floor: true },
+      wall: { blocksview: true, no_pick: true },
+      pillar: { blocks: true, no_pick: true },
+      door: { type: 23, no_pick: true },
+      exit: { type: 66, no_pick: true },
+      orc: { alive: true },
+      sword: { type: 15 },
+      button: { type: 30, no_pick: true },
+      weak_wall: { alive: true, blocksview: true, no_pick: true },
+      golem: { alive: true, blocks: true, no_pick: true },
+    },
+  };
+  it("sorts objects by their arch", () => {
+    const got = Object.keys(ix.arches).map((a) => layerOf(obj(a), ix));
+    expect(got).toEqual([
+      "floor",
+      "wall",
+      "wall",
+      "wall",
+      "exit",
+      "monster",
+      "item",
+      "other",
+      "wall",
+      "monster",
+    ]);
+  });
+  it("lets the object's own flags win", () => {
+    expect(layerOf(obj("sword", [["no_pick", "1"]]), ix)).toBe("other");
+    expect(layerOf(obj("button", [["is_floor", "1"]]), ix)).toBe("floor");
+    expect(layerOf(obj("sword", [["type", "41"]]), ix)).toBe("exit");
+    expect(layerOf(obj("orc", [["alive", "0"]]), ix)).toBe("item");
+  });
+  it("puts unknown arches and maps without an index in everything else", () => {
+    expect(layerOf(obj("nothing"), ix)).toBe("other");
+    expect(layerOf(obj("sword"), null)).toBe("other");
+    expect(layerOf(obj("x", [["is_floor", "1"]]), null)).toBe("floor");
   });
 });

@@ -1,6 +1,7 @@
 // Choosing the image for a map object, and caching loaded images.
 
 import { faceUrl, type ArchIndex, type ObjectView } from "./api";
+import { EXIT, TELEPORTER } from "./exits";
 
 function attr(o: ObjectView, key: string): string | undefined {
   return o.attrs.find(([k]) => k === key)?.[1].trim();
@@ -35,6 +36,63 @@ export function isFloor(o: ObjectView, index: ArchIndex): boolean {
   return own !== undefined
     ? own === "1"
     : index.arches[o.arch]?.is_floor === true;
+}
+
+/** The layers of a map that can be shown or hidden, in the View menu's order. */
+export const LAYERS = [
+  "floor",
+  "wall",
+  "exit",
+  "monster",
+  "item",
+  "other",
+] as const;
+export type Layer = (typeof LAYERS)[number];
+
+export const LAYER_NAMES: Record<Layer, string> = {
+  floor: "Floors",
+  wall: "Walls and doors",
+  exit: "Exits and teleporters",
+  monster: "Monsters",
+  item: "Items",
+  other: "Everything else",
+};
+
+/** Door types: locked doors and doors. */
+const DOORS = new Set([20, 23]);
+
+/**
+ * The layer an object is in: a floor; a wall or door (it blocks the
+ * view, or blocks walking and cannot be picked up, breakable ones
+ * included); a monster (or another living thing, generators included);
+ * an exit or teleporter; an item (it can be picked up);
+ * or everything else (buttons, spawn points, scenery that is not a wall).
+ * An object's own flags override its arch's.
+ */
+export function layerOf(o: ObjectView, index: ArchIndex | null): Layer {
+  const arch = index?.arches[o.arch];
+  const flag = (key: string, base: boolean | undefined) => {
+    const own = attr(o, key);
+    return own !== undefined ? own === "1" : base === true;
+  };
+  if (flag("is_floor", arch?.is_floor)) return "floor";
+  const type = Number(attr(o, "type") ?? arch?.type ?? 0);
+  // Buildings on the world maps are exits that may block the view.
+  if (type === EXIT || type === TELEPORTER) return "exit";
+  const noPick = flag("no_pick", arch?.no_pick);
+  // Breakable walls and doors are alive too: they are walls here.
+  if (
+    DOORS.has(type) ||
+    flag("blocksview", arch?.blocksview) ||
+    (noPick &&
+      !flag("alive", arch?.alive) &&
+      (attr(o, "no_pass") === "1" || arch?.blocks === true))
+  )
+    return "wall";
+  if (flag("alive", arch?.alive)) return "monster";
+  // Without the arch index nothing is known to stay put.
+  if (!noPick && arch) return "item";
+  return "other";
 }
 
 export function isMultiPart(o: ObjectView, index: ArchIndex): boolean {
