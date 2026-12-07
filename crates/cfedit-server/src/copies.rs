@@ -264,6 +264,8 @@ struct CreateCopy {
     new: bool,
     /// Initial content of a new file.
     content: Option<String>,
+    /// Initial content of a new file, base64-encoded (for images).
+    content_base64: Option<String>,
 }
 
 async fn create(
@@ -295,10 +297,21 @@ async fn create(
                 "the file already exists in git",
             ));
         }
-        let content = req.content.unwrap_or_default().into_bytes();
+        let content = match (req.content, req.content_base64) {
+            (Some(_), Some(_)) => {
+                return Err(bad_request("give content or content_base64, not both"));
+            }
+            (_, Some(b64)) => {
+                use base64::Engine as _;
+                base64::engine::general_purpose::STANDARD
+                    .decode(b64.trim())
+                    .map_err(|_| bad_request("content_base64 is not base64"))?
+            }
+            (text, None) => text.unwrap_or_default().into_bytes(),
+        };
         (None, content, "New file".to_string())
     } else {
-        if req.content.is_some() {
+        if req.content.is_some() || req.content_base64.is_some() {
             return Err(bad_request("content is only for new files"));
         }
         let commit = match req.commit.as_deref() {

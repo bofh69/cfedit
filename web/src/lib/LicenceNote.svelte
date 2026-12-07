@@ -5,10 +5,16 @@
   import { fileText, listFiles } from "./api";
   import { findLicence, LicenceFile, licencesFor } from "./licensefile";
   import { formatRoute } from "./route";
+  import { openNewFile } from "./newfile";
 
   let { path, at }: { path: string; at?: string } = $props();
 
   const candidates = $derived(licencesFor(path));
+  /** The face the image belongs to (wall pieces: the whole wall's licence is the second candidate). */
+  const target = $derived.by(() => {
+    const m = /^(?:(.*)\/)?([^/.]+)\.([^./]+)\.[^./]+\.png$/.exec(path);
+    return m ? { dir: m[1] ?? "", name: m[2]!, faceset: m[3]! } : null;
+  });
   /** The licence's path and file; null when there is none, undefined while looking. */
   let found = $state<{ path: string; file: LicenceFile } | null | undefined>(
     undefined,
@@ -55,6 +61,20 @@
           .split("/")
           .at(-1)} for it, which only images under another licence need.
       </p>
+      {#if target}
+        <button
+          class="link"
+          onclick={() =>
+            openNewFile({
+              kind: "licence",
+              folder: target.dir,
+              name: target.name,
+              extra: { faceset: target.faceset },
+            })}
+        >
+          Give it a licence of its own
+        </button>
+      {/if}
     {:else}
       <dl>
         {#each found.file.licences() as l (l.line)}
@@ -118,5 +138,13 @@
   }
   .warn {
     color: #b9770e;
+  }
+  .link {
+    border: 0;
+    background: none;
+    color: var(--accent);
+    padding: 0;
+    font: inherit;
+    cursor: pointer;
   }
 </style>

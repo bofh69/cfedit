@@ -16,6 +16,7 @@
   import IconButton from "./IconButton.svelte";
   import MapEditor from "./MapEditor.svelte";
   import {
+    copyContentUrl,
     copyDetail,
     copyText,
     discardCopy,
@@ -29,6 +30,7 @@
     type MapInfo,
   } from "./api";
   import { go, guardLeaving } from "./route";
+  import { isPng, pngSize } from "./newfile";
   import { inDialog, inField, listKeys, tableKeys } from "./keys";
 
   let {
@@ -83,6 +85,37 @@
                   : null,
   );
   const changedUpstream = $derived(detail?.changed_in_git === true);
+  /** Images are shown, and replaced by uploading another. */
+  const isImage = $derived(detail?.path.endsWith(".png") === true);
+  let imageNote = $state<string | null>(null);
+
+  async function replaceImage(input: HTMLInputElement) {
+    const file = input.files?.[0];
+    input.value = "";
+    if (!file || !detail?.current || busy || locked) return;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    if (!isPng(bytes)) {
+      error = `${file.name} is not a PNG.`;
+      return;
+    }
+    const size = pngSize(bytes);
+    imageNote =
+      size && (size.width % 32 || size.height % 32)
+        ? `It is ${size.width} × ${size.height}: faces are usually a multiple of 32 pixels each way.`
+        : null;
+    const current = detail.current.number;
+    await run(async () => {
+      await saveCopy(
+        id,
+        current,
+        new Blob([bytes], { type: "image/png" }),
+        message || `Replaced with ${file.name}`,
+      );
+      message = "";
+      detail = await copyDetail(id);
+      onchange();
+    });
+  }
   /**
    * You may no longer change this copy (you lost `edit` on its path): it
    * is shown read-only, and only Discard is left.
@@ -662,7 +695,29 @@
       />
     {/if}
   {/if}
-  {#if (!isMap && !formKind) || mode === "text"}
+  {#if isImage}
+    {@const shownVersion = viewing?.number ?? detail.current?.number}
+    <div class="image">
+      {#if shownVersion !== undefined}
+        <img
+          src={copyContentUrl(id, shownVersion)}
+          alt={`${detail.path}, version ${shownVersion}`}
+        />
+      {/if}
+      {#if viewing === null && !locked}
+        <label>
+          Replace it with a PNG
+          <input
+            type="file"
+            accept="image/png"
+            disabled={busy}
+            onchange={(e) => replaceImage(e.currentTarget)}
+          />
+        </label>
+        {#if imageNote}<p class="muted">{imageNote}</p>{/if}
+      {/if}
+    </div>
+  {:else if (!isMap && !formKind) || mode === "text"}
     <textarea
       spellcheck="false"
       value={viewing ? viewing.text : text}
@@ -833,5 +888,19 @@
   }
   .error {
     color: #c0392b;
+  }
+  .image {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    align-items: flex-start;
+    margin: 8px 0;
+  }
+  .image img {
+    image-rendering: pixelated;
+    min-width: 64px;
+    min-height: 64px;
+    object-fit: contain;
+    border: 1px solid var(--border);
   }
 </style>

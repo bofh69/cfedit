@@ -73,10 +73,13 @@ These should be done last:
 
 ## Creating files
 
-- [ ] Create new files of every kind (maps, arches, faces and images,
+- [x] Create new files of every kind (maps, arches, faces and images,
       treasure lists, dialogues, quests, scenes, licences, Python and
       plain text): pick a folder and a name, start from a sensible
-      template for the kind, and open it in its editor.
+      template for the kind, and open it in its editor (`newfile.ts`,
+      `NewFileDialog.svelte`).
+- [ ] New folders appear only once a file in them is committed; until
+      then the folder field takes any path.
 
 ## Text editing and checks
 

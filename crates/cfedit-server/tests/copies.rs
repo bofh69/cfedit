@@ -293,6 +293,30 @@ async fn new_files_and_bad_requests() {
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
     assert!(r.json()["origin_commit"].is_null());
 
+    // An image comes as base64.
+    let r = post_json(
+        &app,
+        "/api/v1/copies",
+        json!({ "path": "maps/test/new.base.111.png", "new": true, "content_base64": "aGVsbG8=" }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let id = r.json()["id"].as_i64().unwrap();
+    assert_eq!(
+        get(&app, &format!("/api/v1/copies/{id}/content"))
+            .await
+            .body,
+        "hello"
+    );
+    for bad in [
+        json!({ "path": "maps/test/b.png", "new": true, "content_base64": "%%" }),
+        json!({ "path": "maps/test/c.png", "new": true, "content": "x", "content_base64": "eA==" }),
+        json!({ "path": "maps/test/small", "content_base64": "eA==" }),
+    ] {
+        let r = post_json(&app, "/api/v1/copies", bad).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    }
+
     let r = post_json(
         &app,
         "/api/v1/copies",

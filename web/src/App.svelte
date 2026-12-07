@@ -10,6 +10,7 @@
   import FileView from "./lib/FileView.svelte";
   import { takeOidcResult } from "./lib/oidc";
   import ShortcutsDialog from "./lib/ShortcutsDialog.svelte";
+  import NewFileDialog from "./lib/NewFileDialog.svelte";
   import SignIn from "./lib/SignIn.svelte";
   import { session } from "./lib/session.svelte";
   import { archIndex, type ArchIndex } from "./lib/api";
@@ -50,6 +51,15 @@
   });
 
   let shortcuts: ShortcutsDialog | undefined = $state();
+  let newFile: NewFileDialog | undefined = $state();
+
+  /** A new file starts in the folder of the file on screen. */
+  function startNewFile() {
+    const path = route.kind === "file" ? route.path : null;
+    void newFile?.open(
+      path ? { folder: path.slice(0, path.lastIndexOf("/")) } : {},
+    );
+  }
   let palette: CommandPalette | undefined = $state();
   let route = $state<Route>(parseHash(location.hash));
   let tab = $state<"files" | "copies">(
@@ -178,6 +188,11 @@
         run: () => shortcuts?.open(),
       },
       {
+        label: "New file…",
+        group: app,
+        run: startNewFile,
+      },
+      {
         label: "Show the files",
         group: app,
         run: () => (tab = "files"),
@@ -286,6 +301,18 @@
       >
         Commands
       </button>
+      <button
+        type="button"
+        class="keys"
+        title="Make a new map, arch, image, dialogue, quest, scene or other file"
+        onclick={startNewFile}
+      >
+        New file
+      </button>
+      <NewFileDialog
+        bind:this={newFile}
+        oncreated={() => (copiesChanged += 1)}
+      />
       <AccountMenu bind:this={account} />
       <CommandPalette bind:this={palette} />
     </header>

@@ -238,11 +238,11 @@ export async function copyText(id: number, version?: number): Promise<string> {
   return (await request(url)).text();
 }
 
-/** Saves `text` as a new version on top of version `current`. */
+/** Saves `text` (or bytes, for images) as a new version on top of version `current`. */
 export async function saveCopy(
   id: number,
   current: number,
-  text: string,
+  text: string | Blob,
   message: string,
 ): Promise<VersionInfo> {
   const res = await request(
@@ -250,13 +250,41 @@ export async function saveCopy(
     {
       method: "POST",
       headers: {
-        "content-type": "text/plain; charset=utf-8",
+        "content-type":
+          typeof text === "string"
+            ? "text/plain; charset=utf-8"
+            : "application/octet-stream",
         "if-match": `"${current}"`,
       },
       body: text,
     },
   );
   return res.json() as Promise<VersionInfo>;
+}
+
+/** Where a copy's version is served (as an image, for PNGs). */
+export function copyContentUrl(id: number, version: number): string {
+  return `${BASE}/copies/${id}/versions/${version}/content`;
+}
+
+/**
+ * Starts a private copy of a file that is not in git yet, with `text` or
+ * (for images) base64 bytes.
+ */
+export async function createFile(
+  path: string,
+  content: { text: string } | { base64: string },
+): Promise<number> {
+  const body =
+    "text" in content
+      ? { path, new: true, content: content.text }
+      : { path, new: true, content_base64: content.base64 };
+  const res = await request(`${BASE}/copies`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  return ((await res.json()) as { id: number }).id;
 }
 
 export async function restoreVersion(
