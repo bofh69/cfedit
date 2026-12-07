@@ -62,8 +62,10 @@ These should be done last:
       (`animfile.ts`; the server's `/anim-refs` index of map events and
       dialogue `animate` effects). Not found: the scene a Python script
       names when it fires an `event_user`.
-- [ ] Image licences (`.LICENSE`, 466): a form beside the image, with
-      licences picked from a list.
+- [x] Image licences (`.LICENSE`, 466): a form beside the images it
+      covers, with licences picked from a list, and each image's licence
+      beside it (`licensefile.ts`). Not checked: images without a licence
+      across the repository (an image shows that it has none).
 - [ ] Parsers for these in `cf-formats`, with round-trip tests over both
       repositories.
 

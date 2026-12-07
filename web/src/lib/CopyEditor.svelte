@@ -11,6 +11,8 @@
   import QuestEditor from "./QuestEditor.svelte";
   import AnimEditor from "./AnimEditor.svelte";
   import { isAnimFile } from "./animfile";
+  import LicenseEditor from "./LicenseEditor.svelte";
+  import { isLicenceFile } from "./licensefile";
   import IconButton from "./IconButton.svelte";
   import MapEditor from "./MapEditor.svelte";
   import {
@@ -62,7 +64,7 @@
   const isMap = $derived(
     text.startsWith("arch map") || saved.startsWith("arch map"),
   );
-  /** Arch, face, treasure, dialogue, quest and scene files also have a form view. */
+  /** Arch, face, treasure, dialogue, quest, scene and licence files also have a form view. */
   const formKind = $derived(
     detail?.path.endsWith(".arc")
       ? "arch"
@@ -76,7 +78,9 @@
               ? "quest"
               : detail && isAnimFile(detail.path, saved || text)
                 ? "scene"
-                : null,
+                : detail && isLicenceFile(detail.path)
+                  ? "licence"
+                  : null,
   );
   const changedUpstream = $derived(detail?.changed_in_git === true);
   /**
@@ -609,6 +613,13 @@
         text={viewing ? viewing.text : text}
         path={detail.path}
         {index}
+        readonly={viewing !== null || locked}
+        onchange={formChange}
+      />
+    {:else if formKind === "licence"}
+      <LicenseEditor
+        text={viewing ? viewing.text : text}
+        path={detail.path}
         readonly={viewing !== null || locked}
         onchange={formChange}
       />

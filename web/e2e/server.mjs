@@ -97,6 +97,9 @@ const arches = {
   // Two faces in the chest's folder, for its face dropdown.
   "misc/chest.base.111.png": PNG,
   "misc/chest_open.base.111.png": PNG,
+  // The chest's licence: it covers chest.base.111.png, not chest_open.
+  "misc/chest.base.LICENSE":
+    "comment Drawn for the tests.\nlicense CC BY 3.0\nlicenseurl https://creativecommons.org/licenses/by/3.0/legalcode\nsourcename Tester\n",
   // A two-tile object: its head and a part one tile to the right.
   // A 2×2 building that is an exit, like the shops on the world maps.
   "exit/tower.arc":

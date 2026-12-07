@@ -7,6 +7,9 @@
   import QuestEditor from "./QuestEditor.svelte";
   import AnimEditor from "./AnimEditor.svelte";
   import { isAnimFile } from "./animfile";
+  import LicenseEditor from "./LicenseEditor.svelte";
+  import LicenceNote from "./LicenceNote.svelte";
+  import { isLicenceFile } from "./licensefile";
   import MapCanvas from "./MapCanvas.svelte";
   import {
     contentUrl,
@@ -50,6 +53,7 @@
     | { kind: "dialogue"; text: string }
     | { kind: "quest"; text: string }
     | { kind: "scene"; text: string }
+    | { kind: "licence"; text: string }
     | { kind: "text"; text: string }
     | { kind: "image" };
 
@@ -87,7 +91,7 @@
   let shownKey = $state<string | null>(null);
   const key = $derived(`${path}@${at ?? ""}`);
   const loading = $derived(shownKey !== key);
-  /** Maps, arches, faces, treasure lists, dialogues, quests and scenes have a Source tab: other files are shown as text. */
+  /** Maps, arches, faces, treasure lists, dialogues, quests, scenes and licences have a Source tab: other files are shown as text. */
   const hasSource = $derived(
     !loading &&
       (shown?.kind === "map" ||
@@ -96,7 +100,8 @@
         shown?.kind === "treasure" ||
         shown?.kind === "dialogue" ||
         shown?.kind === "quest" ||
-        shown?.kind === "scene"),
+        shown?.kind === "scene" ||
+        shown?.kind === "licence"),
   );
   const shownTab = $derived(hasSource ? tab : "history");
 
@@ -126,7 +131,9 @@
                       ? { kind: "quest", text }
                       : isAnimFile(p, text)
                         ? { kind: "scene", text }
-                        : { kind: "text", text };
+                        : isLicenceFile(p)
+                          ? { kind: "licence", text }
+                          : { kind: "text", text };
         }
         if (cancelled) return;
         shown = next;
@@ -373,7 +380,10 @@
   <div class="shown" class:stale={loading} aria-busy={loading}>
     {#if loading}<p class="loading" role="status">Loading…</p>{/if}
     {#if shown.kind === "image"}
-      <img src={contentUrl(path, at)} alt={path} />
+      <div class="image">
+        <img src={contentUrl(path, at)} alt={path} />
+        <LicenceNote {path} {at} />
+      </div>
     {:else if shown.kind === "map"}
       <MapCanvas
         bind:this={viewer}
@@ -446,6 +456,8 @@
       <QuestEditor text={shown.text} {path} {index} readonly />
     {:else if shown.kind === "scene"}
       <AnimEditor text={shown.text} {path} readonly />
+    {:else if shown.kind === "licence"}
+      <LicenseEditor text={shown.text} {path} {at} readonly />
     {:else}
       <pre>{shown.text}</pre>
     {/if}
@@ -617,6 +629,12 @@
     border-radius: 6px;
     overflow: auto;
     max-height: 70vh;
+  }
+  .image {
+    display: flex;
+    gap: 16px;
+    align-items: flex-start;
+    flex-wrap: wrap;
   }
   img {
     image-rendering: pixelated;
