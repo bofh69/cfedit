@@ -98,6 +98,73 @@ async fn history_lists_commits() {
 }
 
 #[tokio::test]
+async fn diffs_two_commits() {
+    let (dir, app) = setup().await;
+    let repo = &dir.path().join("repo");
+    let first = String::from_utf8(
+        Command::new("git")
+            .arg("-C")
+            .arg(repo)
+            .args(["rev-parse", "HEAD"])
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap()
+    .trim()
+    .to_string();
+    std::fs::write(
+        repo.join("test/small"),
+        MAP.replace("name Test map", "name Changed")
+            .replace("arch wall\nx 1\nend\n", "arch door\nx 1\nend\n"),
+    )
+    .unwrap();
+    git(repo, &["commit", "-qam", "Change it"]);
+    let (status, body) = get(
+        &app,
+        &format!("/api/v1/diff/maps/test/small?from={}", &first[..9]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["from"], first);
+    assert_eq!(
+        (v["added"].as_u64(), v["removed"].as_u64()),
+        (Some(2), Some(2))
+    );
+    assert_eq!(v["hunks"][0]["old_start"], 1);
+    assert!(
+        v["hunks"][0]["lines"]
+            .as_array()
+            .unwrap()
+            .contains(&"+name Changed".into()),
+        "{body}"
+    );
+    let s = &v["structure"];
+    assert_eq!(s["kind"], "map");
+    assert_eq!(s["header"][0]["key"], "name");
+    let tile = &s["tiles"][0];
+    assert_eq!((tile["x"].as_i64(), tile["y"].as_i64()), (Some(1), Some(0)));
+    assert_eq!(tile["objects"][0]["change"], "added");
+    assert_eq!(tile["objects"][0]["arch"], "door");
+    assert_eq!(tile["objects"][1]["change"], "removed");
+
+    // Without `from`: the whole file is new.
+    let (status, body) = get(&app, &format!("/api/v1/diff/maps/test/small?to={first}")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(v["added"].as_u64(), Some(MAP.lines().count() as u64));
+    assert_eq!(v["hunks"][0]["lines"][0], "+arch map");
+
+    let (status, _) = get(&app, "/api/v1/diff/maps/test/small?from=HEAD~1").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let (status, _) = get(&app, &format!("/api/v1/diff/maps/nope?from={first}")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = get(&app, "/api/v1/diff/maps/.gitignore").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn hides_dot_files() {
     let (_dir, app) = setup().await;
     let (status, body) = get(&app, "/api/v1/files").await;

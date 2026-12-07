@@ -2,7 +2,8 @@
 //! followed by objects) and arch files (`Object … end`, joined by `More`),
 //! and parsers for the other content files: treasure lists ([`treasure`]),
 //! quests ([`quests`]), CFAnim scenes ([`anim`]), image licences
-//! ([`licence`]) and NPC dialogues ([`dialogue`], JSON, read only).
+//! ([`licence`]) and NPC dialogues ([`dialogue`], JSON, read only); checks
+//! ([`check`]) and structural diffs ([`diff`]) of maps and arch files.
 //!
 //! Every byte of the input is kept: each line is stored with its original
 //! line terminator, and lines the parser does not understand (comments,
@@ -13,6 +14,7 @@
 pub mod anim;
 pub mod check;
 pub mod dialogue;
+pub mod diff;
 pub mod licence;
 mod merge;
 mod parse;

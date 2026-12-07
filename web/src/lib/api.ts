@@ -90,10 +90,68 @@ export function contentUrl(path: string, commit?: string): string {
   return `${BASE}/content/${encodePath(path)}${at(commit)}`;
 }
 
-export async function fileHistory(path: string): Promise<HistoryEntry[]> {
+export async function fileHistory(
+  path: string,
+  limit = 20,
+): Promise<HistoryEntry[]> {
   return (
-    await request(`${BASE}/history/${encodePath(path)}?limit=20`)
+    await request(`${BASE}/history/${encodePath(path)}?limit=${limit}`)
   ).json() as Promise<HistoryEntry[]>;
+}
+
+/** An attribute that differs; `null` where it is missing. */
+export interface AttrChange {
+  key: string;
+  from: string | null;
+  to: string | null;
+}
+
+export interface ObjectChange {
+  /** `changed` with no attributes, inventory or move: only its layout. */
+  change: "added" | "removed" | "changed";
+  arch: string;
+  name?: string;
+  attrs?: AttrChange[];
+  inventory?: ObjectChange[];
+  /** Changed only by moving in the stack. */
+  moved?: boolean;
+}
+
+export type StructureDiff =
+  | {
+      kind: "map";
+      header: AttrChange[];
+      /** Tiles with changes, row by row; objects bottom first. */
+      tiles: { x: number; y: number; objects: ObjectChange[] }[];
+    }
+  | { kind: "arch"; arches: ObjectChange[] };
+
+export interface FileDiff {
+  /** Full commit ids; no `from` when the file is new in `to`. */
+  from: string | null;
+  to: string;
+  binary: boolean;
+  /** Each line starts with " ", "-" or "+". */
+  hunks: { old_start: number; new_start: number; lines: string[] }[];
+  added: number;
+  removed: number;
+  /** Hunks were left out of a very long diff. */
+  truncated: boolean;
+  structure: StructureDiff | null;
+  structure_truncated: boolean;
+}
+
+/** The changes to a file from commit `from` (none: from nothing) to `to`. */
+export async function fileDiff(
+  path: string,
+  from: string | undefined,
+  to: string,
+): Promise<FileDiff> {
+  const params = new URLSearchParams({ to });
+  if (from) params.set("from", from);
+  return (
+    await request(`${BASE}/diff/${encodePath(path)}?${params}`)
+  ).json() as Promise<FileDiff>;
 }
 
 export async function mapView(path: string, commit?: string): Promise<MapView> {

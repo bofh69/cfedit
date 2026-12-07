@@ -1,7 +1,9 @@
 // The page shown lives in the URL hash so links and reloads work:
 // `#file=<path>` for a file in git, `#copy=<id>` for a private copy.
 // A file route can add `&at=<commit>` for an old version and `&x=..&y=..`
-// for a tile to point out, such as where an exit leads. `#admin=<tab>` is
+// for a tile to point out, such as where an exit leads, and
+// `&from=<commit>&to=<commit>` for the changes between two versions (no
+// `from`: from before the file existed). `#admin=<tab>` is
 // the administration screen. (`#setup=<token>`, an invitation link, is
 // read by the sign-in screen before any route.)
 
@@ -14,9 +16,17 @@ export type Route =
       at?: string;
       /** A tile to point out. */
       tile?: { x: number; y: number };
+      /** Two versions to show the changes between. */
+      diff?: Diff;
     }
   | { kind: "copy"; id: number; tile?: { x: number; y: number } }
   | { kind: "admin"; tab: AdminTab };
+
+/** The changes from commit `from` (missing: no file yet) to `to`. */
+export interface Diff {
+  from?: string;
+  to: string;
+}
 
 export const ADMIN_TABS = [
   "users",
@@ -72,8 +82,17 @@ export function parseHash(hash: string): Route {
     if (!path) return { kind: "none" };
     const ps = params(rest);
     const r: Route = { kind: "file", path };
-    const at = ps.get("at");
-    if (at && /^[0-9a-f]{4,64}$/i.test(at)) r.at = at;
+    const commit = (k: string) => {
+      const c = ps.get(k);
+      return c && /^[0-9a-f]{4,64}$/i.test(c) ? c : undefined;
+    };
+    const at = commit("at");
+    if (at) r.at = at;
+    const to = commit("to");
+    if (to) {
+      const from = commit("from");
+      r.diff = from ? { from, to } : { to };
+    }
     const tile = tileOf(ps);
     if (tile) r.tile = tile;
     return r;
@@ -90,6 +109,10 @@ export function formatRoute(r: Route): string {
       let s = `#file=${encodeURIComponent(r.path)}`;
       if (r.at) s += `&at=${encodeURIComponent(r.at)}`;
       if (r.tile) s += `&x=${r.tile.x}&y=${r.tile.y}`;
+      if (r.diff) {
+        if (r.diff.from) s += `&from=${encodeURIComponent(r.diff.from)}`;
+        s += `&to=${encodeURIComponent(r.diff.to)}`;
+      }
       return s;
     }
     case "copy":

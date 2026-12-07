@@ -51,6 +51,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/files", get(files))
         .route("/content/{*path}", get(content))
         .route("/history/{*path}", get(history))
+        .route("/diff/{*path}", get(diff))
         .route("/map/{*path}", get(map))
         .route("/arches", get(arches))
         .route("/arches/{name}", get(arch_detail))
@@ -315,6 +316,205 @@ async fn history(
     user.require(&state, &path, Permission::Read).await?;
     let entries = repo.history(rel, q.limit.unwrap_or(100).min(1000)).await?;
     Ok(Json(entries).into_response())
+}
+
+#[derive(Deserialize)]
+struct DiffQuery {
+    /// Missing: the file did not exist (it was added in `to`).
+    from: Option<String>,
+    /// Missing: the branch head.
+    to: Option<String>,
+}
+
+/// One hunk of a text diff. Each line starts with ` `, `-` or `+`.
+#[derive(Serialize, Debug, PartialEq, Eq)]
+pub struct Hunk {
+    pub old_start: usize,
+    pub new_start: usize,
+    pub lines: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct DiffReply {
+    from: Option<String>,
+    to: String,
+    /// Git found the file binary: no hunks.
+    binary: bool,
+    hunks: Vec<Hunk>,
+    /// Lines added and removed.
+    added: usize,
+    removed: usize,
+    /// Hunks after the first `MAX_DIFF_LINES` lines were left out.
+    truncated: bool,
+    /// For maps and arch files: what changed, object by object.
+    structure: Option<cf_formats::diff::StructureDiff>,
+    /// Tiles or arches after the first `MAX_DIFF_ITEMS` were left out.
+    structure_truncated: bool,
+}
+
+const MAX_DIFF_LINES: usize = 20_000;
+const MAX_DIFF_ITEMS: usize = 2_000;
+
+/// Reads `git diff` output for one file into hunks. Returns them, whether
+/// git called the file binary, and the lines added and removed.
+pub fn parse_diff(out: &str) -> (Vec<Hunk>, bool, usize, usize) {
+    let (mut hunks, mut binary, mut added, mut removed) = (Vec::<Hunk>::new(), false, 0, 0);
+    let mut in_hunk = false;
+    for line in out.split_inclusive('\n') {
+        let line = line.strip_suffix('\n').unwrap_or(line);
+        if let Some(rest) = line.strip_prefix("@@ -") {
+            // `@@ -a[,b] +c[,d] @@ …`
+            let mut parts = rest.split(' ');
+            let start = |s: Option<&str>| -> usize {
+                s.and_then(|s| s.trim_start_matches(['-', '+']).split(',').next())
+                    .and_then(|n| n.parse().ok())
+                    .unwrap_or(0)
+            };
+            let old_start = start(parts.next());
+            let new_start = start(parts.next());
+            hunks.push(Hunk {
+                old_start,
+                new_start,
+                lines: Vec::new(),
+            });
+            in_hunk = true;
+        } else if !in_hunk {
+            if line.starts_with("Binary files ") || line == "GIT binary patch" {
+                binary = true;
+            }
+        } else if let Some(h) = hunks.last_mut() {
+            match line.as_bytes().first() {
+                Some(b'+') => added += 1,
+                Some(b'-') => removed += 1,
+                Some(b' ') => {}
+                // `\ No newline at end of file`, or the next file's header.
+                _ => continue,
+            }
+            h.lines.push(line.to_string());
+        }
+    }
+    (hunks, binary, added, removed)
+}
+
+/// Keeps whole hunks up to `MAX_DIFF_LINES` lines. Returns whether any
+/// were left out.
+fn cap_hunks(hunks: &mut Vec<Hunk>) -> bool {
+    let mut total = 0;
+    let keep = hunks
+        .iter()
+        .position(|h| {
+            total += h.lines.len();
+            total > MAX_DIFF_LINES
+        })
+        .map(|i| i.max(1));
+    match keep {
+        Some(n) if n < hunks.len() => {
+            hunks.truncate(n);
+            true
+        }
+        _ => false,
+    }
+}
+
+async fn diff(
+    State(state): State<SharedState>,
+    user: CurrentUser,
+    Path(path): Path<String>,
+    Query(q): Query<DiffQuery>,
+) -> ApiResult<Response> {
+    let (repo, rel) = resolve(&state, &path)?;
+    user.require(&state, &path, Permission::Read).await?;
+    for c in [&q.from, &q.to].into_iter().flatten() {
+        if !valid_commit(c) {
+            return Err(bad_request("invalid commit"));
+        }
+    }
+    let to = repo
+        .resolve_commit(q.to.as_deref().unwrap_or("HEAD"))
+        .await?;
+    let from = match &q.from {
+        Some(c) => Some(repo.resolve_commit(c).await?),
+        None => None,
+    };
+    let read = async |commit: &str| match repo.content(rel, Some(commit)).await {
+        Ok(b) => Ok(Some(b)),
+        Err(GitError::NotFound) => Ok(None),
+        Err(e) => Err(e),
+    };
+    let new = read(&to).await?;
+    let old = match &from {
+        Some(c) => read(c).await?,
+        None => None,
+    };
+    if old.is_none() && new.is_none() {
+        return Err(ApiError(StatusCode::NOT_FOUND, "not found".into()));
+    }
+    let (mut hunks, binary, added, removed) = match &from {
+        Some(f) => parse_diff(&String::from_utf8_lossy(&repo.diff(rel, f, &to).await?)),
+        None => {
+            // Added in `to`: every line is new.
+            let bytes = new.as_deref().unwrap_or_default();
+            match std::str::from_utf8(bytes) {
+                Ok(text) if !bytes.contains(&0) => {
+                    let lines: Vec<String> = text.lines().map(|l| format!("+{l}")).collect();
+                    let n = lines.len();
+                    let hunks = if n == 0 {
+                        Vec::new()
+                    } else {
+                        vec![Hunk {
+                            old_start: 0,
+                            new_start: 1,
+                            lines,
+                        }]
+                    };
+                    (hunks, false, n, 0)
+                }
+                _ => (Vec::new(), true, 0, 0),
+            }
+        }
+    };
+    let truncated = cap_hunks(&mut hunks);
+    let (structure, structure_truncated) = tokio::task::spawn_blocking(move || {
+        let doc = |b: &Option<Vec<u8>>| {
+            b.as_ref()
+                .and_then(|b| std::str::from_utf8(b).ok())
+                .and_then(|t| cf_formats::parse(t).ok().flatten())
+        };
+        let (a, b) = (doc(&old), doc(&new));
+        // A side that is there but does not parse: no structure to compare.
+        if (old.is_some() && a.is_none()) || (new.is_some() && b.is_none()) {
+            return (None, false);
+        }
+        let mut s = cf_formats::diff::diff(a.as_ref(), b.as_ref());
+        let cut = match &mut s {
+            Some(cf_formats::diff::StructureDiff::Map { tiles, .. }) => {
+                let cut = tiles.len() > MAX_DIFF_ITEMS;
+                tiles.truncate(MAX_DIFF_ITEMS);
+                cut
+            }
+            Some(cf_formats::diff::StructureDiff::Arch { arches }) => {
+                let cut = arches.len() > MAX_DIFF_ITEMS;
+                arches.truncate(MAX_DIFF_ITEMS);
+                cut
+            }
+            None => false,
+        };
+        (s, cut)
+    })
+    .await
+    .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    Ok(Json(DiffReply {
+        from,
+        to,
+        binary,
+        hunks,
+        added,
+        removed,
+        truncated,
+        structure,
+        structure_truncated,
+    })
+    .into_response())
 }
 
 async fn map(
@@ -647,4 +847,43 @@ async fn webhook(
 /// Parses map text sent by the client (e.g. unsaved edits) into the map view.
 async fn parse_map(_user: CurrentUser, body: Bytes) -> ApiResult<Response> {
     map_response(body.to_vec())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_git_diff_output() {
+        let out = "diff --git a/f b/f\nindex 1..2 100644\n--- a/f\n+++ b/f\n\
+                   @@ -1,2 +1,2 @@ ctx\n a\n-b\n+c\n\\ No newline at end of file\n\
+                   @@ -10 +10,2 @@\n x\n+y\n";
+        let (hunks, binary, added, removed) = parse_diff(out);
+        assert!(!binary);
+        assert_eq!((added, removed), (2, 1));
+        assert_eq!(hunks.len(), 2);
+        assert_eq!((hunks[0].old_start, hunks[0].new_start), (1, 1));
+        assert_eq!(hunks[0].lines, vec![" a", "-b", "+c"]);
+        assert_eq!((hunks[1].old_start, hunks[1].new_start), (10, 10));
+        let (hunks, binary, ..) =
+            parse_diff("diff --git a/i.png b/i.png\nBinary files a/i.png and b/i.png differ\n");
+        assert!(binary && hunks.is_empty());
+    }
+
+    #[test]
+    fn caps_long_diffs_by_whole_hunks() {
+        let hunk = |n: usize| Hunk {
+            old_start: 1,
+            new_start: 1,
+            lines: vec!["+x".to_string(); n],
+        };
+        let mut h = vec![hunk(MAX_DIFF_LINES - 1), hunk(5)];
+        assert!(cap_hunks(&mut h));
+        assert_eq!(h.len(), 1);
+        // A first hunk over the limit is kept whole.
+        let mut h = vec![hunk(MAX_DIFF_LINES + 1)];
+        assert!(!cap_hunks(&mut h));
+        let mut h = vec![hunk(3), hunk(3)];
+        assert!(!cap_hunks(&mut h));
+    }
 }

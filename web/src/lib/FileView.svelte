@@ -11,6 +11,7 @@
   import LicenceNote from "./LicenceNote.svelte";
   import { isLicenceFile } from "./licensefile";
   import MapCanvas from "./MapCanvas.svelte";
+  import DiffView from "./DiffView.svelte";
   import {
     contentUrl,
     fileHistory,
@@ -23,7 +24,7 @@
     type MapView,
   } from "./api";
   import { myPermissions } from "./admin";
-  import { formatRoute, go } from "./route";
+  import { formatRoute, go, type Diff } from "./route";
   import { useShortcuts } from "./shortcuts.svelte";
   import { useCommands } from "./commands.svelte";
   import { typedTile } from "./palette";
@@ -35,6 +36,7 @@
     path,
     at,
     tile,
+    diff,
     index,
   }: {
     path: string;
@@ -42,6 +44,8 @@
     at?: string;
     /** A tile to point out on a map. */
     tile?: { x: number; y: number };
+    /** Two versions to show the changes between. */
+    diff?: Diff;
     index: ArchIndex | null;
   } = $props();
 
@@ -70,12 +74,21 @@
     at ? history.find((h) => h.commit.startsWith(at)) : undefined,
   );
 
+  /** How many history entries were asked for; fewer came: that is all. */
+  let historyLimit = $state(20);
+  const historyComplete = $derived(history.length < historyLimit);
+  $effect(() => {
+    void path;
+    historyLimit = 20;
+    history = [];
+  });
+
   // The history only depends on the path, not on the version shown.
   $effect(() => {
     const p = path;
-    history = [];
+    const limit = historyLimit;
     let cancelled = false;
-    fileHistory(p)
+    fileHistory(p, limit)
       .then((h) => !cancelled && (history = h))
       .catch(() => {});
     return () => {
@@ -104,6 +117,65 @@
         shown?.kind === "licence"),
   );
   const shownTab = $derived(hasSource ? tab : "history");
+  // Changes asked for are shown in the History tab.
+  $effect(() => {
+    if (diff) tab = "history";
+  });
+
+  /** The two versions picked to compare, as commits. */
+  let pickFrom = $state<string | null>(null);
+  let pickTo = $state<string | null>(null);
+  // Follow the diff shown, else the last change.
+  $effect(() => {
+    const d = diff;
+    const h = history;
+    const find = (c: string | undefined) =>
+      c ? (h.find((e) => e.commit.startsWith(c))?.commit ?? null) : null;
+    pickTo = find(d?.to) ?? h[0]?.commit ?? null;
+    pickFrom = d ? find(d.from) : (h[1]?.commit ?? null);
+  });
+  /** Whether two commit ids, either maybe shortened, are the same. */
+  function same(a: string, b: string): boolean {
+    return a.length < b.length ? b.startsWith(a) : a.startsWith(b);
+  }
+  function sameDiff(a: Diff, b: Diff): boolean {
+    return (
+      same(a.to, b.to) &&
+      (a.from && b.from ? same(a.from, b.from) : !a.from && !b.from)
+    );
+  }
+  /** The changes made by history entry `i`: from the entry before it. */
+  function changesOf(i: number): Diff | null {
+    const h = history[i]!;
+    const before = history[i + 1];
+    if (before) return { from: before.commit, to: h.commit };
+    // The oldest known entry: from nothing, if it added the file.
+    return historyComplete ? { to: h.commit } : null;
+  }
+  function showDiff(d: Diff) {
+    go({ kind: "file", path, at, diff: d });
+  }
+  /** From the changes: point out a tile in the newer version. */
+  function showTile(t: { x: number; y: number }) {
+    if (!diff) return;
+    const head = history[0]?.commit;
+    const toIsHead = !!head && same(head, diff.to);
+    const shownIsTo = at ? same(at, diff.to) : toIsHead;
+    // The map is above the changes: bring it into view.
+    document
+      .querySelector(".shown")
+      ?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    if (shownIsTo && viewer) viewer.inspect(t);
+    else {
+      go({
+        kind: "file",
+        path,
+        at: toIsHead ? undefined : diff.to,
+        tile: t,
+        diff,
+      });
+    }
+  }
 
   $effect(() => {
     const p = path;
@@ -488,51 +560,123 @@
 
 {#if shownTab === "source" && shown && "text" in shown}
   <pre>{shown.text}</pre>
-{:else if history.length === 0}
-  <p class="muted">No history yet.</p>
 {:else}
-  <table use:tableKeys>
-    <tbody>
-      {#each history as h, i (h.commit)}
-        {@const current = at ? h === viewing : i === 0}
-        <tr class:current>
-          <td><code>{h.commit.slice(0, 9)}</code></td>
-          <td>{h.date.slice(0, 10)}</td>
-          <td>{h.author}</td>
-          <td>{h.subject}</td>
-          <td class="actions">
-            {#if current}
-              <span class="muted">shown</span>
-            {:else}
-              <a
-                href={formatRoute(
-                  i === 0
-                    ? { kind: "file", path }
-                    : { kind: "file", path, at: h.commit },
-                )}
-              >
-                View
-              </a>
-            {/if}
-            {#if i > 0 && shown && shown.kind !== "image" && canEdit}
-              <!-- One open copy per file: finish or discard it before
-                   starting one at another version. -->
-              <button
-                class="link"
-                disabled={starting || myCopy !== null}
-                title={myCopy !== null
-                  ? "You have a copy of this file already; finish or discard it first"
-                  : undefined}
-                onclick={() => edit(h.commit)}
-              >
-                Edit this version
-              </button>
-            {/if}
-          </td>
+  {#if diff}
+    <DiffView {path} {diff} {history} onshow={showTile} />
+  {/if}
+  {#if history.length === 0}
+    <p class="muted">No history yet.</p>
+  {:else}
+    {#if history.length > 1}
+      <p class="compare">
+        <button
+          disabled={!pickTo || pickFrom === pickTo}
+          onclick={() =>
+            pickTo &&
+            showDiff(
+              pickFrom ? { from: pickFrom, to: pickTo } : { to: pickTo },
+            )}
+        >
+          Compare the versions picked
+        </button>
+        <span class="muted">Pick one in each of the From and To columns.</span>
+      </p>
+    {/if}
+    <table use:tableKeys class="history">
+      <thead>
+        <tr>
+          {#if history.length > 1}
+            <th scope="col">From</th>
+            <th scope="col">To</th>
+          {/if}
+          <th scope="col">Commit</th>
+          <th scope="col">Date</th>
+          <th scope="col">Author</th>
+          <th scope="col">Message</th>
+          <th scope="col"><span class="visually-hidden">Actions</span></th>
         </tr>
-      {/each}
-    </tbody>
-  </table>
+      </thead>
+      <tbody>
+        {#each history as h, i (h.commit)}
+          {@const current = at ? h === viewing : i === 0}
+          {@const changes = changesOf(i)}
+          <tr class:current>
+            {#if history.length > 1}
+              <td class="pick">
+                <input
+                  type="radio"
+                  name="diff-from"
+                  aria-label={`Compare from ${h.commit.slice(0, 9)}`}
+                  checked={pickFrom === h.commit}
+                  onchange={() => (pickFrom = h.commit)}
+                />
+              </td>
+              <td class="pick">
+                <input
+                  type="radio"
+                  name="diff-to"
+                  aria-label={`Compare to ${h.commit.slice(0, 9)}`}
+                  checked={pickTo === h.commit}
+                  onchange={() => (pickTo = h.commit)}
+                />
+              </td>
+            {/if}
+            <td><code>{h.commit.slice(0, 9)}</code></td>
+            <td class="date">{h.date.slice(0, 10)}</td>
+            <td>{h.author}</td>
+            <td>{h.subject}</td>
+            <td class="actions">
+              {#if current}
+                <span class="muted">shown</span>
+              {:else}
+                <a
+                  href={formatRoute(
+                    i === 0
+                      ? { kind: "file", path }
+                      : { kind: "file", path, at: h.commit },
+                  )}
+                >
+                  View
+                </a>
+              {/if}
+              {#if changes}
+                {@const open = diff && sameDiff(diff, changes)}
+                <a
+                  href={formatRoute({ kind: "file", path, at, diff: changes })}
+                  aria-current={open ? "page" : undefined}
+                  title="What this commit changed in the file"
+                >
+                  Changes
+                </a>
+              {/if}
+              {#if i > 0 && shown && shown.kind !== "image" && canEdit}
+                <!-- One open copy per file: finish or discard it before
+                   starting one at another version. -->
+                <button
+                  class="link"
+                  disabled={starting || myCopy !== null}
+                  title={myCopy !== null
+                    ? "You have a copy of this file already; finish or discard it first"
+                    : undefined}
+                  onclick={() => edit(h.commit)}
+                >
+                  Edit this version
+                </button>
+              {/if}
+            </td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+    {#if !historyComplete && historyLimit < 1000}
+      <button
+        class="link"
+        onclick={() => (historyLimit = historyLimit < 200 ? 200 : 1000)}
+      >
+        Show older versions
+      </button>
+    {/if}
+  {/if}
 {/if}
 
 <style>
@@ -604,6 +748,24 @@
   h2 {
     font-size: 16px;
     font-family: ui-monospace, monospace;
+  }
+  .compare {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    margin: 0 0 6px;
+  }
+  .history td.pick {
+    width: 1%;
+    text-align: center;
+  }
+  .history td.date {
+    white-space: nowrap;
+  }
+  .history th {
+    text-align: left;
+    font-weight: normal;
+    color: var(--muted, #888);
   }
   .tabs {
     display: flex;

@@ -363,7 +363,13 @@
     </nav>
     <main tabindex="-1">
       {#if route.kind === "file"}
-        <FileView path={route.path} at={route.at} tile={route.tile} {index} />
+        <FileView
+          path={route.path}
+          at={route.at}
+          tile={route.tile}
+          diff={route.diff}
+          {index}
+        />
       {:else if route.kind === "copy"}
         <CopyEditor
           id={route.id}

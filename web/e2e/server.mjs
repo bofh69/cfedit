@@ -211,6 +211,20 @@ const maps = {
 };
 
 const mapsRepo = repo("crossfire-maps", maps);
+// A map with two commits, for its history: the second renames it, gives
+// it a difficulty and puts a wall on tile 1,1.
+for (const [message, text] of [
+  ["Add the history map", map("Old", 3, 3, floor(3, 3))],
+  [
+    "Wall it in",
+    map("New", 3, 3, [...floor(3, 3), ["wall", 1, 1]], ["difficulty 3"]),
+  ],
+]) {
+  mkdirSync(join(mapsRepo, "test"), { recursive: true });
+  writeFileSync(join(mapsRepo, "test/history"), text);
+  git(mapsRepo, "add", ".");
+  git(mapsRepo, "commit", "-q", "-m", message);
+}
 const archRepo = repo("crossfire-arch", arches);
 
 const toml = (s) => JSON.stringify(s);

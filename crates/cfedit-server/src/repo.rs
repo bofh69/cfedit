@@ -355,6 +355,25 @@ impl Repository {
         self.git(&["cat-file", "blob", &spec]).await
     }
 
+    /// The text diff of `path` from commit `from` to `to` (both in this
+    /// repository; the file may be missing at either), as `git diff`
+    /// prints it with three lines of context.
+    pub async fn diff(&self, path: &str, from: &str, to: &str) -> Result<Vec<u8>, GitError> {
+        self.git(&[
+            "diff",
+            "--no-color",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+            "-U3",
+            from,
+            to,
+            "--",
+            path,
+        ])
+        .await
+    }
+
     /// Commits that changed `path`, newest first.
     pub async fn history(&self, path: &str, limit: usize) -> Result<Vec<HistoryEntry>, GitError> {
         let limit = format!("-n{limit}");

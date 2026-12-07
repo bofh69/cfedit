@@ -7,6 +7,12 @@ describe("routes", () => {
       { kind: "file", path: "maps/scorn/a b#c" },
       { kind: "file", path: "maps/a&b", at: "0123abcd" },
       { kind: "file", path: "maps/x", tile: { x: 3, y: -1 } },
+      {
+        kind: "file",
+        path: "maps/x",
+        diff: { from: "abc1234", to: "def5678" },
+      },
+      { kind: "file", path: "maps/x", at: "abc1234", diff: { to: "abc1234" } },
       { kind: "copy", id: 12 },
       { kind: "copy", id: 3, tile: { x: 0, y: 49 } },
       { kind: "admin", tab: "users" },
@@ -33,6 +39,16 @@ describe("routes", () => {
     expect(parseHash("#file=maps%2Fx&at=HEAD~1&x=3")).toEqual({
       kind: "file",
       path: "maps/x",
+    });
+    // A diff needs `to`; a bad `from` is from nothing.
+    expect(parseHash("#file=maps%2Fx&from=abc1234")).toEqual({
+      kind: "file",
+      path: "maps/x",
+    });
+    expect(parseHash("#file=maps%2Fx&from=HEAD&to=abc1234")).toEqual({
+      kind: "file",
+      path: "maps/x",
+      diff: { to: "abc1234" },
     });
   });
 

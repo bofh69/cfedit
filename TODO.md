@@ -90,7 +90,12 @@ These should be done last:
       to maps that exist (a warning); `Object` names are unique; faces
       and images exist; Python files compile. Errors do not stop a save:
       review (milestone 6) is where they should block.
-- [ ] History: a diff between any two commits.
+- [x] History: a diff between any two commits (`cf-formats` `diff`, the
+      server's `/diff`, `DiffView.svelte`): pick a From and a To version
+      in the History tab, or “Changes” on a commit. Maps show their header
+      and objects tile by tile, arch files their arches, images side by
+      side, and every text file its text diff. Not done: a visual overlay
+      on the map (the "diff overlay" item below).
 
 ## Map editor features from DESIGN.md not built yet
 
