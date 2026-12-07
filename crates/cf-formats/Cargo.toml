@@ -1,6 +1,6 @@
 [package]
 name = "cf-formats"
-description = "Lossless parser and serialiser for Crossfire map and arch files"
+description = "Lossless parsers and serialisers for Crossfire map, arch and content files"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -8,8 +8,6 @@ repository.workspace = true
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-
-[dev-dependencies]
 serde_json = "1"
 
 [lints]

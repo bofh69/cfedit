@@ -101,37 +101,18 @@ pub fn map_refs(path: &str, text: &str) -> Refs {
 /// Dialogue rules with an `animate` effect.
 pub fn dialogue_refs(path: &str, text: &str) -> Refs {
     let mut out = Vec::new();
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else {
+    let Ok(d) = cf_formats::dialogue::Dialogue::parse(text) else {
         return out;
     };
-    let Some(rules) = v.get("rules").and_then(|r| r.as_array()) else {
-        return out;
-    };
-    for (i, rule) in rules.iter().enumerate() {
-        let words = rule
-            .get("match")
-            .and_then(|m| m.as_array())
-            .map(|m| {
-                m.iter()
-                    .filter_map(|w| w.as_str())
-                    .collect::<Vec<_>>()
-                    .join(" | ")
-            })
-            .unwrap_or_default();
+    for (i, rule) in d.rules.iter().enumerate() {
+        let words = rule.words_text();
         let at = if words.is_empty() {
             format!("rule {}", i + 1)
         } else {
             format!("rule {} ({words})", i + 1)
         };
-        let Some(post) = rule.get("post").and_then(|s| s.as_array()) else {
-            continue;
-        };
-        for step in post {
-            let Some(args) = step.as_array() else {
-                continue;
-            };
-            let args: Vec<&str> = args.iter().filter_map(|a| a.as_str()).collect();
-            if args.first() != Some(&"animate") {
+        for args in &rule.post {
+            if args.first().map(String::as_str) != Some("animate") {
                 continue;
             }
             let Some(scene) = args.get(1).and_then(|p| scene_file(p)) else {

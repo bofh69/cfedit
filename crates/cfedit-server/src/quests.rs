@@ -33,71 +33,29 @@ pub struct Quest {
     pub finishing: Vec<i64>,
 }
 
-/// The quests a `.quests` file defines, by name.
+/// The quests a `.quests` file defines, by name. A file the server could
+/// not read gives none.
 pub fn parse_quests(path: &str, text: &str) -> Vec<(String, Quest)> {
-    let mut out = Vec::new();
-    let mut current: Option<(String, Quest)> = None;
-    let mut step: Option<i64> = None;
-    // The keyword that closes the block being skipped.
-    let mut skip_until: Option<&str> = None;
-    for line in text.lines() {
-        let line = line.trim();
-        if let Some(end) = skip_until {
-            if line == end {
-                skip_until = None;
-            }
-            continue;
-        }
-        let (key, value) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
-        let value = value.trim();
-        match key {
-            "description" => skip_until = Some("end_description"),
-            "comment" => skip_until = Some("end_comment"),
-            "setwhen" => skip_until = Some("end_setwhen"),
-            "quest" if !value.is_empty() => {
-                if let Some(q) = current.take() {
-                    out.push(q);
-                }
-                current = Some((
-                    value.to_string(),
-                    Quest {
-                        file: path.to_string(),
-                        ..Default::default()
-                    },
-                ));
-            }
-            "title" => {
-                if let Some((_, q)) = current.as_mut()
-                    && step.is_none()
-                {
-                    q.title = value.to_string();
-                }
-            }
-            "step" => {
-                step = value.parse().ok();
-                if let (Some(n), Some((_, q))) = (step, current.as_mut()) {
-                    q.steps.push(n);
-                }
-            }
-            "finishes_quest" => {
-                if let (Some(n), Some((_, q))) = (step, current.as_mut()) {
-                    q.finishing.push(n);
-                }
-            }
-            "end_step" => step = None,
-            "end_quest" => {
-                if let Some(q) = current.take() {
-                    out.push(q);
-                }
-                step = None;
-            }
-            _ => {}
-        }
-    }
-    if let Some(q) = current.take() {
-        out.push(q);
-    }
-    out
+    let Ok(f) = cf_formats::quests::QuestFile::parse(text) else {
+        return Vec::new();
+    };
+    f.quests()
+        .map(|q| {
+            let numbered = || q.steps().filter_map(|s| s.number.map(|n| (n, s)));
+            (
+                q.name.clone(),
+                Quest {
+                    file: path.to_string(),
+                    title: q.attr("title").unwrap_or_default().to_string(),
+                    steps: numbered().map(|(n, _)| n).collect(),
+                    finishing: numbered()
+                        .filter(|(_, s)| s.finishes())
+                        .map(|(n, _)| n)
+                        .collect(),
+                },
+            )
+        })
+        .collect()
 }
 
 /// A range of steps a reference checks: `to` is `None` for "this step or
@@ -191,109 +149,98 @@ type Refs = Vec<(String, QuestRef)>;
 /// What the quests in a `.quests` file say about other quests: `parent`
 /// and `setwhen` conditions.
 pub fn quest_file_refs(path: &str, text: &str) -> Refs {
+    use cf_formats::quests::{QuestFile, QuestPart};
     let mut out = Vec::new();
-    let mut quest = String::new();
-    let mut step: Option<i64> = None;
-    let mut in_setwhen = false;
-    let mut skip_until: Option<&str> = None;
-    for line in text.lines() {
-        let line = line.trim();
-        if let Some(end) = skip_until {
-            if line == end {
-                skip_until = None;
+    let Ok(f) = QuestFile::parse(text) else {
+        return out;
+    };
+    for q in f.quests() {
+        let quest = &q.name;
+        for part in &q.parts {
+            match part {
+                QuestPart::Line(l) => {
+                    if let Some(("parent", value)) = keyed(l)
+                        && !value.is_empty()
+                    {
+                        out.push((
+                            value.to_string(),
+                            QuestRef {
+                                file: path.to_string(),
+                                kind: "quest",
+                                at: quest.clone(),
+                                what: format!("{quest} is part of it"),
+                                reads: vec![],
+                                sets: vec![],
+                                finished: false,
+                            },
+                        ));
+                    }
+                }
+                QuestPart::Step(step) => {
+                    let Some(b) = step.block("setwhen") else {
+                        continue;
+                    };
+                    for line in b.text() {
+                        let line = line.trim();
+                        let Some((target, r)) = setwhen_condition(line) else {
+                            continue;
+                        };
+                        out.push((
+                            target,
+                            QuestRef {
+                                file: path.to_string(),
+                                kind: "quest",
+                                at: match step.number {
+                                    Some(n) => format!("{quest}, step {n}"),
+                                    None => quest.clone(),
+                                },
+                                what: format!("moves the player on in {quest} when: {line}"),
+                                reads: r.into_iter().collect(),
+                                sets: vec![],
+                                finished: r.is_none(),
+                            },
+                        ));
+                    }
+                }
+                QuestPart::Block(_) => {}
             }
-            continue;
-        }
-        if in_setwhen {
-            if line == "end_setwhen" {
-                in_setwhen = false;
-            } else if let Some((target, r)) = setwhen_condition(line) {
-                out.push((
-                    target,
-                    QuestRef {
-                        file: path.to_string(),
-                        kind: "quest",
-                        at: match step {
-                            Some(n) => format!("{quest}, step {n}"),
-                            None => quest.clone(),
-                        },
-                        what: format!("moves the player on in {quest} when: {line}"),
-                        reads: r.into_iter().collect(),
-                        sets: vec![],
-                        finished: r.is_none(),
-                    },
-                ));
-            }
-            continue;
-        }
-        let (key, value) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
-        let value = value.trim();
-        match key {
-            "description" => skip_until = Some("end_description"),
-            "comment" => skip_until = Some("end_comment"),
-            "setwhen" => in_setwhen = true,
-            "quest" if !value.is_empty() => {
-                quest = value.to_string();
-                step = None;
-            }
-            "step" => step = value.parse().ok(),
-            "end_step" => step = None,
-            "parent" if step.is_none() && !value.is_empty() => out.push((
-                value.to_string(),
-                QuestRef {
-                    file: path.to_string(),
-                    kind: "quest",
-                    at: quest.clone(),
-                    what: format!("{quest} is part of it"),
-                    reads: vec![],
-                    sets: vec![],
-                    finished: false,
-                },
-            )),
-            _ => {}
         }
     }
     out
 }
 
+/// A line's keyword and the trimmed rest, as the quest loader reads it.
+fn keyed(raw: &str) -> Option<(&str, &str)> {
+    let t = raw.trim();
+    if t.is_empty() || t.starts_with('#') {
+        return None;
+    }
+    Some(match t.split_once(char::is_whitespace) {
+        Some((k, v)) => (k, v.trim()),
+        None => (t, ""),
+    })
+}
+
 /// The quest conditions and effects of a dialogue's rules.
 pub fn dialogue_refs(path: &str, text: &str) -> Refs {
     let mut out = Vec::new();
-    let Ok(v) = serde_json::from_str::<serde_json::Value>(text) else {
+    let Ok(d) = cf_formats::dialogue::Dialogue::parse(text) else {
         return out;
     };
-    let Some(rules) = v.get("rules").and_then(|r| r.as_array()) else {
-        return out;
-    };
-    for (i, rule) in rules.iter().enumerate() {
-        let words = rule
-            .get("match")
-            .and_then(|m| m.as_array())
-            .map(|m| {
-                m.iter()
-                    .filter_map(|w| w.as_str())
-                    .collect::<Vec<_>>()
-                    .join(" | ")
-            })
-            .unwrap_or_default();
+    for (i, rule) in d.rules.iter().enumerate() {
+        let words = rule.words_text();
         let at = if words.is_empty() {
             format!("rule {}", i + 1)
         } else {
             format!("rule {} ({words})", i + 1)
         };
-        for key in ["pre", "post"] {
-            let Some(steps) = rule.get(key).and_then(|s| s.as_array()) else {
-                continue;
-            };
-            for step in steps {
-                let Some(args) = step.as_array() else {
+        for (key, steps) in [("pre", &rule.pre), ("post", &rule.post)] {
+            for args in steps {
+                let (Some(name), Some(quest)) = (args.first(), args.get(1)) else {
                     continue;
                 };
-                let args: Vec<&str> = args.iter().filter_map(|a| a.as_str()).collect();
-                let (Some(&name), Some(&quest)) = (args.first(), args.get(1)) else {
-                    continue;
-                };
-                let stage = args.get(2).copied();
+                let (name, quest) = (name.as_str(), quest.as_str());
+                let stage = args.get(2).map(String::as_str);
                 let mut r = QuestRef {
                     file: path.to_string(),
                     kind: "dialogue",

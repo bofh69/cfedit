@@ -8,7 +8,7 @@ See [DESIGN.md](DESIGN.md) for the design.
 
 Milestones 1 to 5 are done, apart from what [TODO.md](TODO.md) lists: formats and the git mirror, private copies and the map editor, editor objects, content-type fill, and users and rights:
 
-- `crates/cf-formats`: lossless parser and serialiser for map and arch files. Every map in crossfire-maps and every `.arc` file in crossfire-arch parses and re-serialises byte for byte (checked in CI).
+- `crates/cf-formats`: lossless parser and serialiser for map and arch files, and lossless parsers for treasure lists (`treasure`), quests (`quests`), CFAnim scenes (`anim`) and image licences (`licence`), plus a reader for NPC dialogues (`dialogue`, JSON, which lists the parts without the shape the scripts read instead of failing). Every map in crossfire-maps, every `.arc`, `.trs` and `.LICENSE` file in crossfire-arch, and every `.quests` file and scene in crossfire-maps parses and re-serialises byte for byte, and every dialogue reads (checked in CI). The server's quest, scene-starter and treasure indexes use these parsers.
 - `crates/cfedit-server`:
   - a read-only API over git working clones: file list and search, file content at a commit, per-file history, a parsed map view, and an index of arches, faces, animations and smoothing built from crossfire-arch;
   - fetching from upstream with fast-forward of the checked-out branch: on an interval, on a signed push webhook (GitHub, GitLab or SourceForge), or on request;

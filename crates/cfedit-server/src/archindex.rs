@@ -275,37 +275,21 @@ pub fn add_arches(text: &str, arches: &mut BTreeMap<String, ArchInfo>) -> Vec<St
     names
 }
 
-/// Adds the treasure lists defined in a `.trs` file: `treasure NAME` or
-/// `treasureone NAME` starts a list, and its `list NAME` lines (in any
-/// branch) are the lists it uses. Only names are read; the editor parses
-/// the file properly.
+/// Adds the treasure lists defined in a `.trs` file, each with the lists
+/// it uses (in any branch). A file the server could not read adds none.
 pub fn add_treasure_file(path: &str, text: &str, out: &mut BTreeMap<String, TreasureInfo>) {
-    let mut current: Option<String> = None;
-    for line in text.lines() {
-        let line = line.trim();
-        let (key, value) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
-        let value = value.trim();
-        match key {
-            "treasure" | "treasureone" if !value.is_empty() => {
-                out.insert(
-                    value.to_string(),
-                    TreasureInfo {
-                        file: path.to_string(),
-                        one: key == "treasureone",
-                        lists: Vec::new(),
-                    },
-                );
-                current = Some(value.to_string());
-            }
-            "list" if !value.is_empty() => {
-                if let Some(t) = current.as_ref().and_then(|c| out.get_mut(c))
-                    && !t.lists.iter().any(|l| l == value)
-                {
-                    t.lists.push(value.to_string());
-                }
-            }
-            _ => {}
-        }
+    let Ok(f) = cf_formats::treasure::TreasureFile::parse(text) else {
+        return;
+    };
+    for l in f.lists() {
+        out.insert(
+            l.name.clone(),
+            TreasureInfo {
+                file: path.to_string(),
+                one: l.one,
+                lists: l.lists_used().into_iter().map(String::from).collect(),
+            },
+        );
     }
 }
 

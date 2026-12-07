@@ -1,5 +1,8 @@
 //! Lossless parser and serialiser for Crossfire map files (`arch map … end`
-//! followed by objects) and arch files (`Object … end`, joined by `More`).
+//! followed by objects) and arch files (`Object … end`, joined by `More`),
+//! and parsers for the other content files: treasure lists ([`treasure`]),
+//! quests ([`quests`]), CFAnim scenes ([`anim`]), image licences
+//! ([`licence`]) and NPC dialogues ([`dialogue`], JSON, read only).
 //!
 //! Every byte of the input is kept: each line is stored with its original
 //! line terminator, and lines the parser does not understand (comments,
@@ -7,8 +10,14 @@
 //! [`Document`] therefore gives back the exact input, which is what lets
 //! cfedit commit small, reviewable diffs.
 
+pub mod anim;
+pub mod dialogue;
+pub mod licence;
 mod merge;
 mod parse;
+pub mod quests;
+mod text;
+pub mod treasure;
 mod view;
 
 pub use merge::{MergeOutcome, merge_maps};

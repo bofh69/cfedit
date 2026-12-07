@@ -66,8 +66,10 @@ These should be done last:
       covers, with licences picked from a list, and each image's licence
       beside it (`licensefile.ts`). Images without one are under the
       default licence, and need none.
-- [ ] Parsers for these in `cf-formats`, with round-trip tests over both
-      repositories.
+- [x] Parsers for these in `cf-formats`, with round-trip tests over both
+      repositories (`treasure`, `quests`, `anim`, `licence`, and
+      `dialogue` as a JSON reader); the server's indexes use them. The
+      editors still use their TypeScript models (no WASM build yet).
 
 ## Creating files
 
