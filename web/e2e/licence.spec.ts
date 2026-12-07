@@ -28,12 +28,14 @@ test("an image shows its licence, and the licence its images", async ({
     ),
   ).toBeVisible();
 
-  // An image without one says so.
+  // An image without one is under the default licence.
   await page.goto("/#file=arch/misc/chest_open.base.111.png");
   await expect(
     page
       .getByRole("complementary", { name: "Image licence" })
-      .getByText("No licence file: CRE looks for chest_open.base.LICENSE."),
+      .getByText(
+        /Under the default licence: there is no chest_open\.base\.LICENSE/,
+      ),
   ).toBeVisible();
 
   // Edit a copy (as a new file, so reruns do not meet an old copy).

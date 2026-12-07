@@ -64,8 +64,8 @@ These should be done last:
       names when it fires an `event_user`.
 - [x] Image licences (`.LICENSE`, 466): a form beside the images it
       covers, with licences picked from a list, and each image's licence
-      beside it (`licensefile.ts`). Not checked: images without a licence
-      across the repository (an image shows that it has none).
+      beside it (`licensefile.ts`). Images without one are under the
+      default licence, and need none.
 - [ ] Parsers for these in `cf-formats`, with round-trip tests over both
       repositories.
 

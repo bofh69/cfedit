@@ -1,6 +1,7 @@
 <script lang="ts">
   // Beside an image: the licence that covers it (`name.faceset.LICENSE`),
-  // in short, with a link to it, or a note that it has none.
+  // in short, with a link to it. Most images have none: they are under
+  // the default licence.
   import { fileText, listFiles } from "./api";
   import { findLicence, LicenceFile, licencesFor } from "./licensefile";
   import { formatRoute } from "./route";
@@ -49,8 +50,10 @@
     {#if found === undefined}
       <p class="muted">Looking for it…</p>
     {:else if found === null}
-      <p class="warn">
-        No licence file: CRE looks for {candidates[0]!.split("/").at(-1)}.
+      <p class="muted">
+        Under the default licence: there is no {candidates[0]!
+          .split("/")
+          .at(-1)} for it, which only images under another licence need.
       </p>
     {:else}
       <dl>
