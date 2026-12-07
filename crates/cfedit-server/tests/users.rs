@@ -441,6 +441,56 @@ async fn quests_are_listed_from_files_the_user_may_read() {
 }
 
 #[tokio::test]
+async fn quest_references_come_from_files_the_user_may_read() {
+    let (dir, app, admin) = setup().await;
+    let maps = dir.path().join("maps");
+    commit_file(
+        &maps,
+        "test/test.quests",
+        "quest test/Q\ntitle Q\nstep 10\nend_step\nstep 20\nfinishes_quest\nend_step\nend_quest\n",
+        "Add quest",
+    );
+    commit_file(
+        &maps,
+        "test/guard.msg",
+        r#"{"rules": [{"match": ["hi"], "pre": [["quest", "test/Q", "10"]], "post": [["quest", "test/Q", "20"]], "msg": ["Hi"]}]}"#,
+        "Add dialogue",
+    );
+    commit_file(
+        &maps,
+        "scorn/gate",
+        "arch map\nwidth 3\nheight 3\nend\narch chest\nx 1\ny 2\narch quest_advance_apply\nname test/Q 0>10\nend\nend\n",
+        "Add map",
+    );
+    let all = admin.get(&app, "/api/v1/quest-refs").await.json();
+    let refs = all["test/Q"].as_array().unwrap();
+    assert_eq!(refs.len(), 3, "{refs:?}");
+    assert!(refs.contains(&json!({
+        "file": "maps/scorn/gate", "kind": "map", "at": "1, 2",
+        "what": "quest_advance_apply on chest moves the player on: 0>10",
+        "reads": [{ "from": 0, "to": 0 }], "sets": [10]
+    })));
+    assert!(
+        refs.iter()
+            .any(|r| r["file"] == "maps/test/guard.msg" && r["sets"] == json!([20]))
+    );
+
+    let (bob_id, bob) = invite(&app, &admin, "bob").await;
+    let r = admin
+        .post(
+            &app,
+            "/api/v1/grants",
+            json!({ "user_id": bob_id, "pattern": "maps/scorn/**", "permissions": ["read"], "effect": "deny" }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED);
+    let mine = bob.get(&app, "/api/v1/quest-refs").await.json();
+    let refs = mine["test/Q"].as_array().unwrap();
+    assert_eq!(refs.len(), 2);
+    assert!(refs.iter().all(|r| r["file"] != "maps/scorn/gate"));
+}
+
+#[tokio::test]
 async fn editor_objects_belong_to_their_owner() {
     let (_dir, app, admin) = setup().await;
     let (_, bob) = invite(&app, &admin, "bob").await;

@@ -8,6 +8,7 @@
   import FaceEditor from "./FaceEditor.svelte";
   import TreasureEditor from "./TreasureEditor.svelte";
   import DialogueEditor from "./DialogueEditor.svelte";
+  import QuestEditor from "./QuestEditor.svelte";
   import IconButton from "./IconButton.svelte";
   import MapEditor from "./MapEditor.svelte";
   import {
@@ -59,7 +60,7 @@
   const isMap = $derived(
     text.startsWith("arch map") || saved.startsWith("arch map"),
   );
-  /** Arch, face, treasure and dialogue files also have a form view. */
+  /** Arch, face, treasure, dialogue and quest files also have a form view. */
   const formKind = $derived(
     detail?.path.endsWith(".arc")
       ? "arch"
@@ -69,7 +70,9 @@
           ? "treasure"
           : detail?.path.endsWith(".msg")
             ? "dialogue"
-            : null,
+            : detail?.path.endsWith(".quests")
+              ? "quest"
+              : null,
   );
   const changedUpstream = $derived(detail?.changed_in_git === true);
   /**
@@ -599,6 +602,14 @@
   {#if formKind && !isMap && mode === "map"}
     {#if formKind === "arch"}
       <ArchEditor
+        text={viewing ? viewing.text : text}
+        path={detail.path}
+        {index}
+        readonly={viewing !== null || locked}
+        onchange={formChange}
+      />
+    {:else if formKind === "quest"}
+      <QuestEditor
         text={viewing ? viewing.text : text}
         path={detail.path}
         {index}

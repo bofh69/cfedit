@@ -4,6 +4,7 @@
   import FaceEditor from "./FaceEditor.svelte";
   import TreasureEditor from "./TreasureEditor.svelte";
   import DialogueEditor from "./DialogueEditor.svelte";
+  import QuestEditor from "./QuestEditor.svelte";
   import MapCanvas from "./MapCanvas.svelte";
   import {
     contentUrl,
@@ -45,6 +46,7 @@
     | { kind: "face"; text: string }
     | { kind: "treasure"; text: string }
     | { kind: "dialogue"; text: string }
+    | { kind: "quest"; text: string }
     | { kind: "text"; text: string }
     | { kind: "image" };
 
@@ -82,14 +84,15 @@
   let shownKey = $state<string | null>(null);
   const key = $derived(`${path}@${at ?? ""}`);
   const loading = $derived(shownKey !== key);
-  /** Maps, arches, faces, treasure lists and dialogues have a Source tab: other files are shown as text. */
+  /** Maps, arches, faces, treasure lists, dialogues and quests have a Source tab: other files are shown as text. */
   const hasSource = $derived(
     !loading &&
       (shown?.kind === "map" ||
         shown?.kind === "arch" ||
         shown?.kind === "face" ||
         shown?.kind === "treasure" ||
-        shown?.kind === "dialogue"),
+        shown?.kind === "dialogue" ||
+        shown?.kind === "quest"),
   );
   const shownTab = $derived(hasSource ? tab : "history");
 
@@ -115,7 +118,9 @@
                   ? { kind: "treasure", text }
                   : p.endsWith(".msg")
                     ? { kind: "dialogue", text }
-                    : { kind: "text", text };
+                    : p.endsWith(".quests")
+                      ? { kind: "quest", text }
+                      : { kind: "text", text };
         }
         if (cancelled) return;
         shown = next;
@@ -431,6 +436,8 @@
       <TreasureEditor text={shown.text} {index} {path} readonly />
     {:else if shown.kind === "dialogue"}
       <DialogueEditor text={shown.text} {path} readonly />
+    {:else if shown.kind === "quest"}
+      <QuestEditor text={shown.text} {path} {index} readonly />
     {:else}
       <pre>{shown.text}</pre>
     {/if}

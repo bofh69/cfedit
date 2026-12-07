@@ -53,8 +53,10 @@ These should be done last:
       check the JSON shape and the quests it refers to (`dialogue.ts`;
       the server's `/quests` index). Not done: which maps use a dialogue
       (their `event_say` objects).
-- [ ] Quests (`.quests`, 21): steps in order, and what refers to each
-      step.
+- [x] Quests (`.quests`, 21): steps in order, and what refers to each
+      step (`questfile.ts`; the server's `/quest-refs` index of dialogues,
+      maps, quests and Python scripts). Not found: steps set by Python
+      code with computed quest names or steps.
 - [ ] CFAnim scenes (`.animation`, `.anim`, 7): the settings form and a
       timeline per actor.
 - [ ] Image licences (`.LICENSE`, 466): a form beside the image, with

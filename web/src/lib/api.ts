@@ -456,3 +456,36 @@ export function questIndex(): Promise<Record<string, QuestInfo> | null> {
     .catch(() => null);
   return questsPromise;
 }
+
+/** A range of quest steps: `to` is `null` for "this step or later". */
+export interface StepRange {
+  from: number;
+  to: number | null;
+}
+
+/** Something that refers to a quest: a dialogue rule, a map object, another
+ * quest or a Python script. */
+export interface QuestRef {
+  file: string;
+  kind: "dialogue" | "map" | "quest" | "script";
+  /** Where in the file: a rule, a tile (`x, y`), a quest and step. */
+  at?: string;
+  what: string;
+  /** The steps it checks the player is at. */
+  reads?: StepRange[];
+  /** The steps it moves the player to. */
+  sets?: number[];
+  /** It checks that the quest is finished. */
+  finished?: boolean;
+}
+
+let questRefsPromise: Promise<Record<string, QuestRef[]> | null> | null = null;
+/** What refers to each quest, from files you may read; fetched once. */
+export function questRefs(): Promise<Record<string, QuestRef[]> | null> {
+  questRefsPromise ??= apiFetch(`${BASE}/quest-refs`)
+    .then((r) =>
+      r.ok ? (r.json() as Promise<Record<string, QuestRef[]>>) : null,
+    )
+    .catch(() => null);
+  return questRefsPromise;
+}

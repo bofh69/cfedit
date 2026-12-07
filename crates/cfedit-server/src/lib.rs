@@ -76,6 +76,7 @@ pub async fn app(config: &config::Config) -> anyhow::Result<Router> {
         repositories,
         arch_index: Default::default(),
         quest_index: Default::default(),
+        quest_refs: Default::default(),
         store,
         metrics: Default::default(),
         single_user: config.single_user,

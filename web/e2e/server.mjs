@@ -146,6 +146,11 @@ const maps = {
   ]),
   // Big enough to scroll at any zoom.
   "test/big": map("Big", 80, 80, floor(80, 80)),
+  // A map where applying the gate's lever moves the player on in test/Gate.
+  "test/gatehouse": map("Gatehouse", 3, 3, [
+    ...floor(3, 3),
+    ["quest_advance_apply", 2, 1, "name test/Gate 10>20"],
+  ]),
   // A quest, and a dialogue that uses it (its rule 3 names a step the
   // quest does not have).
   "test/test.quests":

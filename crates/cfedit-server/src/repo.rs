@@ -315,6 +315,40 @@ impl Repository {
             .collect())
     }
 
+    /// Text files at `commit` that contain any of `words` (fixed strings),
+    /// as paths relative to the repository. Dot files are left out.
+    pub async fn grep_files(&self, commit: &str, words: &[&str]) -> Result<Vec<String>, GitError> {
+        let mut args = vec!["grep", "-l", "-z", "-I", "-F"];
+        for w in words {
+            args.push("-e");
+            args.push(w);
+        }
+        args.push(commit);
+        let run = git_command().arg("-C").arg(&self.path).args(&args).output();
+        let out = tokio::time::timeout(GIT_TIMEOUT, run)
+            .await
+            .map_err(|_| GitError::Failed("git grep timed out".into()))?
+            .map_err(|e| GitError::Failed(format!("running git: {e}")))?;
+        // 1 means nothing matched.
+        match out.status.code() {
+            Some(0) | Some(1) => {}
+            _ => {
+                return Err(GitError::Failed(
+                    String::from_utf8_lossy(&out.stderr).into_owned(),
+                ));
+            }
+        }
+        let prefix = format!("{commit}:");
+        Ok(out
+            .stdout
+            .split(|b| *b == 0)
+            .filter(|s| !s.is_empty())
+            .map(|s| String::from_utf8_lossy(s).into_owned())
+            .map(|p| p.strip_prefix(&prefix).map(str::to_string).unwrap_or(p))
+            .filter(|p| !crate::paths::is_hidden(p))
+            .collect())
+    }
+
     /// File bytes at `commit` (default: HEAD).
     pub async fn content(&self, path: &str, commit: Option<&str>) -> Result<Vec<u8>, GitError> {
         let spec = format!("{}:{path}", commit.unwrap_or("HEAD"));
