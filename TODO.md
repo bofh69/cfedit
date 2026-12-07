@@ -78,8 +78,6 @@ These should be done last:
       plain text): pick a folder and a name, start from a sensible
       template for the kind, and open it in its editor (`newfile.ts`,
       `NewFileDialog.svelte`).
-- [ ] New folders appear only once a file in them is committed; until
-      then the folder field takes any path.
 
 ## Text editing and checks
 
