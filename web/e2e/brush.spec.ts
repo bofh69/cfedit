@@ -100,3 +100,66 @@ test("a bigger brush erases and paints a square; the eraser can take one layer",
   expect(archesAt(after, 4, 4)).toEqual(["grass", "wall"]);
   expect(archesAt(after, 2, 0)).toEqual(["wall"]);
 });
+
+test("the map's keys work after using the toolbar with the mouse", async ({
+  page,
+}, info) => {
+  const text = await (
+    await page.request.get("/api/v1/content/maps/test/start")
+  ).text();
+  const res = await page.request.post("/api/v1/copies", {
+    data: {
+      path: `maps/test/e2e-toolbar-${info.project.name}-${Date.now()}`,
+      new: true,
+      content: text,
+    },
+  });
+  const id = ((await res.json()) as { id: number }).id;
+  const index = page.waitForResponse((r) => r.url().endsWith("/api/v1/arches"));
+  await page.goto(`/#copy=${id}`);
+  await index;
+  const map = page.getByRole("application", { name: /^Map maps\/test\// });
+  await expect(map).toBeVisible();
+  const tools = page.getByRole("toolbar", { name: "Map tools" });
+  const tool = (name: string) =>
+    tools.getByRole("button", { name: new RegExp(`^${name}`) });
+
+  // Erase clicked, the cursor to the chest at 4,3, Erase clicked again:
+  // Space erases the chest and Enter the grass under it, rather than
+  // pressing the tool's button.
+  await tool("Erase").click();
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight");
+  for (let i = 0; i < 3; i++) await page.keyboard.press("ArrowDown");
+  await tool("Erase").click();
+  await expect(map).toBeFocused();
+  await page.keyboard.press(" ");
+  await tool("Erase").click();
+  await page.keyboard.press("Enter");
+
+  // A size chosen with the mouse: B is the Paint tool, not an option.
+  const size = tools.getByLabel("Size");
+  await size.click();
+  await size.selectOption("2");
+  await expect(map).toBeFocused();
+  await page.keyboard.press("b");
+  await expect(tool("Paint")).toHaveAttribute("aria-pressed", "true");
+
+  // From the keyboard, a tool's button keeps the focus.
+  await tool("Select").focus();
+  await page.keyboard.press("Enter");
+  await expect(tool("Select")).toHaveAttribute("aria-pressed", "true");
+  await expect(tool("Select")).toBeFocused();
+
+  const saved = page.waitForResponse(
+    (r) =>
+      r.url().includes(`/api/v1/copies/${id}`) &&
+      r.request().method() !== "GET",
+  );
+  await page.keyboard.press("Control+s");
+  expect((await saved).ok()).toBe(true);
+  const after = await (
+    await page.request.get(`/api/v1/copies/${id}/content`)
+  ).text();
+  expect(archesAt(after, 4, 3)).toEqual([]);
+  expect(archesAt(after, 3, 3)).toEqual(["grass"]);
+});

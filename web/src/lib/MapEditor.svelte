@@ -438,6 +438,22 @@
     fillLayer = floors ? "floor" : "top";
   });
 
+  /** Whether the toolbar was last used with the mouse, not the keyboard. */
+  let toolbarPointer = false;
+  /**
+   * After a tool, a button, a checkbox or a choice in a dropdown on the
+   * toolbar is used with the mouse, the map takes the keys again: Space,
+   * Enter and the letters are then the map's, not the control's. From the
+   * keyboard the focus stays on the toolbar. The View menu keeps it.
+   */
+  function toolbarToMap(e: Event) {
+    const t = e.target;
+    if (!toolbarPointer || !(t instanceof Element) || t.closest(".menu"))
+      return;
+    toolbarPointer = false;
+    canvasRef?.focusMap(true);
+  }
+
   /** Steps the brush size up or down through the sizes on offer. */
   function stepBrushSize(dir: 1 | -1) {
     const i = BRUSH_SIZES.indexOf(brushSize);
@@ -2996,7 +3012,24 @@
   </p>
 {:else if doc && view}
   {#if !readonly}
-    <div class="toolbar" role="toolbar" aria-label="Map tools">
+    <!-- The listeners only watch how its controls are used; the controls
+         take the focus themselves, so the bar needs none. -->
+    <!-- svelte-ignore a11y_interactive_supports_focus -->
+    <div
+      class="toolbar"
+      role="toolbar"
+      aria-label="Map tools"
+      onpointerdown={() => (toolbarPointer = true)}
+      onkeydown={() => (toolbarPointer = false)}
+      onclick={(e) => {
+        // The target may be the icon inside a button.
+        const t = e.target instanceof Element ? e.target : null;
+        if (t?.closest('button, a, input[type="checkbox"]')) toolbarToMap(e);
+      }}
+      onchange={(e) => {
+        if (e.target instanceof HTMLSelectElement) toolbarToMap(e);
+      }}
+    >
       {#each TOOLS as t (t.id)}
         <IconButton
           icon={t.id}

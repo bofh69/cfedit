@@ -496,8 +496,8 @@
   }
 
   /** Moves keyboard focus to the map. */
-  export function focusMap() {
-    canvas?.focus();
+  export function focusMap(preventScroll = false) {
+    canvas?.focus({ preventScroll });
   }
 
   /**
