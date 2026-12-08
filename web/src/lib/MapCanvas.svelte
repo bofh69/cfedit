@@ -28,7 +28,7 @@
   import ViewMenu from "./ViewMenu.svelte";
   import { useCommands } from "./commands.svelte";
   import { useShortcuts } from "./shortcuts.svelte";
-  import { inDialog, inField } from "./keys";
+  import { inDialog, onButton } from "./keys";
   import { viewSettings, ZOOM_MAX, ZOOM_MIN } from "./viewsettings.svelte";
   import {
     faceUrl,
@@ -475,27 +475,15 @@
   }
 
   /**
-   * Keys on the focused map: + and - zoom (round the keyboard's cursor,
-   * else the middle); in the viewer, the arrow keys move the inspected
-   * tile.
+   * Keys on the focused map, in the viewer: the arrow keys move the
+   * inspected tile. (+ and - are in `onwindowkey`, to work from buttons
+   * too.)
    */
   function onkeydown(e: KeyboardEvent) {
     const el = scroller;
     if (!el || e.metaKey) return;
     const page = e.key === "PageUp" || e.key === "PageDown";
     if (e.altKey && !page) return;
-    if (!e.ctrlKey && (e.key === "+" || e.key === "=" || e.key === "-")) {
-      e.preventDefault();
-      const k = keyTile ?? (onpointer ? null : pinned);
-      const px = k
-        ? (margin.left + k.x + 0.5) * vs.zoom - el.scrollLeft
-        : el.clientWidth / 2;
-      const py = k
-        ? (margin.top + k.y + 0.5) * vs.zoom - el.scrollTop
-        : el.clientHeight / 2;
-      zoomBy(e.key === "-" ? -8 : 8, px, py);
-      return;
-    }
     const sc = screenTiles();
     // Page Up and Down move a screen; with Alt, left and right.
     const d = page
@@ -1188,9 +1176,10 @@
     };
   }
 
-  // Shift+M shows or hides the minimap, wherever the focus is (a tool's
-  // button too) but in a field or a dialog. Only the view's main map, the
-  // one with a label, takes it, before the editor's M for the Move tool.
+  // Shift+M shows or hides the minimap, and + and - zoom, from the map,
+  // from nothing focused or from a button (a tool's, say), not from a
+  // field or a dialog. Only the view's main map, the one with a label,
+  // takes them, before the editor's M for the Move tool.
   function toggleMinimap() {
     vs.minimap = !vs.minimap;
   }
@@ -1198,17 +1187,30 @@
     if (
       !mainMap() ||
       e.defaultPrevented ||
-      e.key !== "M" ||
-      !e.shiftKey ||
       e.ctrlKey ||
       e.metaKey ||
       e.altKey ||
-      inField(e) ||
-      inDialog(e)
+      inDialog(e) ||
+      !(e.target === document.body || e.target === canvas || onButton(e))
     )
       return;
-    e.preventDefault();
-    toggleMinimap();
+    if (e.key === "M" && e.shiftKey) {
+      e.preventDefault();
+      toggleMinimap();
+    } else if (e.key === "+" || e.key === "=" || e.key === "-") {
+      const el = scroller;
+      if (!el) return;
+      e.preventDefault();
+      // Round the keyboard's tile (or the pinned one), else the middle.
+      const k = keyTile ?? (onpointer ? null : pinned);
+      const px = k
+        ? (margin.left + k.x + 0.5) * vs.zoom - el.scrollLeft
+        : el.clientWidth / 2;
+      const py = k
+        ? (margin.top + k.y + 0.5) * vs.zoom - el.scrollTop
+        : el.clientHeight / 2;
+      zoomBy(e.key === "-" ? -8 : 8, px, py);
+    }
   }
   /** Whether this is the main map, on screen: it has the commands and keys. */
   const mainMap = () =>

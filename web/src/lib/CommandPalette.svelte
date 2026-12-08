@@ -3,6 +3,9 @@
   // of the view on screen (useCommands), the files, and in the map editor
   // its arches, groups and prefabs; "x, y" goes to a tile. The arrow keys
   // choose, Enter runs, Escape closes and puts focus back.
+  // Not modal: a click anywhere else on the page closes it and does what
+  // it does there (another of the header's buttons, say), and its own
+  // button opens and closes it.
   import { tick } from "svelte";
   import { listFiles } from "./api";
   import { currentCommands, type Command } from "./commands.svelte";
@@ -23,6 +26,12 @@
   let files = $state.raw<string[] | null>(null);
   let filesAsked = $state(false);
 
+  /** Opens the palette, or closes it if it is open (its button). */
+  export function toggle() {
+    if (dialog?.open) dialog.close();
+    else open();
+  }
+
   export function open() {
     if (dialog?.open) return;
     before = document.activeElement;
@@ -35,7 +44,7 @@
         .then((l) => (files = l.files.map((f) => f.path)))
         .catch(() => (filesAsked = false));
     }
-    dialog?.showModal();
+    dialog?.show();
     void tick().then(() => input?.focus());
   }
 
@@ -93,6 +102,7 @@
     else if (e.key === "PageDown") active = Math.min(n - 1, active + 10);
     else if (e.key === "PageUp") active = Math.max(0, active - 10);
     else if (e.key === "Enter") void run(results.list[active]);
+    else if (e.key === "Escape") dialog?.close();
     else return;
     e.preventDefault();
   }
@@ -106,6 +116,29 @@
     before = null;
   }
 
+  // A press outside closes it; one on its own button is left to the
+  // button, which toggles it.
+  function onwindowdown(e: PointerEvent) {
+    if (!dialog?.open) return;
+    const t = e.target;
+    if (!(t instanceof Element) || dialog.contains(t)) return;
+    if (t.closest("[data-palette-toggle]")) return;
+    dialog.close();
+  }
+
+  // Tabbing out of it closes it too; not to its own button, whose click
+  // (which focuses it first) closes it.
+  function onfocusout(e: FocusEvent) {
+    const to = e.relatedTarget;
+    if (
+      dialog?.open &&
+      to instanceof Element &&
+      !dialog.contains(to) &&
+      !to.closest("[data-palette-toggle]")
+    )
+      dialog.close();
+  }
+
   function onwindowkey(e: KeyboardEvent) {
     if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
     if (e.key.toLowerCase() !== "k" || e.defaultPrevented) return;
@@ -115,9 +148,9 @@
   }
 </script>
 
-<svelte:window onkeydown={onwindowkey} />
+<svelte:window onkeydown={onwindowkey} onpointerdowncapture={onwindowdown} />
 
-<dialog bind:this={dialog} aria-label="Command palette" {onclose}>
+<dialog bind:this={dialog} aria-label="Command palette" {onclose} {onfocusout}>
   <input
     bind:this={input}
     bind:value={query}
@@ -164,7 +197,12 @@
 </dialog>
 
 <style>
+  /* Not modal, so placed as a modal one would be, over the page. */
   dialog {
+    position: fixed;
+    inset: 0 0 auto;
+    z-index: 100;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
     border: 1px solid var(--border);
     border-radius: 8px;
     background: var(--panel);

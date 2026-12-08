@@ -29,6 +29,18 @@
     before = null;
   }
 
+  /** A click beside the dialog, on its backdrop, closes it. */
+  function onclick(e: MouseEvent) {
+    if (!dialog || e.target !== dialog) return;
+    const r = dialog.getBoundingClientRect();
+    const inside =
+      e.clientX >= r.left &&
+      e.clientX <= r.right &&
+      e.clientY >= r.top &&
+      e.clientY <= r.bottom;
+    if (!inside) dialog.close();
+  }
+
   function onkeydown(e: KeyboardEvent) {
     if (e.key !== "?" || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.defaultPrevented || inField(e) || inDialog(e)) return;
@@ -55,7 +67,9 @@
 
 <svelte:window {onkeydown} />
 
-<dialog bind:this={dialog} aria-labelledby="keys-title" {onclose}>
+<!-- Escape closes it from the keyboard; a click beside it is for the mouse. -->
+<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+<dialog bind:this={dialog} aria-labelledby="keys-title" {onclose} {onclick}>
   <div class="body">
     <h2 id="keys-title">Keyboard shortcuts</h2>
     <div class="groups">

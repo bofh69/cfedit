@@ -297,7 +297,8 @@
         type="button"
         class="keys"
         title="Search and run commands, files and arches (Ctrl+K)"
-        onclick={() => palette?.open()}
+        data-palette-toggle
+        onclick={() => palette?.toggle()}
       >
         Commands
       </button>

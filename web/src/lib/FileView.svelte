@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { inDialog, inField, listKeys, tableKeys } from "./keys";
+  import { inDialog, inField, listKeys, onButton, tableKeys } from "./keys";
   import ArchEditor from "./ArchEditor.svelte";
   import FaceEditor from "./FaceEditor.svelte";
   import TreasureEditor from "./TreasureEditor.svelte";
@@ -309,6 +309,7 @@
       const t = e.target;
       if (
         t === document.body ||
+        onButton(e) ||
         (t instanceof HTMLCanvasElement &&
           t.getAttribute("role") === "application")
       ) {

@@ -185,6 +185,10 @@ test.describe("map viewer", () => {
     await expect(inspector(page).getByRole("heading")).toHaveText(/Tile 2, 2/);
     await page.keyboard.press("x");
     await expect(inspector(page).getByRole("heading")).toHaveText(/Tile 0, 2/);
+    // Also with a button focused, after clicking it.
+    await overview.getByRole("button", { name: /^Exits/ }).click();
+    await page.keyboard.press("x");
+    await expect(inspector(page).getByRole("heading")).toHaveText(/Tile 2, 2/);
   });
 
   test("lists the map's problems; choosing one inspects its tile", async ({
@@ -589,6 +593,14 @@ test.describe("map editor", () => {
     await page.keyboard.press("Shift+M");
     await expect(minimap).toHaveCount(0);
     await expect(paint).toHaveAttribute("aria-pressed", "true");
+    // And + and - zoom from there too.
+    const width = () =>
+      page.locator(".scroll .area").evaluate((el) => el.clientWidth);
+    const before = await width();
+    await page.keyboard.press("+");
+    await expect.poll(width).toBeGreaterThan(before);
+    await page.keyboard.press("-");
+    await expect.poll(width).toBe(before);
     const copy = await (await page.request.get(`/api/v1/copies/${id}`)).json();
     expect(copy.versions).toHaveLength(1);
   });

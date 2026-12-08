@@ -96,3 +96,38 @@ test("Ctrl+K chooses an arch, goes to a tile and saves", async ({
     page.getByRole("dialog", { name: "Keyboard shortcuts" }),
   ).toContainText("Ctrl+K");
 });
+
+test("the palette and the shortcuts close with a click beside them", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const commands = page.getByRole("button", { name: "Commands" });
+  const box = page.getByRole("combobox", {
+    name: "Search commands, files and arches",
+  });
+  // Its button opens and closes it.
+  await commands.click();
+  await expect(box).toBeFocused();
+  await commands.click();
+  await expect(box).toBeHidden();
+
+  // Another of the header's buttons closes it and does its own thing.
+  await commands.click();
+  await expect(box).toBeVisible();
+  await page.getByRole("button", { name: "Shortcuts" }).click();
+  await expect(box).toBeHidden();
+  const keys = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+  await expect(keys).toBeVisible();
+  // A click beside the shortcuts closes them.
+  await page.mouse.click(5, 5);
+  await expect(keys).toBeHidden();
+
+  // A click on the page closes the palette; so does Escape.
+  await commands.click();
+  await expect(box).toBeVisible();
+  await page.mouse.click(5, 400);
+  await expect(box).toBeHidden();
+  await commands.click();
+  await page.keyboard.press("Escape");
+  await expect(box).toBeHidden();
+});

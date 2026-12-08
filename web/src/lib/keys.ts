@@ -25,6 +25,21 @@ export function inField(e: Event): boolean {
   return t instanceof HTMLInputElement && OWN_KEYS.has(t.type);
 }
 
+/**
+ * Whether a button, a link or a checkbox has the focus: they use only
+ * Enter and Space, so the map's letter and +/- keys still work there,
+ * as they do after clicking a tool's button.
+ */
+export function onButton(e: Event): boolean {
+  const t = e.target;
+  return (
+    t instanceof HTMLButtonElement ||
+    t instanceof HTMLAnchorElement ||
+    (t instanceof HTMLInputElement &&
+      (t.type === "checkbox" || t.type === "radio"))
+  );
+}
+
 /** Whether the event comes from inside an open dialog. */
 export function inDialog(e: Event): boolean {
   return e.target instanceof Element && e.target.closest("dialog") !== null;

@@ -22,7 +22,14 @@
     type Replacement,
   } from "./find";
   import Splitter from "./Splitter.svelte";
-  import { inDialog, inField, keepFocus, listKeys, tableKeys } from "./keys";
+  import {
+    inDialog,
+    inField,
+    keepFocus,
+    listKeys,
+    onButton,
+    tableKeys,
+  } from "./keys";
   import { useShortcuts } from "./shortcuts.svelte";
   import { useCommands, type Command } from "./commands.svelte";
   import { typedTile } from "./palette";
@@ -2613,7 +2620,7 @@
       (e.key === "x" || e.key === "X") &&
       !mod &&
       !e.altKey &&
-      forMap(e)
+      (forMap(e) || onButton(e))
     ) {
       e.preventDefault();
       stepExit(e.shiftKey ? -1 : 1);
