@@ -19,6 +19,7 @@ Crossfire Map Editor (working name **cfedit**) is a browser-based workbench wher
 - **Review.** One approval from someone other than the author is enough to commit a file to git. After the commit, the author's private copy and its versions are removed.
 - Automatic, incremental sync of a user's view of the content to their own Crossfire server on Linux, the BSDs, macOS or Windows.
 - **Everything works from the keyboard, efficiently.** Every action in the web client can be done without a pointer, in about as few steps as with one.
+- **One input device at a time.** As far as possible, the interface works with only the mouse (apart from typing text) or only the keyboard; a task should not normally need both.
 
 ### Non-goals (first release)
 
@@ -425,6 +426,7 @@ Once both projects use the drawing code, it can move into a small shared package
   - dialogs open with focus on their first field, Enter does the main action, Escape cancels and focus goes back where it was;
   - drag and drop always has a keyboard equivalent (cut and paste, move up and down, or a "move to" command);
   - screen-reader labels for panels, the map and the tile cursor's contents.
+- The mouse alone is enough too, apart from typing text: every command that has a shortcut can also be reached with the pointer (a button, a menu entry, a context menu or the Commands palette), and no common task needs a key held while clicking or a switch between mouse and keyboard halfway through. Modifier clicks (Shift to add, Ctrl to take away, Alt to pick) are quicker ways to do what a button or menu also does. Shortcuts still work after a click on a button, for those who do mix the two.
 - Large maps (e.g. 100 × 100 world tiles with tens of thousands of objects) render with viewport culling: the canvas covers only the view and draws only the tiles in it. Parsing the largest map in crossfire-maps (150 × 140 tiles, 32,000 objects) takes about 0.1 s, so it stays on the main thread; a Web Worker can take it over if that grows.
 
 ## Map editor

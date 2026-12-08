@@ -345,6 +345,10 @@ editor.
 - [x] Choice fields: arrowing through a closed dropdown commits each
       value it passes. Commit only on blur or Enter (`settle` in
       `keys.ts`, on the dropdowns that edit).
+- [ ] One input device at a time (DESIGN.md): go through every screen
+      and dialog and fix what needs both the mouse and the keyboard, such
+      as a command with only a shortcut and no button or menu entry, or a
+      task that needs a key held while clicking.
 
 ## Tests
 
