@@ -12,9 +12,9 @@ async function palette(page: Page, text: string, first?: RegExp | string) {
   await expect(box).toBeFocused();
   await box.fill(text);
   if (first)
-    await expect(page.getByRole("option", { selected: true })).toContainText(
-      first,
-    );
+    await expect(
+      page.locator("#palette-results").getByRole("option", { selected: true }),
+    ).toContainText(first);
   await page.keyboard.press("Enter");
   await expect(box).toBeHidden();
 }

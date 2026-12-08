@@ -472,9 +472,9 @@ test.describe("map viewer", () => {
     await page
       .getByRole("combobox", { name: "Search commands, files and arches" })
       .fill("minimap");
-    await expect(page.getByRole("option", { selected: true })).toContainText(
-      "Hide the minimap",
-    );
+    await expect(
+      page.locator("#palette-results").getByRole("option", { selected: true }),
+    ).toContainText("Hide the minimap");
     await page.keyboard.press("Enter");
     await expect(minimap).toHaveCount(0);
   });

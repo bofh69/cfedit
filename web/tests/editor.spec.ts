@@ -3,6 +3,7 @@ import type { ArchIndex } from "../src/lib/api";
 import {
   copyIn,
   deleteIn,
+  brushTiles,
   erase,
   floodFill,
   moveIn,
@@ -82,8 +83,48 @@ describe("erase and pick", () => {
     expect(pick(doc, 0, 0)).toBe("wall");
     doc = erase(doc, 0, 0);
     expect(archesAt(doc, 0, 0)).toEqual(["grass", "chest"]);
-    expect(archesAt(erase(doc, 0, 0, true), 0, 0)).toEqual([]);
+    expect(archesAt(erase(doc, 0, 0, "tile"), 0, 0)).toEqual([]);
     expect(erase(blank(1, 1), 0, 0).toText()).toBe(blank(1, 1).toText());
+  });
+
+  it("removes one layer only", () => {
+    let doc = blank(1, 1);
+    for (const a of ["grass", "bwall", "chest", "bwall"])
+      doc = doc.add([MapObject.create(a, 0, 0, doc.newline)]);
+    expect(archesAt(erase(doc, 0, 0, "wall", index), 0, 0)).toEqual([
+      "grass",
+      "chest",
+    ]);
+    expect(archesAt(erase(doc, 0, 0, "floor", index), 0, 0)).toEqual([
+      "bwall",
+      "chest",
+      "bwall",
+    ]);
+    expect(archesAt(erase(doc, 0, 0, "item", index), 0, 0)).toEqual([
+      "grass",
+      "bwall",
+      "bwall",
+    ]);
+    // Nothing in that layer: the same document.
+    expect(erase(doc, 0, 0, "monster", index)).toBe(doc);
+  });
+});
+
+describe("brushTiles", () => {
+  const key = (ts: { x: number; y: number }[]) =>
+    ts.map((t) => `${t.x},${t.y}`).join(" ");
+  it("is the tile itself at size 1", () => {
+    expect(key(brushTiles(2, 3, 1, 10, 10))).toBe("2,3");
+  });
+  it("centres odd sizes and leans right and down for even ones", () => {
+    expect(key(brushTiles(5, 5, 3, 10, 10))).toBe(
+      "4,4 5,4 6,4 4,5 5,5 6,5 4,6 5,6 6,6",
+    );
+    expect(key(brushTiles(5, 5, 2, 10, 10))).toBe("5,5 6,5 5,6 6,6");
+  });
+  it("is clipped to the map", () => {
+    expect(key(brushTiles(0, 0, 3, 10, 10))).toBe("0,0 1,0 0,1 1,1");
+    expect(key(brushTiles(9, 9, 4, 10, 10))).toBe("8,8 9,8 8,9 9,9");
   });
 });
 

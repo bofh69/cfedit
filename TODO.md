@@ -111,7 +111,7 @@ These should be done last:
         a tab of its own for each copy, which keeps its edits behind
         another tab and asks before it closes; Alt+. and Alt+, step,
         Alt+W closes.
-- [ ] Drawing: brush size; eraser modes (top object, one layer, the
+- [x] Drawing: brush size; eraser modes (top object, one layer, the
       whole tile).
 - [x] Editing: replace arch A with B in the selection or the whole map;
       change one attribute on every selected object at once (Find).

@@ -55,9 +55,11 @@
   } from "./contentfill";
   import { solveInWorker } from "./solver";
   import {
+    brushTiles,
     copyIn,
     deleteIn,
     erase,
+    type EraseMode,
     floodFill,
     inRect,
     type FillLayer,
@@ -100,7 +102,7 @@
     type TurnMatrix,
   } from "./transform";
   import { lineTiles } from "./tiles";
-  import { isFloor, objectFace } from "./faces";
+  import { isFloor, LAYERS, LAYER_NAMES, objectFace } from "./faces";
   import { presetObject, type Brush } from "./brush";
   import {
     builtinShapes,
@@ -195,7 +197,7 @@
       id: "paint",
       label: "Paint",
       key: "b",
-      hint: "Click or drag to draw with the brush (an arch, a group, or a prefab to stamp); a floor replaces the floor. Right-click erases. From the keyboard: Space draws at the cursor; hold it and use the arrow keys to draw a stroke",
+      hint: "Click or drag to draw with the brush (an arch, a group, or a prefab to stamp); a floor replaces the floor. Size draws on a square of tiles at once ([ and ] change it). Right-click erases. From the keyboard: Space draws at the cursor; hold it and use the arrow keys to draw a stroke",
     },
     {
       id: "line",
@@ -213,7 +215,7 @@
       id: "erase",
       label: "Erase",
       key: "e",
-      hint: "Click or drag to remove the top object; Shift removes everything on the tile. From the keyboard: Space at the cursor, held while moving to erase a stroke (Shift+Space for everything)",
+      hint: "Click or drag to remove what Removes says: the top object, everything on the tile, or one layer; Shift removes everything on the tile. Size erases a square of tiles at once ([ and ] change it). From the keyboard: Space at the cursor, held while moving to erase a stroke (Shift+Space for everything)",
     },
     {
       id: "fill",
@@ -233,6 +235,16 @@
   let parseError = $state<string | null>(null);
   let tool = $state<Tool>("select");
   let fillLayer = $state<FillLayer>("floor");
+  /** How many tiles across Paint and Erase work on at once. */
+  let brushSize = $state(1);
+  const BRUSH_SIZES = [1, 2, 3, 4, 5, 7, 9];
+  /** What Erase (and a right-click while painting) removes from a tile. */
+  let eraseMode = $state<EraseMode>("top");
+  const ERASE_MODES: [EraseMode, string][] = [
+    ["top", "The top object"],
+    ["tile", "Everything on the tile"],
+    ...LAYERS.map((l): [EraseMode, string] => [l, `Only ${LAYER_NAMES[l]}`]),
+  ];
   /**
    * Floor fills and the wand stop at walls; off, fills only look at the
    * floor layer and the wand only at what it matches.
@@ -424,6 +436,32 @@
     if (arches.length === 0) return;
     const floors = arches.every((a) => index.arches[a]?.is_floor);
     fillLayer = floors ? "floor" : "top";
+  });
+
+  /** Steps the brush size up or down through the sizes on offer. */
+  function stepBrushSize(dir: 1 | -1) {
+    const i = BRUSH_SIZES.indexOf(brushSize);
+    const next =
+      BRUSH_SIZES[Math.max(0, Math.min(BRUSH_SIZES.length - 1, i + dir))]!;
+    brushSize = next;
+    flash(`Brush size ${next}`);
+  }
+
+  /** The tile the brush is aimed at: the pointer's, or the keyboard's. */
+  let aim = $state<{ x: number; y: number } | null>(null);
+  $effect(() => {
+    if (keyTile) aim = keyTile;
+  });
+
+  /** The square a brush bigger than one tile covers, at the aimed tile. */
+  const sizeGhost = $derived.by((): Rect | null => {
+    if (brushSize < 2 || !aim || !view || readonly) return null;
+    const sized =
+      tool === "erase" || (tool === "paint" && brush?.kind !== "prefab");
+    if (!sized) return null;
+    const ts = brushTiles(aim.x, aim.y, brushSize, view.width, view.height);
+    if (!ts.length) return null;
+    return { x0: ts[0]!.x, y0: ts[0]!.y, x1: ts.at(-1)!.x, y1: ts.at(-1)!.y };
   });
 
   /** Where a prefab would be stamped, under the pointer. */
@@ -1290,23 +1328,33 @@
       return;
     }
     if (e.kind !== "up") {
+      // Paint and Erase work on a square of tiles round the one pointed at.
+      const tiles = brushTiles(x, y, brushSize, view.width, view.height);
       if (brush?.kind === "content" && (e.button === 2 || tool === "erase")) {
         // With a content type chosen, erasing takes types off tiles.
-        paintTypes([{ x, y }], 0);
+        paintTypes(tiles, 0);
       } else if (e.button === 2 || tool === "erase") {
-        doc = erase(doc, x, y, e.shift);
-        // Erasing a wall piece re-joins the pieces around it.
+        const mode = e.shift ? "tile" : eraseMode;
         const g = shapeOf(brush);
-        if (g)
-          doc = rejoinAround(
-            doc,
-            g,
-            x,
-            y,
-            shapeContext(view.width, view.height),
-          );
+        for (const t of tiles) {
+          doc = erase(doc, t.x, t.y, mode, index);
+          // Erasing a wall piece re-joins the pieces around it.
+          if (g)
+            doc = rejoinAround(
+              doc,
+              g,
+              t.x,
+              t.y,
+              shapeContext(view.width, view.height),
+            );
+        }
       } else if (tool === "paint") {
-        paintWithBrush(x, y, e.kind === "down");
+        if (brush?.kind === "prefab") paintWithBrush(x, y, e.kind === "down");
+        else if (brush?.kind === "content") paintTypes(tiles, brush.id);
+        else
+          tiles.forEach((t, i) =>
+            paintWithBrush(t.x, t.y, e.kind === "down" && i === 0),
+          );
       } else if (tool === "fill" && e.kind === "down") {
         // Inside a selection of several tiles, fill every area in it.
         const sel = selection;
@@ -2377,6 +2425,7 @@
                   ["Ctrl+C, Ctrl+X, Ctrl+V", "Copy, cut and paste"],
                   ["Delete", "Remove what is selected"],
                   ["Arrows (Move)", "Move what is selected"],
+                  ["[  ]", "Make the brush smaller or bigger (Paint, Erase)"],
                   [
                     "Shift+F",
                     "Fill from the cursor, or every area of the selection",
@@ -2471,6 +2520,14 @@
         ),
         c("Undo", undoStep, "Ctrl+Z"),
         c("Redo", redoStep, "Ctrl+Y"),
+        c("Make the brush bigger", () => stepBrushSize(1), "]"),
+        c("Make the brush smaller", () => stepBrushSize(-1), "["),
+        ...ERASE_MODES.map(([m, label]) =>
+          c(`Erase: ${label.toLowerCase()}`, () => {
+            eraseMode = m;
+            tool = "erase";
+          }),
+        ),
       );
       if (clipboard) out.push(c("Paste", pasteClip, "Ctrl+V"));
       if (selection)
@@ -2702,6 +2759,15 @@
       jump(e.key)
     ) {
       e.preventDefault();
+    } else if (
+      !mod &&
+      !e.altKey &&
+      !readonly &&
+      (e.key === "[" || e.key === "]") &&
+      (forMap(e) || onButton(e))
+    ) {
+      e.preventDefault();
+      stepBrushSize(e.key === "]" ? 1 : -1);
     } else if (!mod && !e.altKey && !readonly && e.shiftKey && e.key === "F") {
       e.preventDefault();
       fillFromKeys();
@@ -2963,6 +3029,30 @@
           </label>
         {/if}
       {/if}
+      {#if tool === "paint" || tool === "erase"}
+        <label
+          title="How many tiles across the brush is: a square round the tile pointed at ([ and ] change it). A prefab is always stamped once."
+        >
+          Size
+          <select bind:value={brushSize}>
+            {#each BRUSH_SIZES as n (n)}
+              <option value={n}>{n}×{n}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
+      {#if tool === "erase"}
+        <label
+          title="What the eraser takes off each tile; Shift takes everything"
+        >
+          Removes
+          <select bind:value={eraseMode}>
+            {#each ERASE_MODES as [m, label] (m)}
+              <option value={m}>{label}</option>
+            {/each}
+          </select>
+        </label>
+      {/if}
       {#if tool === "fill"}
         <label title="Which objects the fill replaces">
           Layer
@@ -3132,7 +3222,7 @@
         {index}
         {onpointer}
         {selection}
-        ghost={ghost ?? shrinkRect ?? stampGhost}
+        ghost={ghost ?? shrinkRect ?? stampGhost ?? sizeGhost}
         overlay={overlayTiles}
         marks={failed}
         problems={problemMarks}
@@ -3154,7 +3244,10 @@
           : tool === "move"
             ? "move"
             : "crosshair"}
-        onhover={(t) => (hoverTile = t)}
+        onhover={(t) => {
+          hoverTile = t;
+          if (t) aim = t;
+        }}
       />
     </div>
     <Splitter

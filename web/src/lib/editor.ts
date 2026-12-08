@@ -2,7 +2,7 @@
 // (or the same one when nothing changes), so callers can keep undo history.
 
 import type { ArchIndex } from "./api";
-import { drawLayer, isFloor } from "./faces";
+import { drawLayer, isFloor, layerOf, type Layer } from "./faces";
 import { MapDocument, MapObject } from "./mapdoc";
 
 /** Objects on tile (x, y), bottom first (file order). */
@@ -80,16 +80,50 @@ export function paint(
   return doc.add([MapObject.create(arch, x, y, doc.newline)]);
 }
 
-/** Removes the top object on a tile, or everything on it with `all`. */
+/**
+ * What the eraser removes from a tile: the top object, everything on it,
+ * or every object in one layer (see `layerOf`).
+ */
+export type EraseMode = "top" | "tile" | Layer;
+
+/** Removes from a tile what `mode` says: by default the top object. */
 export function erase(
   doc: MapDocument,
   x: number,
   y: number,
-  all = false,
+  mode: EraseMode = "top",
+  index: ArchIndex | null = null,
 ): MapDocument {
   const here = objectsAt(doc, x, y);
-  if (here.length === 0) return doc;
-  return doc.remove(new Set((all ? here : here.slice(-1)).map((o) => o.id)));
+  const gone =
+    mode === "top"
+      ? here.slice(-1)
+      : mode === "tile"
+        ? here
+        : here.filter((o) => layerOf(o.view, index) === mode);
+  if (gone.length === 0) return doc;
+  return doc.remove(new Set(gone.map((o) => o.id)));
+}
+
+/**
+ * The tiles a brush of `size` covers around (x, y), clipped to the map:
+ * a square with (x, y) in its middle (an even size reaches one tile
+ * further right and down than left and up).
+ */
+export function brushTiles(
+  x: number,
+  y: number,
+  size: number,
+  width: number,
+  height: number,
+): { x: number; y: number }[] {
+  const x0 = x - Math.floor((size - 1) / 2);
+  const y0 = y - Math.floor((size - 1) / 2);
+  const out: { x: number; y: number }[] = [];
+  for (let ty = Math.max(0, y0); ty < Math.min(height, y0 + size); ty++)
+    for (let tx = Math.max(0, x0); tx < Math.min(width, x0 + size); tx++)
+      out.push({ x: tx, y: ty });
+  return out;
 }
 
 /** The arch of the top object on a tile. */
