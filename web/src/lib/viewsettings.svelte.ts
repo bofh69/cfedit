@@ -1,5 +1,5 @@
-// How maps are shown: zoom, floor smoothing, exits, neighbouring maps and
-// the layers hidden.
+// How maps are shown: zoom, floor smoothing, exits, neighbouring maps, the
+// minimap and the layers hidden.
 // The viewer and the editor each have their own, shared by the map view
 // and the view menu. Zoom lasts while moving between maps; the rest is
 // remembered in the browser.
@@ -16,6 +16,8 @@ export interface ViewSettings {
   showExits: boolean;
   /** How many tiles of the neighbouring maps to show; 0 hides them. */
   depth: number;
+  /** Show a small picture of the whole map, when it does not fit the view. */
+  minimap: boolean;
   /** Layers not drawn. */
   hidden: Layer[];
 }
@@ -41,6 +43,7 @@ function save(key: string, value: string) {
 function create(kind: ViewKind): ViewSettings {
   const depth = load(`cfedit.${kind}.neighbours`);
   const smoothing = load(`cfedit.${kind}.smoothing`);
+  const minimap = load(`cfedit.${kind}.minimap`);
   const hidden = (load(`cfedit.${kind}.hidden`) ?? "")
     .split(",")
     .filter((l): l is Layer => (LAYERS as readonly string[]).includes(l));
@@ -49,6 +52,7 @@ function create(kind: ViewKind): ViewSettings {
     smoothing: smoothing === null ? true : smoothing === "1",
     showExits: load(`cfedit.${kind}.showExits`) === "1",
     depth: depth !== null && /^\d+$/.test(depth) ? Number(depth) : 8,
+    minimap: minimap === null ? true : minimap === "1",
     hidden,
   });
   $effect.root(() => {
@@ -58,6 +62,7 @@ function create(kind: ViewKind): ViewSettings {
     $effect(() =>
       save(`cfedit.${kind}.smoothing`, state.smoothing ? "1" : "0"),
     );
+    $effect(() => save(`cfedit.${kind}.minimap`, state.minimap ? "1" : "0"));
     $effect(() => save(`cfedit.${kind}.neighbours`, String(state.depth)));
     $effect(() => save(`cfedit.${kind}.hidden`, state.hidden.join(",")));
   });

@@ -1053,6 +1053,97 @@
     }
   });
 
+  // The minimap: the whole drawing (the map and its neighbours) at a few
+  // pixels a tile, in the corner of the view, with the part in view
+  // outlined. Shown only when the drawing does not fit the view.
+  const MINIMAP_SIZE = 160;
+  let minimap: HTMLCanvasElement | undefined = $state();
+  /** The minimap's pixels per tile. */
+  const mini = $derived.by(() => {
+    const w = margin.left + map.width + margin.right;
+    const h = margin.top + map.height + margin.bottom;
+    const s = Math.min(8, MINIMAP_SIZE / Math.max(w, h, 1));
+    return { s, w: Math.ceil(w * s), h: Math.ceil(h * s) };
+  });
+  const showMinimap = $derived(
+    vs.minimap &&
+      viewW > 0 &&
+      ((margin.left + map.width + margin.right) * vs.zoom > viewW ||
+        (margin.top + map.height + margin.bottom) * vs.zoom > viewH),
+  );
+  /** The scroll bars' size, so the minimap sits inside them. */
+  let bars = $state({ right: 0, bottom: 0 });
+  $effect(() => {
+    void viewW;
+    void viewH;
+    void vs.zoom;
+    void margin;
+    if (!scroller) return;
+    bars = {
+      right: scroller.offsetWidth - scroller.clientWidth,
+      bottom: scroller.offsetHeight - scroller.clientHeight,
+    };
+  });
+  /** The part of the drawing in view, in minimap pixels. */
+  const miniView = $derived({
+    x: (scrollX / vs.zoom) * mini.s,
+    y: (scrollY / vs.zoom) * mini.s,
+    w: (viewW / vs.zoom) * mini.s,
+    h: (viewH / vs.zoom) * mini.s,
+  });
+
+  $effect(() => {
+    void loaded;
+    if (!minimap || !showMinimap) return;
+    const ctx = minimap.getContext("2d");
+    if (!ctx) return;
+    const { s, w, h } = mini;
+    const M = margin;
+    if (minimap.width !== w) minimap.width = w;
+    if (minimap.height !== h) minimap.height = h;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, w, h);
+    const all = { x0: 0, y0: 0, x1: Infinity, y1: Infinity };
+    // No floor smoothing: too small to see.
+    for (const l of layers) {
+      ctx.save();
+      ctx.translate((M.left + l.ox) * s, (M.top + l.oy) * s);
+      ctx.beginPath();
+      ctx.rect(0, 0, l.width * s, l.height * s);
+      ctx.clip();
+      drawMap(ctx, l.map, l.stacks, null, s, all);
+      ctx.restore();
+    }
+    if (placed.length > 0) {
+      // Neighbours dimmed, as in the view.
+      ctx.fillStyle = "rgba(0, 0, 0, 0.5)";
+      ctx.fillRect(0, 0, w, h);
+    }
+    ctx.save();
+    ctx.translate(M.left * s, M.top * s);
+    ctx.beginPath();
+    ctx.rect(0, 0, map.width * s, map.height * s);
+    ctx.clip();
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, map.width * s, map.height * s);
+    drawMap(ctx, map, stacks, null, s, all);
+    ctx.restore();
+  });
+
+  /** Whether the button went down on the minimap and is still held. */
+  let miniDrag = false;
+  /** Moves the view so the minimap point under the pointer is in its middle. */
+  function miniMove(e: PointerEvent) {
+    if (!scroller || !minimap) return;
+    const box = minimap.getBoundingClientRect();
+    const tx = (e.clientX - box.left) / mini.s;
+    const ty = (e.clientY - box.top) / mini.s;
+    scroller.scrollLeft = tx * vs.zoom - scroller.clientWidth / 2;
+    scroller.scrollTop = ty * vs.zoom - scroller.clientHeight / 2;
+  }
+
   let pressed: { x: number; y: number; button: number } | null = null;
   /**
    * Read-only: a press that pins a tile. While the button is held the pin
@@ -1216,74 +1307,107 @@
   <p class="warn">{lost.length} object(s) lie outside the map.</p>
 {/if}
 <div class="layout">
-  <div
-    class="scroll"
-    bind:this={scroller}
-    bind:clientWidth={viewW}
-    bind:clientHeight={viewH}
-    onscroll={(e) => {
-      scrollX = e.currentTarget.scrollLeft;
-      scrollY = e.currentTarget.scrollTop;
-    }}
-  >
+  <div class="viewport">
     <div
-      class="area"
-      bind:this={area}
-      style:width="{(margin.left + map.width + margin.right) * vs.zoom}px"
-      style:height="{(margin.top + map.height + margin.bottom) * vs.zoom}px"
+      class="scroll"
+      bind:this={scroller}
+      bind:clientWidth={viewW}
+      bind:clientHeight={viewH}
+      onscroll={(e) => {
+        scrollX = e.currentTarget.scrollLeft;
+        scrollY = e.currentTarget.scrollTop;
+      }}
     >
-      <canvas
-        bind:this={canvas}
-        tabindex={label ? 0 : undefined}
-        role={label ? "application" : undefined}
-        aria-label={label}
-        {onkeydown}
-        style:cursor={panning
-          ? "grabbing"
-          : hoverNb?.p.map && onfollow
-            ? "pointer"
-            : cursor}
-        title={hoverNb
-          ? `${hoverNb.p.path} (${hoverNb.x}, ${hoverNb.y})` +
-            (!hoverNb.p.map
-              ? ": no such map"
-              : onfollow
-                ? ": double-click to go there"
-                : "")
-          : hover
-            ? problems.find((p) => p.x === hover!.x && p.y === hover!.y)?.text
-            : undefined}
-        onpointerdown={ondown}
-        onmousedown={(e) => {
-          // No autoscroll or paste from the middle button over the map.
-          if (e.button === 1) e.preventDefault();
-        }}
-        onauxclick={(e) => e.button === 1 && e.preventDefault()}
-        onpointermove={onmove}
-        onpointerup={onup}
-        onpointercancel={onup}
-        onpointerleave={() => {
-          if (!pressed && !pinning && !panning) {
-            hover = null;
-            onhover?.(null);
-          }
-          hoverNb = null;
-        }}
-        ondblclick={(e) => {
-          // Double-clicking a neighbouring map goes there; double-clicking
-          // an exit follows it.
-          const nb = neighbourAt(pointAt(e));
-          if (nb) return enter(nb, e);
-          if (!(followExits ?? !onpointer)) return;
-          const t = tileAt(e);
-          const exits = t ? exitsAt(t) : [];
-          if (exits.length > 0) follow(exits.at(-1)!.exit);
-        }}
-        oncontextmenu={(e) => onpointer && e.preventDefault()}
-      ></canvas>
+      <div
+        class="area"
+        bind:this={area}
+        style:width="{(margin.left + map.width + margin.right) * vs.zoom}px"
+        style:height="{(margin.top + map.height + margin.bottom) * vs.zoom}px"
+      >
+        <canvas
+          bind:this={canvas}
+          tabindex={label ? 0 : undefined}
+          role={label ? "application" : undefined}
+          aria-label={label}
+          {onkeydown}
+          style:cursor={panning
+            ? "grabbing"
+            : hoverNb?.p.map && onfollow
+              ? "pointer"
+              : cursor}
+          title={hoverNb
+            ? `${hoverNb.p.path} (${hoverNb.x}, ${hoverNb.y})` +
+              (!hoverNb.p.map
+                ? ": no such map"
+                : onfollow
+                  ? ": double-click to go there"
+                  : "")
+            : hover
+              ? problems.find((p) => p.x === hover!.x && p.y === hover!.y)?.text
+              : undefined}
+          onpointerdown={ondown}
+          onmousedown={(e) => {
+            // No autoscroll or paste from the middle button over the map.
+            if (e.button === 1) e.preventDefault();
+          }}
+          onauxclick={(e) => e.button === 1 && e.preventDefault()}
+          onpointermove={onmove}
+          onpointerup={onup}
+          onpointercancel={onup}
+          onpointerleave={() => {
+            if (!pressed && !pinning && !panning) {
+              hover = null;
+              onhover?.(null);
+            }
+            hoverNb = null;
+          }}
+          ondblclick={(e) => {
+            // Double-clicking a neighbouring map goes there; double-clicking
+            // an exit follows it.
+            const nb = neighbourAt(pointAt(e));
+            if (nb) return enter(nb, e);
+            if (!(followExits ?? !onpointer)) return;
+            const t = tileAt(e);
+            const exits = t ? exitsAt(t) : [];
+            if (exits.length > 0) follow(exits.at(-1)!.exit);
+          }}
+          oncontextmenu={(e) => onpointer && e.preventDefault()}
+        ></canvas>
+      </div>
+      {#if label}
+        <p class="visually-hidden" aria-live="polite">{spoken}</p>
+      {/if}
     </div>
-    {#if label}
-      <p class="visually-hidden" aria-live="polite">{spoken}</p>
+    {#if showMinimap}
+      <!-- A pointer aid: the keyboard moves round the map on its own. -->
+      <div
+        class="minimap"
+        aria-hidden="true"
+        title="The whole map: click or drag to move the view"
+        style:right="{bars.right + 8}px"
+        style:bottom="{bars.bottom + 8}px"
+        style:width="{mini.w}px"
+        style:height="{mini.h}px"
+        onpointerdown={(e) => {
+          if (e.button !== 0) return;
+          e.preventDefault();
+          e.currentTarget.setPointerCapture(e.pointerId);
+          miniDrag = true;
+          miniMove(e);
+        }}
+        onpointermove={(e) => miniDrag && miniMove(e)}
+        onpointerup={() => (miniDrag = false)}
+        onpointercancel={() => (miniDrag = false)}
+      >
+        <canvas bind:this={minimap}></canvas>
+        <div
+          class="in-view"
+          style:left="{miniView.x}px"
+          style:top="{miniView.y}px"
+          style:width="{miniView.w}px"
+          style:height="{miniView.h}px"
+        ></div>
+      </div>
     {/if}
   </div>
   {#if inspector}
@@ -1411,9 +1535,12 @@
   }
   /* A fixed size, whatever the zoom: a view that shrank to fit the map
      would leave the pointer outside it, where Ctrl+wheel zooms the page. */
-  .scroll {
+  .viewport {
+    position: relative;
     flex: 1;
     min-width: 0;
+  }
+  .scroll {
     height: 75vh;
     min-height: 240px;
     overflow: auto;
@@ -1434,6 +1561,27 @@
     top: 0;
     touch-action: none;
     outline: 1px solid rgba(127, 127, 127, 0.6);
+  }
+  .minimap {
+    position: absolute;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.6);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
+    cursor: pointer;
+    touch-action: none;
+    opacity: 0.9;
+  }
+  .minimap canvas {
+    position: static;
+    width: 100%;
+    height: 100%;
+    outline: none;
+  }
+  .in-view {
+    position: absolute;
+    border: 1px solid #ffd54a;
+    background: rgba(255, 213, 74, 0.15);
+    pointer-events: none;
   }
   canvas:focus-visible {
     outline: 2px solid var(--accent);

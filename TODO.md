@@ -103,7 +103,9 @@ These should be done last:
   - [x] show or hide each layer (floor, items, monsters, walls, …), in
         the View menu (`layerOf` in `faces.ts`). Hidden objects are only
         not drawn: limiting edits to what is shown is phase 5 below;
-  - [ ] a minimap;
+  - [x] a minimap: the whole map (and its neighbours) in the corner of
+        the view when it does not fit, the part in view outlined; a click
+        or a drag moves the view. Off in the View menu;
   - [ ] several maps open in tabs.
 - [ ] Drawing: brush size; eraser modes (top object, one layer, the
       whole tile).

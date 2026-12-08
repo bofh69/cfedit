@@ -371,6 +371,58 @@ test.describe("map viewer", () => {
     await expect(panel).toBeVisible();
   });
 
+  test("the minimap shows a map too big for the view, and moves it", async ({
+    page,
+  }) => {
+    // Small enough to fit: no minimap.
+    await openMap(page, "maps/test/start");
+    await expect(page.locator(".minimap")).toHaveCount(0);
+
+    await openMap(page, "maps/test/big");
+    const minimap = page.locator(".minimap");
+    await expect(minimap).toBeVisible();
+    const scroller = page.locator(".scroll");
+    const pos = () =>
+      scroller.evaluate((el) => [
+        el.scrollLeft,
+        el.scrollTop,
+        el.scrollWidth - el.clientWidth,
+        el.scrollHeight - el.clientHeight,
+      ]);
+    const box = (await minimap.boundingBox())!;
+    // A click in its bottom right corner goes to the end of the map.
+    await page.mouse.click(box.x + box.width - 3, box.y + box.height - 3);
+    await expect
+      .poll(async () => {
+        const [x, y, maxX, maxY] = await pos();
+        return maxX > 0 && x === maxX && y === maxY;
+      })
+      .toBe(true);
+    // The outline of what is in view is there too.
+    const view = (await minimap.locator(".in-view").boundingBox())!;
+    expect(view.x + view.width).toBeGreaterThan(box.x + box.width - 8);
+
+    // Dragging to the top left corner goes back to the start.
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 2, box.y + 2, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(async () => (await pos()).slice(0, 2)).toEqual([0, 0]);
+    // It only moved the view: no tile was pinned.
+    await expect(
+      inspector(page).getByRole("button", { name: "unpin" }),
+    ).toHaveCount(0);
+
+    // The View menu turns it off.
+    await page.getByRole("button", { name: "View", exact: true }).click();
+    await page
+      .getByRole("group", { name: "View settings" })
+      .getByRole("checkbox", { name: "Minimap" })
+      .uncheck();
+    await page.keyboard.press("Escape");
+    await expect(minimap).toHaveCount(0);
+  });
+
   test("dragging with the middle button scrolls the map", async ({ page }) => {
     await openMap(page, "maps/test/big");
     const scroller = page.locator(".scroll");

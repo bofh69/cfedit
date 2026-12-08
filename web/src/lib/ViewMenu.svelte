@@ -1,7 +1,7 @@
 <script lang="ts">
   // A button that opens the map view's settings: zoom, floor smoothing,
-  // exits, neighbouring maps and the layers shown. While layers are
-  // hidden, a note beside it says so.
+  // exits, neighbouring maps, the minimap and the layers shown. While
+  // layers are hidden, a note beside it says so.
   import IconButton from "./IconButton.svelte";
   import { LAYER_NAMES, LAYERS, type Layer } from "./faces";
   import {
@@ -116,7 +116,7 @@
   <IconButton
     icon="view"
     label="View"
-    hint="Zoom, floor smoothing, exits, neighbouring maps and layers"
+    hint="Zoom, floor smoothing, exits, neighbouring maps, minimap and layers"
     expanded={open}
     onclick={() => (open = !open)}
   />
@@ -171,6 +171,11 @@
           </select>
         </label>
       {/if}
+      <label
+        title="A small picture of the whole map in the corner of the view, when the map does not fit; click or drag on it to move the view"
+      >
+        <input type="checkbox" bind:checked={vs.minimap} /> Minimap
+      </label>
       <fieldset>
         <legend>Layers shown</legend>
         {#each LAYERS as l (l)}
