@@ -148,7 +148,7 @@ What goes where, and who may write it:
    done
    ```
 
-2. Build and install as an ordinary user who has Rust, Node.js and git (never as `cfedit` or root): clone this repository and run `bin/cfedit-update --no-pull --no-restart` once. It builds the client and the server and installs them into `/opt/cfedit` with sudo. Later, `bin/cfedit-update` pulls, builds, installs and restarts.
+2. Build and install as an ordinary user who has Rust, git and either rootless podman or Node.js 22 (never as `cfedit` or root): clone this repository and run `bin/cfedit-update --no-pull --no-restart` once. It builds the client and the server and installs them into `/opt/cfedit` with sudo. When podman works, the client is built in a `node:22` container with only `web/` mounted, so npm packages and their install scripts never run on the host; `--no-podman` uses the host's npm instead. Later, `bin/cfedit-update` pulls, builds, installs and restarts.
 
 3. The config and the secrets, readable by the service and by nobody else but root:
 

@@ -8,12 +8,21 @@
 #   bin/cfedit-update              pull, build, install, restart
 #   bin/cfedit-update --no-pull    build and install what is checked out
 #   bin/cfedit-update --no-restart install without restarting
+#   bin/cfedit-update --no-podman  build the web client with the host's npm
+#
+# The web client is built in a podman container (a Node.js image, with only
+# web/ and an npm cache mounted) when podman works, so npm packages and
+# their install scripts never run on the host; then the host needs no
+# Node.js. Without podman it is built with the host's npm.
 #
 # Environment:
 #   CFEDIT_PREFIX   where to install (default: /opt/cfedit)
 #   CFEDIT_SERVICE  the systemd unit (default: cfedit)
 #   CFEDIT_HEALTH   health URL to wait for after the restart
 #                   (default: http://127.0.0.1:8095/api/v1/health)
+#   CFEDIT_NODE_IMAGE  the image to build the web client in
+#                   (default: docker.io/library/node:22-bookworm-slim)
+#   CFEDIT_PODMAN   0 does as --no-podman
 
 set -euo pipefail
 
@@ -22,10 +31,12 @@ cd "$root"
 
 pull=1
 restart=1
+podman="${CFEDIT_PODMAN:-1}"
 for arg in "$@"; do
     case "$arg" in
         --no-pull) pull=0 ;;
         --no-restart) restart=0 ;;
+        --no-podman) podman=0 ;;
         -h|--help) sed -n '2,/^[^#]/{/^#/p}' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *) echo "unknown option: $arg (try --help)" >&2; exit 2 ;;
     esac
@@ -34,6 +45,7 @@ done
 prefix="${CFEDIT_PREFIX:-/opt/cfedit}"
 service="${CFEDIT_SERVICE:-cfedit}"
 health="${CFEDIT_HEALTH:-http://127.0.0.1:8095/api/v1/health}"
+node_image="${CFEDIT_NODE_IMAGE:-docker.io/library/node:22-bookworm-slim}"
 
 if [[ $EUID == 0 ]]; then
     echo "error: run this as the owner of $root, not as root" >&2
@@ -43,7 +55,13 @@ fi
 if ! command -v cargo >/dev/null && [[ -x "$HOME/.cargo/bin/cargo" ]]; then
     PATH="$HOME/.cargo/bin:$PATH"
 fi
-for tool in git cargo npm; do
+if [[ $podman == 1 ]] && ! { command -v podman >/dev/null && podman info >/dev/null 2>&1; }; then
+    echo "==> podman is not usable; building the web client with the host's npm"
+    podman=0
+fi
+tools=(git cargo)
+[[ $podman == 1 ]] || tools+=(npm)
+for tool in "${tools[@]}"; do
     command -v "$tool" >/dev/null || { echo "error: $tool is not installed" >&2; exit 1; }
 done
 
@@ -53,8 +71,21 @@ if [[ $pull == 1 ]]; then
 fi
 echo "==> At $(git log -1 --format='%h %s')"
 
-echo "==> Building the web client"
-(cd web && npm ci --no-audit --no-fund && npm run build)
+if [[ $podman == 1 ]]; then
+    echo "==> Building the web client in $node_image"
+    # keep-id: the container runs as this user, so what it writes in web/
+    # (node_modules, dist) is ours. :z lets it in under SELinux.
+    npm_cache="${XDG_CACHE_HOME:-$HOME/.cache}/cfedit-npm"
+    mkdir -p "$npm_cache"
+    podman run --rm --pull=newer --userns=keep-id \
+        -v "$root/web:/web:z" -v "$npm_cache:/npm-cache:z" \
+        -e npm_config_cache=/npm-cache -e HOME=/tmp -w /web \
+        "$node_image" \
+        sh -c 'npm ci --no-audit --no-fund && npm run build'
+else
+    echo "==> Building the web client"
+    (cd web && npm ci --no-audit --no-fund && npm run build)
+fi
 
 echo "==> Building the server"
 cargo build --release --locked -p cfedit-server
