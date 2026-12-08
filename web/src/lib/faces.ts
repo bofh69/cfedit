@@ -31,6 +31,24 @@ export function imageOffset(o: ObjectView, index: ArchIndex): [number, number] {
   return b ? [b[0], b[1]] : [0, 0];
 }
 
+/**
+ * The images to draw for an object: each as a tile offset from the object's
+ * tile and a face. One, unless its arch is built from parts with faces of
+ * their own; then one per part, with the object's own face on the head.
+ */
+export function objectImages(
+  o: ObjectView,
+  index: ArchIndex,
+): [number, number, string][] {
+  const face = objectFace(o, index);
+  const parts = index.arches[o.arch]?.parts;
+  if (parts)
+    return parts.map(([x, y, f]) =>
+      x === 0 && y === 0 && face ? [x, y, face] : [x, y, f],
+    );
+  return face ? [[...imageOffset(o, index), face]] : [];
+}
+
 export function isFloor(o: ObjectView, index: ArchIndex): boolean {
   const own = attr(o, "is_floor");
   return own !== undefined

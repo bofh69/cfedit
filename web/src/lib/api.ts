@@ -169,6 +169,12 @@ export interface ArchInfo {
   smoothlevel?: number;
   /** `[min_x, min_y, max_x, max_y]` part offsets for multi-part arches. */
   bounds?: [number, number, number, number];
+  /**
+   * For multi-part arches whose parts have faces of their own: each part's
+   * offset from the head and its face, the head first. Absent when the
+   * head's face is one big image for the whole arch.
+   */
+  parts?: [number, number, string][];
   /** The object type, when not 0. */
   type?: number;
   /** For exits: the destination x and y the arch sets (`-1 -1`: entry point). */

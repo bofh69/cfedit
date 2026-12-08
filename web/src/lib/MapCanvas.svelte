@@ -38,7 +38,7 @@
   } from "./api";
   import {
     FaceCache,
-    imageOffset,
+    objectImages,
     isFloor,
     isMultiPart,
     layerOf,
@@ -691,26 +691,33 @@
   }
 
   function draw(ctx: CanvasRenderingContext2D, o: ObjectView, s: number) {
-    const face = index ? objectFace(o, index) : undefined;
-    if (!index || !cache || !face) {
+    const images = index ? objectImages(o, index) : [];
+    if (!index || !cache || images.length === 0) {
       // No image for this arch: a coloured square, smaller for non-floors.
       drawFallback(ctx, o, s, !(index && isFloor(o, index)));
       return;
     }
-    const img = cache.get(face);
-    if (!img) {
-      if (cache.failed(face)) drawFallback(ctx, o, s, !isFloor(o, index));
-      return;
-    }
-    const [dx, dy] = imageOffset(o, index);
     const scale = s / index.tile_size;
-    ctx.drawImage(
-      img,
-      (o.x + dx) * s,
-      (o.y + dy) * s,
-      img.naturalWidth * scale,
-      img.naturalHeight * scale,
-    );
+    for (const [dx, dy, face] of images) {
+      const img = cache.get(face);
+      if (!img) {
+        if (cache.failed(face))
+          drawFallback(
+            ctx,
+            { ...o, x: o.x + dx, y: o.y + dy },
+            s,
+            !isFloor(o, index),
+          );
+        continue;
+      }
+      ctx.drawImage(
+        img,
+        (o.x + dx) * s,
+        (o.y + dy) * s,
+        img.naturalWidth * scale,
+        img.naturalHeight * scale,
+      );
+    }
   }
 
   /**

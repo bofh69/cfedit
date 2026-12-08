@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { ArchIndex, ObjectView } from "../src/lib/api";
-import { imageOffset, isFloor, layerOf, objectFace } from "../src/lib/faces";
+import {
+  imageOffset,
+  isFloor,
+  layerOf,
+  objectFace,
+  objectImages,
+} from "../src/lib/faces";
 
 const index: ArchIndex = {
   commit: "abc1234",
@@ -9,6 +15,16 @@ const index: ArchIndex = {
     grass: { face: "grass.111", is_floor: true },
     titan: { animation: "titan", bounds: [-1, -1, 1, 1] },
     ghost: {},
+    town: {
+      face: "jcity_6.111",
+      bounds: [0, 0, 1, 1],
+      parts: [
+        [0, 0, "jcity_6.111"],
+        [1, 0, "jcity_E.111"],
+        [0, 1, "jcity_7.111"],
+        [1, 1, "jcity_F.111"],
+      ],
+    },
   },
   animations: { titan: "titan.x71", fire: "fire.111" },
   smooth_faces: {},
@@ -46,6 +62,19 @@ describe("layout helpers", () => {
   it("offsets multi-part images by the smallest part offset", () => {
     expect(imageOffset(obj("titan"), index)).toEqual([-1, -1]);
     expect(imageOffset(obj("grass"), index)).toEqual([0, 0]);
+  });
+  it("draws one big image, or each part's own face", () => {
+    expect(objectImages(obj("titan"), index)).toEqual([[-1, -1, "titan.x71"]]);
+    expect(objectImages(obj("ghost"), index)).toEqual([]);
+    expect(objectImages(obj("town"), index)).toEqual([
+      [0, 0, "jcity_6.111"],
+      [1, 0, "jcity_E.111"],
+      [0, 1, "jcity_7.111"],
+      [1, 1, "jcity_F.111"],
+    ]);
+    expect(
+      objectImages(obj("town", [["face", "ruins.111"]]), index)[0],
+    ).toEqual([0, 0, "ruins.111"]);
   });
   it("knows floors, with object overrides", () => {
     expect(isFloor(obj("grass"), index)).toBe(true);

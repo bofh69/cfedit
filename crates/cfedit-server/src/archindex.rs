@@ -36,6 +36,12 @@ pub struct ArchInfo {
     /// `[min_x, min_y, max_x, max_y]`, relative to the head.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bounds: Option<[i64; 4]>,
+    /// For multi-part arches whose parts have faces of their own (such as
+    /// the towns on the world maps, built from single-tile pieces): each
+    /// part's offset from the head and face, the head first. Absent when
+    /// every part shows the head's face, which is then one big image.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parts: Option<Vec<(i64, i64, String)>>,
     /// The object type (`type` in the arch), when not 0. The editor uses it
     /// to find exits and teleporters.
     #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
@@ -228,6 +234,8 @@ pub fn add_arches(text: &str, arches: &mut BTreeMap<String, ArchInfo>) -> Vec<St
         return names;
     };
     let mut head: Option<String> = None;
+    // The current head's tails: offset and own face.
+    let mut tails: Vec<(i64, i64, Option<String>)> = Vec::new();
     let mut after_more = false;
     for item in &doc.items {
         match item {
@@ -235,11 +243,16 @@ pub fn add_arches(text: &str, arches: &mut BTreeMap<String, ArchInfo>) -> Vec<St
             Item::Object(o) => {
                 if after_more && let Some(h) = &head {
                     let (x, y) = (o.int_attr("x", 0), o.int_attr("y", 0));
+                    tails.push((x, y, o.attr("face").map(|f| f.trim().to_string())));
                     if let Some(info) = arches.get_mut(h) {
                         let b = info.bounds.get_or_insert([0, 0, 0, 0]);
                         *b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
                     }
                 } else {
+                    if let Some(info) = head.as_ref().and_then(|h| arches.get_mut(h)) {
+                        set_parts(info, &tails);
+                    }
+                    tails.clear();
                     arches.insert(
                         o.name.clone(),
                         ArchInfo {
@@ -249,6 +262,7 @@ pub fn add_arches(text: &str, arches: &mut BTreeMap<String, ArchInfo>) -> Vec<St
                             blocksview: o.attr("blocksview").is_some_and(|v| v.trim() == "1"),
                             smoothlevel: Some(o.int_attr("smoothlevel", 0)).filter(|l| *l != 0),
                             bounds: None,
+                            parts: None,
                             kind: Some(o.int_attr("type", 0)).filter(|t| *t != 0),
                             dest: (matches!(o.int_attr("type", 0), 41 | 66)
                                 && (o.attr("hp").is_some() || o.attr("sp").is_some()))
@@ -272,7 +286,29 @@ pub fn add_arches(text: &str, arches: &mut BTreeMap<String, ArchInfo>) -> Vec<St
             Item::Raw(_) => {}
         }
     }
+    if let Some(info) = head.as_ref().and_then(|h| arches.get_mut(h)) {
+        set_parts(info, &tails);
+    }
     names
+}
+
+/// Sets `parts` on a multi-part arch when one of its tails has a face of
+/// its own (`None`: the head's face).
+fn set_parts(info: &mut ArchInfo, tails: &[(i64, i64, Option<String>)]) {
+    let Some(head) = &info.face else {
+        return;
+    };
+    if tails
+        .iter()
+        .all(|(_, _, f)| f.as_ref().is_none_or(|f| f == head))
+    {
+        return;
+    }
+    let mut parts = vec![(0, 0, head.clone())];
+    for (x, y, f) in tails {
+        parts.push((*x, *y, f.clone().unwrap_or_else(|| head.clone())));
+    }
+    info.parts = Some(parts);
 }
 
 /// Adds the treasure lists defined in a `.trs` file, each with the lists
@@ -381,6 +417,25 @@ mod tests {
         assert_eq!(arches["exit"].kind, Some(66));
         assert_eq!(arches["exit"].dest, Some([-1, -1]));
         assert_eq!(arches["floor"].kind, None);
+        assert_eq!(arches["big"].parts, None);
+    }
+
+    #[test]
+    fn multipart_faces_of_their_own() {
+        let mut arches = BTreeMap::new();
+        add_arches(
+            "Object town\nface a.111\nend\nMore\nObject town.2\nface b.111\nx 1\nend\nMore\nObject town.3\ny 1\nend\nObject next\nface n.111\nend\n",
+            &mut arches,
+        );
+        assert_eq!(
+            arches["town"].parts,
+            Some(vec![
+                (0, 0, "a.111".to_string()),
+                (1, 0, "b.111".to_string()),
+                (0, 1, "a.111".to_string()),
+            ])
+        );
+        assert_eq!(arches["next"].parts, None);
     }
 
     #[test]
