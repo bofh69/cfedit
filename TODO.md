@@ -116,12 +116,16 @@ These should be done last:
 - [x] Editing: replace arch A with B in the selection or the whole map;
       change one attribute on every selected object at once (Find).
 - [ ] Exits and wiring:
-  - [ ] create two-way exit pairs;
+  - [x] create two-way exit pairs: Link both ways (Shift+L) makes the
+        exit on the tile and the one at the destination lead to each
+        other, making exits (stairs the other way) where there are none.
+        On another map, the way back is copied, to set there;
   - [x] show `connected` numbers and what shares them (the overview);
-  - [ ] warn about dangling connections;
-  - [ ] copy a tile as a "destination" (map path and x, y), then paste
-        it onto an exit in the same map or another one to set its
-        `slaying`, `hp` and `sp`.
+  - [x] warn about dangling connections (the checks);
+  - [x] copy a tile as a "destination" (map path and x, y), in the editor
+        or the viewer (Shift+D), then set it on an exit in the same map or
+        another one (Shift+W) to set its `slaying`, `hp` and `sp`
+        (`exitlink.ts`).
   - [ ] When a map shrinks or moves, offer to fix exits on other maps
         that lead into it.
 - [ ] Map properties: shift the map, and extend it at the left or top;
@@ -271,7 +275,7 @@ convenience later. Split `MapEditor.svelte` before phases 6 and 7.
         absolute paths, and "Attach map" to fill in the paths it can
         find;
   - [ ] create a tiled neighbour map; Ctrl+arrows go to a neighbour;
-  - [ ] exit connector: copy a location, paste it onto an exit, link two
+  - [x] exit connector: copy a location, paste it onto an exit, link two
         locations both ways, optionally creating the exit object (the
         "two-way exit pairs" and "destination" items).
 - [ ] **8. Navigation and workflow:**

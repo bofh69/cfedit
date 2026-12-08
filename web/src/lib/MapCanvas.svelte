@@ -46,7 +46,14 @@
     smoothLevel,
   } from "./faces";
   import type { Rect } from "./editor";
-  import { exitsOn, type Exit, type Link } from "./exits";
+  import {
+    EXIT,
+    TELEPORTER,
+    exitsOn,
+    objectType,
+    type Exit,
+    type Link,
+  } from "./exits";
   import { randomText } from "./overview";
   import { tabContext } from "./tabs.svelte";
   import {
@@ -94,6 +101,7 @@
     problems = [],
     keyTile = null,
     label,
+    ondestination,
   }: {
     map: MapView;
     index: ArchIndex | null;
@@ -116,6 +124,11 @@
     path?: string;
     /** A tile to point out and scroll to, such as an exit's destination. */
     focus?: { x: number; y: number } | null;
+    /**
+     * In the viewer: offers to copy the inspected tile as a destination
+     * for exits, with the arch of the top exit on it.
+     */
+    ondestination?: (t: { x: number; y: number; arch?: string }) => void;
     /** Called to follow an exit to another map. */
     onfollow?: (exit: Extract<Exit, { kind: "map" }>) => void;
     /**
@@ -493,6 +506,21 @@
     pinned = t;
     reveal(t);
     canvas?.focus();
+  }
+
+  /** The tile pinned in the viewer's inspector, with its top exit's arch. */
+  export function inspected(): { x: number; y: number; arch?: string } | null {
+    if (!pinned) return null;
+    const t = pinned;
+    const arch = stackAt(t)
+      .filter(
+        (o) =>
+          o.x === t.x &&
+          o.y === t.y &&
+          [EXIT, TELEPORTER].includes(objectType(o, index)),
+      )
+      .at(-1)?.arch;
+    return arch ? { ...pinned, arch } : { ...pinned };
   }
 
   /** Moves keyboard focus to the map. */
@@ -1591,6 +1619,18 @@
           Tile {shown.x}, {shown.y}
           {#if pinned}
             <button class="link" onclick={() => (pinned = null)}>unpin</button>
+            {#if ondestination}
+              <button
+                class="link"
+                title="Copy this tile as the destination of exits (Shift+D)"
+                onclick={() => {
+                  const t = inspected();
+                  if (t) ondestination(t);
+                }}
+              >
+                copy as destination
+              </button>
+            {/if}
           {/if}
         </h3>
         {#if shown.stack.length === 0}

@@ -92,6 +92,15 @@
   } from "./editor";
   import { objectType } from "./exits";
   import {
+    PLAIN_EXIT,
+    counterpart,
+    destinationLabel,
+    exitAt,
+    linkBoth,
+    pointExit,
+  } from "./exitlink";
+  import { destination, holdDestination } from "./destination.svelte";
+  import {
     NO_TURN,
     shapeRemap,
     thenTurn,
@@ -631,6 +640,87 @@
     const e = list[next]!;
     showProblem(e);
     flash(`Exit ${next + 1} of ${list.length}: ${e.label} ${e.detail}`);
+  }
+
+  // ── Exits: destinations and links ─────────────────────────────────
+  /** The tile exits are set from: the selected one, else the cursor. */
+  function exitTile(): { x: number; y: number } | null {
+    return tile ?? (selection ? null : keyTile);
+  }
+
+  /** Shift+D: copies the tile as a destination for exits. */
+  function copyDestination() {
+    const t = exitTile();
+    if (!doc || !path) return;
+    if (!t) {
+      flash("Select one tile to copy as a destination.");
+      return;
+    }
+    const arch = exitAt(doc, t.x, t.y, index, selectedId)?.arch;
+    const d = { path, x: t.x, y: t.y, ...(arch ? { arch } : {}) };
+    holdDestination(d);
+    flash(`Destination copied: ${destinationLabel(d)}`);
+  }
+
+  /** The tile and destination for setting an exit, or why not. */
+  function exitTarget() {
+    const d = destination.value;
+    const t = exitTile();
+    if (!doc || !path || readonly) return null;
+    if (!d) {
+      flash("Copy a tile as a destination first (Shift+D).");
+      return null;
+    }
+    if (!t) {
+      flash("Select the one tile to put the exit on.");
+      return null;
+    }
+    return { d, t };
+  }
+
+  /** Shift+W: the exit on the tile leads to the destination. */
+  function setExitToDestination() {
+    const at = exitTarget();
+    if (!at || !doc) return;
+    const { d, t } = at;
+    const arch = counterpart(d.arch ?? PLAIN_EXIT, index);
+    const r = pointExit(doc, t, d, index, arch, selectedId);
+    edit(() => r.doc);
+    select(r.id);
+    flash(
+      `${r.created ? "Made an exit" : "The exit"} to ${destinationLabel(d)}.`,
+    );
+  }
+
+  /** Shift+L: the exit here and the one at the destination lead to each other. */
+  function linkBothWays() {
+    const at = exitTarget();
+    if (!at || !doc || !path) return;
+    const { d, t } = at;
+    if (d.path === path && d.x === t.x && d.y === t.y) {
+      flash("The destination is this tile: pick another one to link.");
+      return;
+    }
+    const r = linkBoth(doc, path, t, d, index, selectedId);
+    edit(() => r.doc);
+    select(r.id);
+    if (r.back) {
+      holdDestination(r.back);
+      flash(
+        `This exit leads to ${destinationLabel(d)}. The way back is copied: set it on the exit there to finish.`,
+      );
+    } else if (d.back) {
+      holdDestination(null);
+      flash(`Linked both ways with ${destinationLabel(d)}.`);
+    } else flash(`Linked both ways with ${d.x}, ${d.y}.`);
+  }
+
+  /** Goes to the tile a copied way back belongs on. */
+  function goToWayBack() {
+    const b = destination.value?.back;
+    if (!b) return;
+    if (b.path === path) goToTile(b);
+    else onopen?.(b.path, { x: b.x, y: b.y });
   }
 
   /** F8 and Shift+F8: the next or previous problem, on the map. */
@@ -2457,6 +2547,18 @@
                 ],
           },
           {
+            title: "Map editor: exits",
+            keys: [
+              ["Shift+D", "Copy the tile as a destination"],
+              ...(readonly
+                ? []
+                : ([
+                    ["Shift+W", "Set the exit on the tile to the destination"],
+                    ["Shift+L", "Link the tile and the destination both ways"],
+                  ] as [string, string][])),
+            ],
+          },
+          {
             title: "Map editor: content types",
             keys:
               readonly ||
@@ -2526,6 +2628,16 @@
         c("Go to the previous exit", () => stepExit(-1), "Shift+X"),
         c("Go to the previous problem", () => stepProblem(-1), "Shift+F8"),
       ];
+      if (path)
+        out.push(
+          c(
+            "Copy the tile as a destination for exits",
+            copyDestination,
+            "Shift+D",
+          ),
+        );
+      if (destination.value?.back)
+        out.push(c("Go to where the way back goes", goToWayBack));
       if (selection)
         out.push(c("Copy the selection", () => copySelection(false), "Ctrl+C"));
       if (readonly) return out;
@@ -2546,6 +2658,19 @@
         ),
       );
       if (clipboard) out.push(c("Paste", pasteClip, "Ctrl+V"));
+      if (destination.value && path)
+        out.push(
+          c(
+            "Set the exit on the tile to the destination",
+            setExitToDestination,
+            "Shift+W",
+          ),
+          c(
+            "Link the tile and the destination both ways",
+            linkBothWays,
+            "Shift+L",
+          ),
+        );
       if (selection)
         out.push(
           c("Cut the selection", () => copySelection(true), "Ctrl+X"),
@@ -2656,6 +2781,12 @@
       case "S":
         if (types) showTypes = !showTypes;
         return types;
+      case "W":
+        setExitToDestination();
+        return true;
+      case "L":
+        linkBothWays();
+        return true;
     }
     return false;
   }
@@ -2784,6 +2915,10 @@
     ) {
       e.preventDefault();
       stepBrushSize(e.key === "]" ? 1 : -1);
+    } else if (!mod && !e.altKey && e.shiftKey && e.key === "D" && path) {
+      // Copying a destination works on an old version too.
+      e.preventDefault();
+      copyDestination();
     } else if (!mod && !e.altKey && !readonly && e.shiftKey && e.key === "F") {
       e.preventDefault();
       fillFromKeys();
@@ -3595,6 +3730,47 @@
             {/if}
           </p>
         {/if}
+        {#if tile && path}
+          <div class="exitbar">
+            <button
+              onclick={copyDestination}
+              title="Copy this tile as the destination of exits, here or on another map (Shift+D)"
+            >
+              Copy as destination
+            </button>
+            {#if destination.value && !readonly}
+              <button
+                onclick={setExitToDestination}
+                title="The exit on this tile (a new one if it has none) leads to the destination (Shift+W)"
+              >
+                Set exit
+              </button>
+              <button
+                onclick={linkBothWays}
+                title="The exit on this tile leads to the destination, and the one there back here; exits are made where there are none (Shift+L)"
+              >
+                Link both ways
+              </button>
+            {/if}
+          </div>
+          {#if destination.value}
+            {@const d = destination.value}
+            <p class="muted small destination">
+              {#if d.back}
+                Way back to {d.back.path === path ? "" : `${d.back.path} `}{d
+                  .back.x}, {d.back.y}: leads to {destinationLabel(d)}.
+                <button class="link" onclick={goToWayBack}>Go there</button>
+              {:else}
+                Destination: {destinationLabel(d)}{d.arch
+                  ? ` (${d.arch})`
+                  : ""}.
+              {/if}
+              <button class="link" onclick={() => holdDestination(null)}>
+                Forget it
+              </button>
+            </p>
+          {/if}
+        {/if}
       </section>
 
       {#if view}
@@ -4002,13 +4178,21 @@
     margin: 0 0 6px;
     font-size: 13px;
   }
-  .selbar {
+  .selbar,
+  .exitbar {
     display: flex;
     gap: 4px;
     flex-wrap: wrap;
     margin-bottom: 6px;
   }
-  .selbar button {
+  .exitbar {
+    margin: 6px 0 2px;
+  }
+  .destination {
+    margin: 0;
+  }
+  .selbar button,
+  .exitbar button {
     border: 1px solid var(--border);
     background: var(--panel);
     border-radius: 6px;

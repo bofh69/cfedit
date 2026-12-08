@@ -32,6 +32,8 @@
   import MapOverview from "./MapOverview.svelte";
   import { exits } from "./overview";
   import { tabContext } from "./tabs.svelte";
+  import { holdDestination } from "./destination.svelte";
+  import { destinationLabel } from "./exitlink";
 
   let {
     path,
@@ -301,7 +303,7 @@
     // A tab that is not in front answers no keys.
     if (!inTab.active()) return;
     if (
-      (e.key === "x" || e.key === "X") &&
+      (e.key === "x" || e.key === "X" || e.key === "D") &&
       !e.ctrlKey &&
       !e.metaKey &&
       !e.altKey &&
@@ -318,7 +320,8 @@
           t.getAttribute("role") === "application")
       ) {
         e.preventDefault();
-        stepExit(e.shiftKey ? -1 : 1);
+        if (e.key === "D") copyDestination(viewer?.inspected() ?? null);
+        else stepExit(e.shiftKey ? -1 : 1);
         return;
       }
     }
@@ -336,6 +339,20 @@
 
   let viewer: ReturnType<typeof MapCanvas> | undefined = $state();
 
+  /** Copies tile `t` of this map as the destination of exits. */
+  function copyDestination(t: { x: number; y: number; arch?: string } | null) {
+    if (!t) {
+      copied =
+        "Inspect a tile first (click it, or move to it with the arrows).";
+      return;
+    }
+    const d = { path, ...t };
+    holdDestination(d);
+    copied = `Destination copied: ${destinationLabel(d)}. Set it on an exit in a copy of a map (Shift+W, or Shift+L to link both ways).`;
+  }
+  /** What copying a destination did, shown under the map. */
+  let copied = $state<string | null>(null);
+
   // The checks the map editor runs, here to see before editing.
   const checks = useChecks(
     () => (shown?.kind === "map" ? { map: shown.map, path, index } : null),
@@ -343,8 +360,8 @@
   );
 
   useCommands(
-    () =>
-      editAction
+    () => [
+      ...(editAction
         ? [
             {
               label: editAction.startsWith("Edit")
@@ -355,7 +372,18 @@
               run: editNow,
             },
           ]
-        : [],
+        : []),
+      ...(shown?.kind === "map"
+        ? [
+            {
+              label: "Copy the inspected tile as a destination for exits",
+              group: "Map viewer",
+              keys: "Shift+D",
+              run: () => copyDestination(viewer?.inspected() ?? null),
+            },
+          ]
+        : []),
+    ],
     (q) => {
       const t = typedTile(q);
       if (!t || shown?.kind !== "map") return [];
@@ -387,6 +415,7 @@
               ["Ctrl+arrows", "Move it to the map's edge"],
               ["Enter", "Follow an exit on the tile"],
               ["X, Shift+X", "Inspect the next or previous exit"],
+              ["Shift+D", "Copy the inspected tile as a destination"],
               ["Escape", "Stop inspecting the tile"],
               ["+  -", "Zoom in and out"],
             ]
@@ -472,6 +501,7 @@
         focus={tile ?? null}
         heading={false}
         problems={marksOf(checks.problems)}
+        ondestination={copyDestination}
         onfollow={(exit) =>
           go({
             kind: "file",
@@ -480,6 +510,9 @@
               exit.x !== undefined ? { x: exit.x, y: exit.y ?? 0 } : undefined,
           })}
       />
+      {#if copied}
+        <p class="muted copied" role="status">{copied}</p>
+      {/if}
       <details class="mapoverview">
         <summary>
           Overview: connections, exits, monsters, locks and keys
