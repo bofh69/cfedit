@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- cfedit: a map of tiles with a pencil, unlike the web client's shield -->
+  <rect x="1" y="1" width="30" height="30" rx="5" fill="#2e7d32"/>
+  <path d="M11.5 2v28M20.5 2v28M2 11.5h28M2 20.5h28" stroke="#a5d6a7" stroke-width="1.5"/>
+  <g transform="rotate(45 16 16)">
+    <rect x="12.5" y="2" width="7" height="22" fill="#ff9800" stroke="#3e2723" stroke-width="1.5"/>
+    <rect x="12.5" y="2" width="7" height="4" fill="#f8bbd0" stroke="#3e2723" stroke-width="1.5"/>
+    <path d="M12.5 24 16 30.5 19.5 24z" fill="#ffe0b2" stroke="#3e2723" stroke-width="1.5" stroke-linejoin="round"/>
+    <path d="M15 28.2 16 30.5 17 28.2z" fill="#3e2723"/>
+  </g>
+</svg>
