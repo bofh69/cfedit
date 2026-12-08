@@ -166,6 +166,58 @@ test("an exit from a copy opens its map in a new tab, keeping the edits", async 
   await expect(shown(page).getByText(/Unsaved changes/)).toBeVisible();
 });
 
+test("a copy brought back at a tile, or by its tab, keeps its edits", async ({
+  page,
+}, info) => {
+  const name = `e2e-tabs-back-${info.project.name}-${Date.now()}`;
+  const id = await openCopy(page, name);
+  const copyTab = tab(page, new RegExp(`^${name}`));
+  const t = await tile(page, 6, 0, 0);
+  await page.mouse.click(t.x, t.y);
+  await page.keyboard.press("Delete");
+  await expect(copyTab).toHaveAccessibleName(/unsaved/);
+
+  // Back at a tile, as an exit on another map leads there.
+  await page.goto("/#file=maps%2Ftest%2Fdest");
+  await page.goto(`/#copy=${id}&x=4&y=3`);
+  await expect(
+    shown(page).getByRole("heading", { name: /^Tile 4, 3/ }),
+  ).toBeVisible();
+  await expect(shown(page).getByText(/Unsaved changes/)).toBeVisible();
+
+  // Then by its tab, which leaves the tile out.
+  await tab(page, /^dest/).click();
+  await copyTab.click();
+  await expect(page).toHaveURL(new RegExp(`#copy=${id}$`));
+  await expect(shown(page).getByText(/Unsaved changes/)).toBeVisible();
+  await expect(copyTab).toHaveAccessibleName(/unsaved/);
+  await expect(
+    shown(page).getByRole("button", { name: "Undo", exact: true }),
+  ).toBeEnabled();
+});
+
+test("an exit double-clicked with the Move tool says to use Select", async ({
+  page,
+}, info) => {
+  const name = `e2e-tabs-move-${info.project.name}-${Date.now()}`;
+  const id = await openCopy(page, name);
+  await shown(page).getByRole("button", { name: /^Move/ }).click();
+  const exit = await tile(page, 6, 2, 2);
+  await page.mouse.dblclick(exit.x, exit.y);
+  await expect(
+    shown(page)
+      .getByRole("status")
+      .filter({ hasText: "Exits are followed with the Select tool" }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(new RegExp(`#copy=${id}$`));
+  // The hint goes away by itself.
+  await expect(
+    shown(page)
+      .getByRole("status")
+      .filter({ hasText: "Exits are followed with the Select tool" }),
+  ).toBeHidden({ timeout: 5000 });
+});
+
 test("a tab brought to the front at a tile shows that tile", async ({
   page,
 }, info) => {

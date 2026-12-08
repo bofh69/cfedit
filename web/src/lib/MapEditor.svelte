@@ -3483,6 +3483,11 @@
               exit.x !== undefined ? { x: exit.x, y: exit.y ?? 0 } : undefined,
             ))}
         followExits={tool === "select"}
+        onexitnotfollowed={() => {
+          // The drawing tools double-click to draw: no word about exits.
+          if (tool === "move" || tool === "wand" || tool === "pick")
+            flash("Exits are followed with the Select tool (S).");
+        }}
         cursor={readonly || tool === "select"
           ? "default"
           : tool === "move"

@@ -94,6 +94,7 @@
     focus = null,
     onfollow,
     followExits,
+    onexitnotfollowed,
     settings = "view",
     commit,
     overlay = [],
@@ -137,6 +138,11 @@
      * the clicks do nothing else.
      */
     followExits?: boolean;
+    /**
+     * Called when an exit is double-clicked while `followExits` is off,
+     * to say why nothing happened.
+     */
+    onexitnotfollowed?: () => void;
     /**
      * Which saved view settings to use, so the viewer and the editor
      * each remember their own.
@@ -1573,10 +1579,11 @@
             // an exit follows it.
             const nb = neighbourAt(pointAt(e));
             if (nb) return enter(nb, e);
-            if (!(followExits ?? !onpointer)) return;
             const t = tileAt(e);
             const exits = t ? exitsAt(t) : [];
-            if (exits.length > 0) follow(exits.at(-1)!.exit);
+            if (exits.length === 0) return;
+            if (followExits ?? !onpointer) follow(exits.at(-1)!.exit);
+            else onexitnotfollowed?.();
           }}
           oncontextmenu={(e) => onpointer && e.preventDefault()}
         ></canvas>

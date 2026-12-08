@@ -372,17 +372,23 @@
         <!-- Every open tab's view stays, hidden behind the one in front. -->
         {#each tabs.list as t (t.key)}
           <TabPage key={t.key}>
+            <!-- The route is replaced when the tab is gone to again (at a
+                 tile, say): {@const} keeps the same file or copy from
+                 loading anew, which would lose a copy's unsaved edits. -->
             {#if t.route.kind === "file"}
+              {@const path = t.route.path}
+              {@const at = t.route.at}
               <FileView
-                path={t.route.path}
-                at={t.route.at}
+                {path}
+                {at}
                 tile={t.route.tile}
                 diff={t.route.diff}
                 {index}
               />
             {:else}
+              {@const id = t.route.id}
               <CopyEditor
-                id={t.route.id}
+                {id}
                 tile={t.route.tile}
                 {index}
                 onchange={() => copiesChanged++}
