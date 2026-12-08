@@ -631,3 +631,27 @@ export function animRefs(): Promise<Record<string, AnimRef[]> | null> {
     .catch(() => null);
   return animRefsPromise;
 }
+
+/** An exit on another map that leads to a tile of a map (`/exits-into`). */
+export interface ExitInto {
+  /** The map it is on (`maps/…`). */
+  file: string;
+  /** Where it lies there. */
+  x: number;
+  y: number;
+  arch: string;
+  name?: string;
+  /** The tile it leads to. */
+  hp: number;
+  sp: number;
+}
+
+/**
+ * The exits on maps you may read (as in git) that lead to a tile of map
+ * `path`: not to its entry point.
+ */
+export async function exitsInto(path: string): Promise<ExitInto[]> {
+  return (
+    await request(`${BASE}/exits-into/${encodePath(path)}`)
+  ).json() as Promise<ExitInto[]>;
+}

@@ -154,6 +154,19 @@ const maps = {
   ]),
   // Big enough to scroll at any zoom.
   "test/big": map("Big", 80, 80, floor(80, 80)),
+  // For each browser, a 3×1 map, and a map with an exit to its tile 2,0,
+  // to fix when the first one shrinks (e2e/exitfix.spec.ts).
+  ...Object.fromEntries(
+    ["chromium", "firefox"].flatMap((b) => [
+      [`test/narrow-${b}`, map("Narrow", 3, 1, floor(3, 1))],
+      [
+        `test/narrowdoor-${b}`,
+        map("Narrow door", 1, 1, [
+          ["door", 0, 0, `slaying narrow-${b}`, "hp 2", "sp 0"],
+        ]),
+      ],
+    ]),
+  ),
   // A map where applying the gate's lever moves the player on in test/Gate.
   "test/gatehouse": map("Gatehouse", 3, 3, [
     ...floor(3, 3),

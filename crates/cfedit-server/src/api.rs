@@ -63,6 +63,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/quests", get(crate::quests::quests))
         .route("/quest-refs", get(crate::quests::quest_refs))
         .route("/anim-refs", get(crate::anims::anim_refs))
+        .route("/exits-into/{*path}", get(crate::exits::exits_into_map))
         .route("/repositories/{name}/fetch", post(fetch))
         .route("/hooks/git/{name}", post(webhook))
         .route("/parse/map", post(parse_map))

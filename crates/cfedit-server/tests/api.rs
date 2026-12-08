@@ -285,3 +285,26 @@ async fn no_arch_repository() {
     let (status, _) = get(&app, "/api/v1/arches").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn exits_into_a_map() {
+    let (dir, app) = setup().await;
+    let repo = &dir.path().join("repo");
+    std::fs::write(
+        repo.join("test/door"),
+        "arch map\nwidth 3\nend\narch gate\ntype 66\nx 2\nslaying small\nhp 1\nend\narch gate\ntype 66\nslaying /test/small\nhp -1\nsp -1\nend\n",
+    )
+    .unwrap();
+    git(repo, &["add", "."]);
+    git(repo, &["commit", "-q", "-m", "Add a door"]);
+    let (status, body) = get(&app, "/api/v1/exits-into/maps/test/small").await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+    // The way to the entry point is left out.
+    assert_eq!(
+        v,
+        serde_json::json!([{"file": "maps/test/door", "x": 2, "y": 0, "arch": "gate", "hp": 1, "sp": 0}])
+    );
+    let (status, _) = get(&app, "/api/v1/exits-into/maps/../x").await;
+    assert!(status == StatusCode::BAD_REQUEST || status == StatusCode::NOT_FOUND);
+}

@@ -115,7 +115,7 @@ These should be done last:
       whole tile).
 - [x] Editing: replace arch A with B in the selection or the whole map;
       change one attribute on every selected object at once (Find).
-- [ ] Exits and wiring:
+- [x] Exits and wiring:
   - [x] create two-way exit pairs: Link both ways (Shift+L) makes the
         exit on the tile and the one at the destination lead to each
         other, making exits (stairs the other way) where there are none.
@@ -126,8 +126,11 @@ These should be done last:
         or the viewer (Shift+D), then set it on an exit in the same map or
         another one (Shift+W) to set its `slaying`, `hp` and `sp`
         (`exitlink.ts`).
-  - [ ] When a map shrinks or moves, offer to fix exits on other maps
-        that lead into it.
+  - [x] When a map shrinks or its tiles move, offer to fix exits on other
+        maps that lead into it, in the user's copies of them (the server's
+        `/exits-into`, `exitfix.ts`, `ExitFixDialog.svelte`); exits on the
+        map itself follow at once. Not done: renaming or moving a map file,
+        which cfedit cannot do yet.
 - [ ] Map properties: shift the map, and extend it at the left or top;
       suggest a difficulty from the monsters on the map.
 - [ ] Palettes: arch categories, multi-part footprints, favourites.

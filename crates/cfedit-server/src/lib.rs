@@ -9,6 +9,7 @@ pub mod audit;
 pub mod auth;
 pub mod config;
 pub mod copies;
+pub mod exits;
 pub mod metrics;
 pub mod objects;
 pub mod oidc;

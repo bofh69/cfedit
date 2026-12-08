@@ -34,8 +34,22 @@
   import { useCommands, type Command } from "./commands.svelte";
   import { typedTile } from "./palette";
   import ViewMenu from "./ViewMenu.svelte";
+  import ExitFixDialog from "./ExitFixDialog.svelte";
+  import {
+    fixesByFile,
+    fixExitsInto,
+    movesTiles,
+    type ExitFix,
+    type TileMove,
+  } from "./exitfix";
   import { isTiled } from "./neighbours";
-  import { copyOverlay, faceUrl, saveCopyOverlay, type ArchIndex } from "./api";
+  import {
+    copyOverlay,
+    exitsInto,
+    faceUrl,
+    saveCopyOverlay,
+    type ArchIndex,
+  } from "./api";
   import {
     buildProblem,
     byTile,
@@ -2286,23 +2300,75 @@
   );
 
   function crop(axis: "x" | "y", size: number, start: number) {
+    if (!doc || readonly) return;
+    const old = doc.view();
+    const move: TileMove = {
+      x0: axis === "x" ? start : 0,
+      y0: axis === "y" ? start : 0,
+      width: axis === "x" ? size : old.width,
+      height: axis === "y" ? size : old.height,
+    };
+    let own: ExitFix[] = [];
     edit((d) => {
-      const v = d.view();
-      return cropMap(
+      let next = cropMap(
         d,
-        axis === "x" ? start : 0,
-        axis === "y" ? start : 0,
-        axis === "x" ? size : v.width,
-        axis === "y" ? size : v.height,
+        move.x0,
+        move.y0,
+        move.width,
+        move.height,
         index,
       ).doc;
+      // Exits on the map that lead within it follow their tiles.
+      if (path)
+        ({ doc: next, fixed: own } = fixExitsInto(
+          next,
+          path,
+          path,
+          move,
+          index,
+        ));
+      return next;
     });
     selection = null;
     select(null);
+    const said: string[] = [];
     if (start)
-      flash(
+      said.push(
         `Took away ${start} empty ${axis === "x" ? "column" : "row"}${start === 1 ? "" : "s"} at the ${axis === "x" ? "left" : "top"} too.`,
       );
+    if (own.length)
+      said.push(
+        `${own.length} exit${own.length === 1 ? "" : "s"} on the map now lead${own.length === 1 ? "s" : ""} where ${own.length === 1 ? "its tile" : "their tiles"} went.`,
+      );
+    if (said.length) flash(said.join(" "));
+    if (path && copyId !== undefined && movesTiles(move, old))
+      void offerExitFixes(path, move);
+  }
+
+  // ── Exits on other maps into this one ─────────────────────────────
+  /** Exits on other maps to fix after the map's tiles moved. */
+  let exitFixing = $state<{
+    path: string;
+    move: TileMove;
+    fixes: Map<string, ExitFix[]>;
+  } | null>(null);
+
+  /**
+   * Looks for exits on other maps that lead to tiles of this one that
+   * moved or went, and offers to fix them.
+   */
+  async function offerExitFixes(target: string, move: TileMove) {
+    try {
+      const fixes = fixesByFile(await exitsInto(target), move);
+      if (fixes.size) exitFixing = { path: target, move, fixes };
+    } catch (e) {
+      notice = `Could not look for exits into the map: ${(e as Error).message}`;
+    }
+  }
+
+  function closeExitFixes(report: string | null) {
+    exitFixing = null;
+    if (report) notice = report;
   }
 
   function closeShrink(apply: boolean) {
@@ -2799,7 +2865,7 @@
   }
 
   function onkeydown(e: KeyboardEvent) {
-    if (!active || shrinking) return;
+    if (!active || shrinking || exitFixing) return;
     if (
       (e.ctrlKey || e.metaKey) &&
       !e.altKey &&
@@ -3138,6 +3204,16 @@
       </button>
     </div>
   </dialog>
+{/if}
+
+{#if exitFixing}
+  <ExitFixDialog
+    path={exitFixing.path}
+    move={exitFixing.move}
+    fixes={exitFixing.fixes}
+    {index}
+    onclose={closeExitFixes}
+  />
 {/if}
 
 {#if parseError}
