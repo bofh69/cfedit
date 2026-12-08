@@ -99,7 +99,7 @@ fn blocks_walking(v: &str) -> bool {
 
 /// Bump when the serialised index changes shape, so clients holding an
 /// index for the same commit fetch the new one.
-pub const INDEX_FORMAT: u32 = 8;
+pub const INDEX_FORMAT: u32 = 9;
 
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct ArchIndex {
