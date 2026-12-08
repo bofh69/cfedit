@@ -28,6 +28,7 @@
   import ViewMenu from "./ViewMenu.svelte";
   import { useCommands } from "./commands.svelte";
   import { useShortcuts } from "./shortcuts.svelte";
+  import { inDialog, inField } from "./keys";
   import { viewSettings, ZOOM_MAX, ZOOM_MIN } from "./viewsettings.svelte";
   import {
     faceUrl,
@@ -1187,21 +1188,23 @@
     };
   }
 
-  // Shift+M shows or hides the minimap, from the map (or nothing focused).
-  // Only the view's main map, the one with a label, takes it.
+  // Shift+M shows or hides the minimap, wherever the focus is (a tool's
+  // button too) but in a field or a dialog. Only the view's main map, the
+  // one with a label, takes it, before the editor's M for the Move tool.
   function toggleMinimap() {
     vs.minimap = !vs.minimap;
   }
   function onwindowkey(e: KeyboardEvent) {
     if (
-      !label ||
+      !mainMap() ||
       e.defaultPrevented ||
       e.key !== "M" ||
       !e.shiftKey ||
       e.ctrlKey ||
       e.metaKey ||
       e.altKey ||
-      !(e.target === document.body || e.target === canvas)
+      inField(e) ||
+      inDialog(e)
     )
       return;
     e.preventDefault();

@@ -584,6 +584,11 @@ test.describe("map editor", () => {
     await expect(paint).toHaveAttribute("aria-pressed", "true");
     await page.keyboard.press("Shift+M");
     await expect(minimap).toBeVisible();
+    // Also just after clicking a tool's button.
+    await paint.click();
+    await page.keyboard.press("Shift+M");
+    await expect(minimap).toHaveCount(0);
+    await expect(paint).toHaveAttribute("aria-pressed", "true");
     const copy = await (await page.request.get(`/api/v1/copies/${id}`)).json();
     expect(copy.versions).toHaveLength(1);
   });
