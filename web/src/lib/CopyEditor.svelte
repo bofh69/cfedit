@@ -32,9 +32,10 @@
     type CopyDetail,
     type MapInfo,
   } from "./api";
-  import { go, guardLeaving } from "./route";
+  import { go } from "./route";
+  import { tabContext } from "./tabs.svelte";
   import { isPng, pngSize } from "./newfile";
-  import { inDialog, inField, listKeys, tableKeys } from "./keys";
+  import { inDialog, inField, listKeys, shownElement, tableKeys } from "./keys";
 
   let {
     id,
@@ -48,6 +49,7 @@
     index: ArchIndex | null;
     onchange: () => void;
   } = $props();
+  const tab = tabContext();
 
   let detail = $state<CopyDetail | null>(null);
   /** The server's checks of the current version. */
@@ -206,23 +208,29 @@
   });
 
   $effect(() => {
-    if (!titleName) return;
+    if (!titleName || !tab.active()) return;
     document.title = `cfedit - ${titleName}`;
     return () => {
       document.title = "cfedit";
     };
   });
 
-  // Ask before going to another file or copy with unsaved edits.
+  // The tab shows the file's name, and whether it has unsaved edits.
+  $effect(() => {
+    if (!detail) return;
+    tab.describe(detail.path, dirty);
+  });
+
+  // Ask before closing the tab with unsaved edits.
   $effect(() => {
     if (!dirty || !detail) return;
     const path = detail.path;
-    guardLeaving(() =>
+    tab.guard(() =>
       confirm(
-        `You have unsaved changes to ${path}. Leave without saving them?`,
+        `You have unsaved changes to ${path}. Close it without saving them?`,
       ),
     );
-    return () => guardLeaving(null);
+    return () => tab.guard(null);
   });
 
   // Warn before leaving the page with unsaved edits.
@@ -314,20 +322,17 @@
       await discardCopy(id);
       text = saved;
       onchange();
-      go({ kind: "file", path });
+      // The copy's tab shows the file in git instead.
+      tab.replace({ kind: "file", path });
     });
   }
 
   /**
-   * Goes to a neighbouring map: opens your copy of it, starting one from
-   * git if you have none. Unsaved edits here are saved first.
+   * Goes to a neighbouring map: opens your copy of it in a tab of its own,
+   * starting one from git if you have none. This copy stays open in its
+   * tab, unsaved edits and all.
    */
   async function openMap(path: string, at?: { x: number; y: number }) {
-    if (dirty) {
-      if (!confirm(`Save your changes here and go to ${path}?`)) return;
-      await save();
-      if (dirty) return; // The save failed; its error is shown.
-    }
     await run(async () => {
       const { id: next } = await startCopy(path);
       onchange();
@@ -412,7 +417,7 @@
     if (field instanceof HTMLElement && field !== document.body) field.blur();
     mode = to;
     void tick().then(() => {
-      const q = (sel: string) => document.querySelector<HTMLElement>(sel);
+      const q = (sel: string) => shownElement(sel);
       const el =
         mode === "text"
           ? q('.cm-content[aria-label="File text"]')
@@ -455,6 +460,8 @@
   });
 
   function onkeydown(e: KeyboardEvent) {
+    // A tab that is not in front answers no keys.
+    if (!tab.active()) return;
     const mod = e.ctrlKey || e.metaKey;
     if (mod && e.key.toLowerCase() === "s") {
       e.preventDefault();

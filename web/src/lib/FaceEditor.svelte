@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { settle } from "./keys";
+  import { settle, shownElement } from "./keys";
   // A `.face` file as a form: each face with its image and how the server
   // shows it (magic map colour, visibility, floor, smoothing face), and each
   // animation with its frames, which can be reordered, added and removed.
@@ -194,9 +194,7 @@
   async function refocus(...labels: string[]) {
     await tick();
     for (const l of labels) {
-      const el = document.querySelector<HTMLElement>(
-        `[aria-label="${CSS.escape(l)}"]`,
-      );
+      const el = shownElement(`[aria-label="${CSS.escape(l)}"]`);
       if (el && !(el as HTMLButtonElement).disabled) return el.focus();
     }
   }

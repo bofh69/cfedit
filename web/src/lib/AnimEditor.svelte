@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { shownElement } from "./keys";
   // A CFAnim scene file (`.animation`, `.anim`): its `[Config]` settings as
   // a form, what starts it (map events and dialogue rules), and each scene
   // block as a timeline and a list of commands, with fields for each
@@ -109,9 +110,7 @@
   async function refocus(...labels: string[]) {
     await tick();
     for (const l of labels) {
-      const el = document.querySelector<HTMLElement>(
-        `[aria-label="${CSS.escape(l)}"]`,
-      );
+      const el = shownElement(`[aria-label="${CSS.escape(l)}"]`);
       if (el && !(el as HTMLButtonElement).disabled) return el.focus();
     }
   }

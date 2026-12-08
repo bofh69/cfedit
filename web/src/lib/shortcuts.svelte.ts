@@ -1,6 +1,9 @@
 // The keyboard shortcuts of what is on screen, for the `?` overview. Each
 // view adds its groups while it is shown (`useShortcuts`), so the overview
-// lists only the keys that work there.
+// lists only the keys that work there. A view in a tab that is not in
+// front adds none.
+
+import { tabContext } from "./tabs.svelte";
 
 export interface ShortcutGroup {
   title: string;
@@ -30,8 +33,9 @@ export function currentShortcuts(): ShortcutGroup[] {
 export function useShortcuts(groups: () => ShortcutGroup[]) {
   // Fixed per view, so its groups keep their place.
   const id = next++;
+  const tab = tabContext();
   $effect(() => {
-    live.set(id, groups);
+    live.set(id, () => (tab.active() ? groups() : []));
     return () => live.delete(id);
   });
 }

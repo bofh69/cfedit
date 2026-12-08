@@ -8,7 +8,8 @@
   import { oidcProviders } from "./oidc";
   import PasskeysDialog from "./PasskeysDialog.svelte";
   import TokensDialog from "./TokensDialog.svelte";
-  import { go, mayLeave, parseHash } from "./route";
+  import { go } from "./route";
+  import { tabs } from "./tabs.svelte";
   import { session } from "./session.svelte";
 
   let dialog: HTMLDialogElement | undefined = $state();
@@ -74,8 +75,15 @@
   }
 
   async function signOut() {
-    // Unsaved edits would be lost: ask, as leaving a copy does.
-    if (!mayLeave(parseHash(location.hash), { kind: "none" })) return;
+    // Unsaved edits would be lost: ask, as closing their tab does.
+    const unsaved = tabs.list.filter((t) => t.dirty).map((t) => t.title);
+    if (
+      unsaved.length > 0 &&
+      !confirm(
+        `You have unsaved changes to ${unsaved.join(", ")}. Sign out without saving them?`,
+      )
+    )
+      return;
     try {
       await logout();
     } catch {

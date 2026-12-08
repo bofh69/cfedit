@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { shownElement } from "./keys";
   // A `.quests` file: its quests in a list, and the chosen quest as a form
   // with its title, face, parent and description, and its steps in order,
   // each with its description, whether it finishes the quest and its
@@ -139,9 +140,7 @@
   async function refocus(...labels: string[]) {
     await tick();
     for (const l of labels) {
-      const el = document.querySelector<HTMLElement>(
-        `[aria-label="${CSS.escape(l)}"]`,
-      );
+      const el = shownElement(`[aria-label="${CSS.escape(l)}"]`);
       if (el && !(el as HTMLButtonElement).disabled) return el.focus();
     }
   }

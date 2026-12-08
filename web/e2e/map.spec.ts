@@ -202,7 +202,9 @@ test.describe("map viewer", () => {
     await problems.locator("summary").click();
     await problems.getByRole("button", { name: /tower/ }).click();
     await expect(inspector(page).getByRole("heading")).toHaveText(/Tile 0, 2/);
-    // The tile's problems are its tooltip.
+    // The tile's problems are its tooltip. (The click on the problem may
+    // have scrolled the page past the map.)
+    await page.locator(".scroll .area").scrollIntoViewIfNeeded();
     const t = await tile(page, 6, 2, 2);
     await page.mouse.move(t.x, t.y);
     await expect(page.locator(".scroll canvas")).toHaveAttribute(
@@ -566,6 +568,8 @@ test.describe("map editor", () => {
     await paint.click();
     const minimap = page.locator(".minimap");
     await expect(minimap).toBeVisible();
+    // The page scrolls; the minimap is at the bottom of the map view.
+    await minimap.scrollIntoViewIfNeeded();
     const box = (await minimap.boundingBox())!;
     // Moved with the right button, which erases on the map itself.
     await page.mouse.move(box.x + 20, box.y + 20);

@@ -28,7 +28,10 @@ test("a scene file is shown and edited as settings and commands", async ({
   await starters.getByRole("button", { name: "Bow" }).click();
   const bow = page.getByRole("region", { name: "Scene Bow" });
   await expect(bow.getByLabel("Text of row 1")).toHaveValue("Thank you.");
-  await page.getByRole("button", { name: "Dance" }).first().click();
+  await page
+    .getByRole("button", { name: "Dance", exact: true })
+    .first()
+    .click();
 
   const dance = page.getByRole("region", { name: "Scene Dance" });
   await expect(dance.getByLabel("Command 2", { exact: true })).toHaveValue(

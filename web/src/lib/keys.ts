@@ -199,7 +199,7 @@ export function takeFocus(node: HTMLElement, back?: string) {
         const active = document.activeElement;
         if (active && active !== document.body) return;
         if (before instanceof HTMLElement && before.isConnected) before.focus();
-        else if (back) document.querySelector<HTMLElement>(back)?.focus();
+        else if (back) shownElement(back)?.focus();
       });
     },
   };
@@ -310,4 +310,17 @@ export function settle(node: HTMLSelectElement) {
       node.removeEventListener("blur", pass);
     },
   };
+}
+
+/**
+ * The first element matching `selector` that is not in a hidden part of
+ * the page, such as a tab that is not in front: the same editor can be
+ * open in several tabs.
+ */
+export function shownElement<T extends HTMLElement = HTMLElement>(
+  selector: string,
+): T | null {
+  for (const el of document.querySelectorAll<T>(selector))
+    if (!el.closest("[hidden]")) return el;
+  return null;
 }

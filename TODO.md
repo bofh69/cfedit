@@ -99,7 +99,7 @@ These should be done last:
 
 ## Map editor features from DESIGN.md not built yet
 
-- [ ] Viewing:
+- [x] Viewing:
   - [x] show or hide each layer (floor, items, monsters, walls, …), in
         the View menu (`layerOf` in `faces.ts`). Hidden objects are only
         not drawn: limiting edits to what is shown is phase 5 below;
@@ -107,7 +107,10 @@ These should be done last:
         the view when it does not fit, the part in view outlined; a click
         or a drag moves the view, a right-button drag moves the minimap.
         Off in the View menu, with Shift+M or from Ctrl+K;
-  - [ ] several maps open in tabs.
+  - [x] several maps open in tabs: a preview tab for files looked at,
+        a tab of its own for each copy, which keeps its edits behind
+        another tab and asks before it closes; Alt+. and Alt+, step,
+        Alt+W closes.
 - [ ] Drawing: brush size; eraser modes (top object, one layer, the
       whole tile).
 - [x] Editing: replace arch A with B in the selection or the whole map;

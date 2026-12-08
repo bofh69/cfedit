@@ -14,15 +14,12 @@
   import SignIn from "./lib/SignIn.svelte";
   import { session } from "./lib/session.svelte";
   import { archIndex, type ArchIndex } from "./lib/api";
-  import { inDialog, inField, listKeys } from "./lib/keys";
+  import { inDialog, inField, listKeys, shownElement } from "./lib/keys";
+  import TabBar from "./lib/TabBar.svelte";
+  import TabPage from "./lib/TabPage.svelte";
+  import { tabs } from "./lib/tabs.svelte";
   import { tick } from "svelte";
-  import {
-    formatRoute,
-    go,
-    mayLeave,
-    parseHash,
-    type Route,
-  } from "./lib/route";
+  import { go, parseHash, type Route } from "./lib/route";
 
   // Back from a sign-in provider: put the address back before reading it.
   const oidcResult = takeOidcResult();
@@ -55,13 +52,16 @@
 
   /** A new file starts in the folder of the file on screen. */
   function startNewFile() {
-    const path = route.kind === "file" ? route.path : null;
+    const path = shownRoute.kind === "file" ? shownRoute.path : null;
     void newFile?.open(
       path ? { folder: path.slice(0, path.lastIndexOf("/")) } : {},
     );
   }
   let palette: CommandPalette | undefined = $state();
   let route = $state<Route>(parseHash(location.hash));
+  tabs.show(parseHash(location.hash));
+  /** What is on screen: the tab in front, else the route (admin, none). */
+  const shownRoute = $derived<Route>(tabs.current?.route ?? route);
   let tab = $state<"files" | "copies">(
     parseHash(location.hash).kind === "copy" ? "copies" : "files",
   );
@@ -163,9 +163,10 @@
 
   /** Focuses the map on the page, else the page itself. */
   function toMain() {
-    const main = document.querySelector<HTMLElement>("main");
     const target =
-      main?.querySelector<HTMLElement>('[role="application"]') ?? main;
+      shownElement("main [role=application]") ??
+      shownElement("main .page") ??
+      shownElement("main");
     target?.focus();
   }
 
@@ -245,14 +246,15 @@
         setupToken = token;
         return;
       }
-      const next = parseHash(location.hash);
-      if (!mayLeave(route, next)) {
-        // Stay: put the address back without moving again.
-        history.replaceState(null, "", formatRoute(route));
-        return;
+      // Another file or copy opens in a tab (or shows its tab); the copy
+      // in front stays open, with its edits, in its own tab.
+      route = parseHash(location.hash);
+      tabs.show(route);
+      if (route.kind === "copy") {
+        tab = "copies";
+        // A copy just started: the list may be on screen already.
+        copiesChanged++;
       }
-      route = next;
-      if (route.kind === "copy") tab = "copies";
     };
     window.addEventListener("hashchange", onhash);
     return () => window.removeEventListener("hashchange", onhash);
@@ -276,6 +278,7 @@
     ondone={() => {
       setupToken = null;
       route = parseHash(location.hash);
+      tabs.show(route);
     }}
   />
 {:else if !session.me}
@@ -337,12 +340,12 @@
       <div class="panel">
         {#if tab === "files"}
           <FileList
-            selected={route.kind === "file" ? route.path : null}
+            selected={shownRoute.kind === "file" ? shownRoute.path : null}
             onselect={(path) => go({ kind: "file", path })}
           />
         {:else}
           <CopyList
-            selected={route.kind === "copy" ? route.id : null}
+            selected={shownRoute.kind === "copy" ? shownRoute.id : null}
             refresh={copiesChanged}
           />
         {/if}
@@ -363,26 +366,36 @@
       ></div>
     </nav>
     <main tabindex="-1">
-      {#if route.kind === "file"}
-        <FileView
-          path={route.path}
-          at={route.at}
-          tile={route.tile}
-          diff={route.diff}
-          {index}
-        />
-      {:else if route.kind === "copy"}
-        <CopyEditor
-          id={route.id}
-          tile={route.tile}
-          {index}
-          onchange={() => copiesChanged++}
-        />
-      {:else if route.kind === "admin"}
-        <AdminView tab={route.tab} />
-      {:else}
-        <p class="muted">Pick a file on the left.</p>
-      {/if}
+      <TabBar />
+      <!-- The page under the tabs scrolls; the tabs stay. -->
+      <div class="pages">
+        <!-- Every open tab's view stays, hidden behind the one in front. -->
+        {#each tabs.list as t (t.key)}
+          <TabPage key={t.key}>
+            {#if t.route.kind === "file"}
+              <FileView
+                path={t.route.path}
+                at={t.route.at}
+                tile={t.route.tile}
+                diff={t.route.diff}
+                {index}
+              />
+            {:else}
+              <CopyEditor
+                id={t.route.id}
+                tile={t.route.tile}
+                {index}
+                onchange={() => copiesChanged++}
+              />
+            {/if}
+          </TabPage>
+        {/each}
+        {#if route.kind === "admin"}
+          <AdminView tab={route.tab} />
+        {:else if !tabs.current}
+          <p class="muted">Pick a file on the left.</p>
+        {/if}
+      </div>
     </main>
   </div>
 {/if}
@@ -470,9 +483,16 @@
     min-height: 0;
   }
   main {
-    padding: 8px 24px 24px;
-    overflow: auto;
+    display: flex;
+    flex-direction: column;
     min-width: 0;
+    min-height: 0;
+  }
+  .pages {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: 8px 24px 24px;
   }
   .muted {
     color: var(--muted);
@@ -490,7 +510,7 @@
     .resize {
       display: none;
     }
-    main {
+    .pages {
       padding: 8px 16px 24px;
     }
   }

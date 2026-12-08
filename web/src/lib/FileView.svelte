@@ -31,6 +31,7 @@
   import { marksOf, summaryOf, useChecks } from "./checks.svelte";
   import MapOverview from "./MapOverview.svelte";
   import { exits } from "./overview";
+  import { tabContext } from "./tabs.svelte";
 
   let {
     path,
@@ -48,6 +49,7 @@
     diff?: Diff;
     index: ArchIndex | null;
   } = $props();
+  const inTab = tabContext();
 
   type Shown =
     | { kind: "map"; map: MapView; text: string }
@@ -296,6 +298,8 @@
 
   /** Ctrl+S edits: the browser's own "save page" is never wanted here. */
   function onkeydown(e: KeyboardEvent) {
+    // A tab that is not in front answers no keys.
+    if (!inTab.active()) return;
     if (
       (e.key === "x" || e.key === "X") &&
       !e.ctrlKey &&

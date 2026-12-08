@@ -123,12 +123,13 @@
   import type { TileEvent } from "./tiles";
   import type { Problem } from "./checks";
   import { marksOf, summaryOf, useChecks } from "./checks.svelte";
+  import { tabContext } from "./tabs.svelte";
 
   let {
     text,
     index,
     readonly = false,
-    active = true,
+    active: shown = true,
     path,
     copyId,
     focus = null,
@@ -157,6 +158,9 @@
     /** Called with the map's name, size and object count when they change. */
     oninfo?: (info: MapInfo) => void;
   } = $props();
+  const tab = tabContext();
+  /** Shown, and in the tab in front: only then do its keys work. */
+  const active = $derived(shown && tab.active());
 
   type Tool =
     | "paint"

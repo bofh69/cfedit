@@ -8,7 +8,7 @@
   import { tick } from "svelte";
   import ChoiceField from "./ChoiceField.svelte";
   import FacePreview from "./FacePreview.svelte";
-  import { settle } from "./keys";
+  import { settle, shownElement } from "./keys";
   import type { ArchIndex } from "./api";
   import {
     addBranch,
@@ -292,9 +292,7 @@
   async function refocus(...labels: string[]) {
     await tick();
     for (const l of labels) {
-      const el = document.querySelector<HTMLElement>(
-        `[aria-label="${CSS.escape(l)}"]`,
-      );
+      const el = shownElement(`[aria-label="${CSS.escape(l)}"]`);
       if (el && !(el as HTMLButtonElement).disabled) return el.focus();
     }
   }

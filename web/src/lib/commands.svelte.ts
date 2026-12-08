@@ -1,6 +1,9 @@
 // The commands of what is on screen, for the Ctrl+K palette. Each view
 // adds its commands while it is shown (`useCommands`), as the `?` overview
-// does with its keys (shortcuts.svelte.ts).
+// does with its keys (shortcuts.svelte.ts). A view in a tab that is not
+// in front adds none.
+
+import { tabContext } from "./tabs.svelte";
 
 export interface Command {
   /** What it does, as the palette lists it: "Undo", "Tool: Paint". */
@@ -46,8 +49,12 @@ export function currentCommands(query: string): Command[] {
  */
 export function useCommands(commands: () => Command[], typed?: CommandsFor) {
   const id = next++;
+  const tab = tabContext();
   $effect(() => {
-    live.set(id, { commands, typed });
+    live.set(id, {
+      commands: () => (tab.active() ? commands() : []),
+      typed: typed && ((q) => (tab.active() ? typed(q) : [])),
+    });
     return () => live.delete(id);
   });
 }

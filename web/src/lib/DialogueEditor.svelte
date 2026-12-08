@@ -5,7 +5,7 @@
   // their steps are picked from the quest index and link to their files.
   // A rule the form cannot show is edited as JSON in its card.
   import { tick } from "svelte";
-  import { settle } from "./keys";
+  import { settle, shownElement } from "./keys";
   import { questIndex, type QuestInfo } from "./api";
   import {
     answers,
@@ -129,9 +129,7 @@
   async function refocus(...labels: string[]) {
     await tick();
     for (const l of labels) {
-      const el = document.querySelector<HTMLElement>(
-        `[aria-label="${CSS.escape(l)}"]`,
-      );
+      const el = shownElement(`[aria-label="${CSS.escape(l)}"]`);
       if (el && !(el as HTMLButtonElement).disabled) return el.focus();
     }
   }
