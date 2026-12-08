@@ -632,6 +632,11 @@ test.describe("map editor", () => {
       (copies as { id: number; path: string }[]).find((c) => c.id === next)
         ?.path,
     ).toBe("maps/test/dest");
+    // The tile it leads to is selected, with its top object.
+    const shown = page.locator(".page:not([hidden])");
+    await expect(
+      shown.getByRole("heading", { name: /^Tile 1, 1/ }),
+    ).toBeVisible();
   });
 
   test("double-clicking an exit with another tool does not follow it", async ({

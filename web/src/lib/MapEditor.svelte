@@ -2292,6 +2292,26 @@
     }
   }
 
+  /**
+   * The tile pointed out, such as where a followed exit leads, is
+   * selected once the map is in, with its top object, as a click there
+   * with Select would; the keyboard's cursor starts there too.
+   */
+  let focusDone: { x: number; y: number } | null = null;
+  $effect(() => {
+    const f = focus;
+    const d = doc;
+    if (!f || !d || f === focusDone) return;
+    focusDone = f;
+    const { width, height } = d.view();
+    if (f.x < 0 || f.y < 0 || f.x >= width || f.y >= height) return;
+    const to = { x: f.x, y: f.y };
+    keyTile = to;
+    keyAnchor = to;
+    selection = rectFrom(to, to);
+    select(objectsCovering(d, to.x, to.y, index).at(-1)?.id ?? null);
+  });
+
   useShortcuts(() =>
     !active
       ? []
