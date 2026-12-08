@@ -91,8 +91,9 @@ class Tabs {
     const key = tabKey(r);
     const have = this.list.find((t) => t.key === key);
     if (have) {
-      // The same place again (the tab clicked) leaves the view as it is.
-      if (formatRoute(have.route) !== formatRoute(r)) have.route = r;
+      // A tile to go to is gone to again, even the same one (an exit
+      // followed twice); otherwise the same place leaves the view as is.
+      if (r.tile || formatRoute(have.route) !== formatRoute(r)) have.route = r;
     } else {
       const tab: Tab = {
         key,
@@ -125,7 +126,10 @@ class Tabs {
   /** Brings a tab to the front, as a new place in the history. */
   select(key: string) {
     const t = this.list.find((t) => t.key === key);
-    if (t) location.hash = formatRoute(t.route);
+    if (!t) return;
+    // Not to the tile it was opened at again: the view stays as it was.
+    const { tile: _, ...route } = t.route;
+    location.hash = formatRoute(route);
   }
 
   /** Brings the next (or, with -1, the previous) tab to the front. */

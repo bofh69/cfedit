@@ -165,3 +165,58 @@ test("an exit from a copy opens its map in a new tab, keeping the edits", async 
   await expect(page).toHaveURL(new RegExp(`#copy=${id}$`));
   await expect(shown(page).getByText(/Unsaved changes/)).toBeVisible();
 });
+
+test("a tab brought to the front at a tile shows that tile", async ({
+  page,
+}, info) => {
+  // A window lower than the map's view, which then goes past its bottom.
+  await page.setViewportSize({ width: 1280, height: 500 });
+  // A copy of a big map, looked at from its top left corner.
+  const name = `e2e-tabs-far-${info.project.name}-${Date.now()}`;
+  const id = await openCopy(page, name, "maps/test/big");
+  // Another tab in front, then the big map's tab at a far tile, as when
+  // an exit on another map leads there.
+  await page.goto("/#file=maps%2Ftest%2Fdest");
+  await expect(shown(page).getByRole("heading", { level: 2 })).toHaveText(
+    "maps/test/dest",
+  );
+  const far = `/#copy=${id}&x=70&y=60`;
+  await page.goto(far);
+  await expect(
+    shown(page).getByRole("heading", { name: /^Tile 70, 60/ }),
+  ).toBeVisible();
+  await inView(page, 70, 60);
+
+  // Again, after looking elsewhere: the same tile is gone to again.
+  await shown(page)
+    .locator(".scroll")
+    .evaluate((el) => el.scrollTo(0, 0));
+  await page.goto("/#file=maps%2Ftest%2Fdest");
+  await page.goto(far);
+  await inView(page, 70, 60);
+
+  // After a reload, with the big map's tab behind another one.
+  await shown(page)
+    .locator(".scroll")
+    .evaluate((el) => el.scrollTo(0, 0));
+  await page.goto("/#file=maps%2Ftest%2Fdest");
+  await page.reload();
+  await expect(shown(page).getByRole("heading", { level: 2 })).toHaveText(
+    "maps/test/dest",
+  );
+  await page.goto(far);
+  await inView(page, 70, 60);
+});
+
+/** Tile (x, y) of the 80 × 80 map in front is in its view, on screen. */
+async function inView(page: Page, x: number, y: number) {
+  await expect(async () => {
+    const view = (await shown(page).locator(".scroll").boundingBox())!;
+    const t = await tile(page, 80, x, y);
+    expect(t.x).toBeGreaterThan(view.x);
+    expect(t.x).toBeLessThan(view.x + view.width);
+    expect(t.y).toBeGreaterThan(view.y);
+    expect(t.y).toBeLessThan(view.y + view.height);
+    expect(t.y).toBeLessThan(page.viewportSize()!.height);
+  }).toPass({ timeout: 3000 });
+}

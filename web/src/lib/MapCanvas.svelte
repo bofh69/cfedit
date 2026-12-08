@@ -48,6 +48,7 @@
   import type { Rect } from "./editor";
   import { exitsOn, type Exit, type Link } from "./exits";
   import { randomText } from "./overview";
+  import { tabContext } from "./tabs.svelte";
   import {
     fileExists,
     isTiled,
@@ -144,6 +145,7 @@
     /** What a screen reader says for the map, which can take focus. */
     label?: string;
   } = $props();
+  const inTab = tabContext();
 
   // Zoom, smoothing, exits and neighbours, shared with the view menu.
   // svelte-ignore state_referenced_locally
@@ -361,23 +363,89 @@
     scroller.scrollTop = (margin.top + t.y + 0.5) * vs.zoom - py;
   }
 
+  /**
+   * The part of the map's view that is on the screen, from the view's
+   * top left corner: the view can be taller than the window, or partly
+   * scrolled out of the page. When too little of it shows to see a tile
+   * round the one wanted, the page is scrolled to the view first.
+   */
+  function seen(): {
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  } {
+    const el = scroller!;
+    // Hidden (a tab behind another): the whole view.
+    if (!el.offsetParent)
+      return {
+        left: 0,
+        top: 0,
+        width: el.clientWidth,
+        height: el.clientHeight,
+      };
+    const part = () => {
+      const r = el.getBoundingClientRect();
+      const x0 = r.left + el.clientLeft;
+      const y0 = r.top + el.clientTop;
+      let left = x0;
+      let top = y0;
+      let right = x0 + el.clientWidth;
+      let bottom = y0 + el.clientHeight;
+      right = Math.min(right, window.innerWidth);
+      bottom = Math.min(bottom, window.innerHeight);
+      left = Math.max(left, 0);
+      top = Math.max(top, 0);
+      // Clipped by the page's own scrolling boxes too.
+      for (let p = el.parentElement; p; p = p.parentElement) {
+        const o = getComputedStyle(p).overflowY;
+        if (o !== "auto" && o !== "scroll" && o !== "hidden") continue;
+        const b = p.getBoundingClientRect();
+        left = Math.max(left, b.left);
+        top = Math.max(top, b.top);
+        right = Math.min(right, b.left + p.clientWidth);
+        bottom = Math.min(bottom, b.top + p.clientHeight);
+      }
+      return {
+        left: left - x0,
+        top: top - y0,
+        width: right - left,
+        height: bottom - top,
+      };
+    };
+    let v = part();
+    const need = 3 * vs.zoom;
+    if (v.width < need || v.height < need) {
+      el.scrollIntoView({ block: "start", inline: "nearest" });
+      v = part();
+    }
+    if (v.width <= 0 || v.height <= 0)
+      return {
+        left: 0,
+        top: 0,
+        width: el.clientWidth,
+        height: el.clientHeight,
+      };
+    return v;
+  }
+
+  /** Scrolls tile `t` to the middle of the part of the view on screen. */
   function centreOn(t: { x: number; y: number }) {
     if (!scroller) return;
-    scrollTileTo(t, scroller.clientWidth / 2, scroller.clientHeight / 2);
+    const v = seen();
+    scrollTileTo(t, v.left + v.width / 2, v.top + v.height / 2);
   }
 
   $effect(() => {
     const t = scrollTarget;
-    if (!t || !settled || !canvas) return;
+    // In a tab behind another, once it is in front: hidden, it cannot scroll.
+    if (!t || !settled || !canvas || !inTab.active()) return;
     void margin;
     // Once the drawing area has its new size.
     void tick().then(() => {
       if (!scroller) return;
-      scrollTileTo(
-        t,
-        t.px ?? scroller.clientWidth / 2,
-        t.py ?? scroller.clientHeight / 2,
-      );
+      if (t.px === null || t.py === null) centreOn(t);
+      else scrollTileTo(t, t.px, t.py);
     });
     scrollTarget = null;
   });
@@ -542,12 +610,16 @@
     const s = vs.zoom;
     const x = (margin.left + t.x) * s;
     const y = (margin.top + t.y) * s;
-    if (x - s < el.scrollLeft) el.scrollLeft = x - s;
-    else if (x + 2 * s > el.scrollLeft + el.clientWidth)
-      el.scrollLeft = x + 2 * s - el.clientWidth;
-    if (y - s < el.scrollTop) el.scrollTop = y - s;
-    else if (y + 2 * s > el.scrollTop + el.clientHeight)
-      el.scrollTop = y + 2 * s - el.clientHeight;
+    // Into the part of the view on screen, not just the view.
+    const v = seen();
+    const left = el.scrollLeft + v.left;
+    const top = el.scrollTop + v.top;
+    if (x - s < left) el.scrollLeft = x - s - v.left;
+    else if (x + 2 * s > left + v.width)
+      el.scrollLeft = x + 2 * s - v.width - v.left;
+    if (y - s < top) el.scrollTop = y - s - v.top;
+    else if (y + 2 * s > top + v.height)
+      el.scrollTop = y + 2 * s - v.height - v.top;
   }
 
   // Ctrl+wheel (and pinch on touchpads) zooms the map instead of the page,
