@@ -66,11 +66,8 @@ pub async fn app(config: &config::Config) -> anyhow::Result<Router> {
             }
         });
     }
-    let base = config
-        .public_url
-        .clone()
-        .unwrap_or_else(|| format!("http://{}", config.listen));
-    let base = base.trim_end_matches('/');
+    let base = config.base_url();
+    let base = base.as_str();
     if !config.single_user {
         auth::bootstrap(&store.pool, base).await?;
     }
@@ -84,6 +81,7 @@ pub async fn app(config: &config::Config) -> anyhow::Result<Router> {
         metrics: Default::default(),
         single_user: config.single_user,
         secure_cookies: config.secure_cookies,
+        base_path: config.base_path(),
         login_failures: Default::default(),
         passkeys: passkey::Passkeys::new(base),
         oidc: oidc::Oidc::new(

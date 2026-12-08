@@ -6,7 +6,7 @@
 import { request } from "./api";
 import { apiFetch, errorMessage, session, type Me } from "./session.svelte";
 
-const BASE = "/api/v1";
+const BASE = "api/v1"; // relative: cfedit may be served under a path
 
 export interface PasskeyInfo {
   id: number;

@@ -423,7 +423,8 @@ pub(crate) async fn signed_in(
 fn cookie(state: &SharedState, value: &str, max_age: i64) -> HeaderValue {
     let secure = if state.secure_cookies { "; Secure" } else { "" };
     HeaderValue::from_str(&format!(
-        "{COOKIE}={value}; Path=/; HttpOnly; SameSite=Strict; Max-Age={max_age}{secure}"
+        "{COOKIE}={value}; Path={}/; HttpOnly; SameSite=Strict; Max-Age={max_age}{secure}",
+        state.base_path
     ))
     .expect("cookie values are ASCII")
 }

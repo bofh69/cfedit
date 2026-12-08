@@ -167,7 +167,7 @@ export function fileExists(path: string): Promise<boolean> {
   let p = known.get(path);
   if (!p) {
     p = apiFetch(
-      `/api/v1/content/${path.split("/").map(encodeURIComponent).join("/")}`,
+      `api/v1/content/${path.split("/").map(encodeURIComponent).join("/")}`,
       {
         method: "HEAD",
       },

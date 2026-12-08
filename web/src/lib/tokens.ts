@@ -4,7 +4,7 @@
 import { request } from "./api";
 import type { Permission } from "./session.svelte";
 
-const BASE = "/api/v1";
+const BASE = "api/v1"; // relative: cfedit may be served under a path
 
 /** The permissions a token can have (never `grant`). */
 export const TOKEN_PERMISSIONS: Permission[] = [

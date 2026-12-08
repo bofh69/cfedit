@@ -1,0 +1,65 @@
+# systemd unit for cfedit-server. Install as /etc/systemd/system/cfedit.service
+# (see "Installing on a server" in README.md), then:
+#   systemctl daemon-reload && systemctl enable --now cfedit
+#
+# Layout:
+#   /opt/cfedit/bin/cfedit-server   the server   (root-owned, read-only)
+#   /opt/cfedit/web                 the client   (root-owned, read-only)
+#   /etc/cfedit/cfedit.toml         the config   (root:cfedit 0640)
+#   /etc/cfedit/cfedit.env          the secrets  (root:cfedit 0640)
+#   /srv/cfedit                     the cfedit user's home: its git clones
+#                                   (repos/) and data (data/), the only
+#                                   place it may write
+[Unit]
+Description=cfedit, a web editor for Crossfire maps and arches
+Documentation=https://github.com/bofh69/cfedit
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=cfedit
+Group=cfedit
+WorkingDirectory=/srv/cfedit
+Environment=HOME=/srv/cfedit
+# Secrets (the GitHub client secret, webhook secrets, later a push token)
+# are read from here, never from the config or the repository.
+EnvironmentFile=/etc/cfedit/cfedit.env
+ExecStart=/opt/cfedit/bin/cfedit-server /etc/cfedit/cfedit.toml
+Restart=on-failure
+RestartSec=5s
+UMask=0027
+
+# Hardening: cfedit needs the network (it listens on localhost and fetches
+# from git hosts and the sign-in provider), git and python3, and to write
+# under /srv/cfedit; nothing else.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ReadWritePaths=/srv/cfedit
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

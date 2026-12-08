@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+# Updates a server install of cfedit: pulls this checkout, builds the web
+# client and the server, installs them into /opt/cfedit and restarts the
+# service. Run it as the user who owns this checkout (not as cfedit, and
+# not as root); it uses sudo only to install and restart. See "Installing
+# on a server" in README.md.
+#
+#   bin/cfedit-update              pull, build, install, restart
+#   bin/cfedit-update --no-pull    build and install what is checked out
+#   bin/cfedit-update --no-restart install without restarting
+#
+# Environment:
+#   CFEDIT_PREFIX   where to install (default: /opt/cfedit)
+#   CFEDIT_SERVICE  the systemd unit (default: cfedit)
+#   CFEDIT_HEALTH   health URL to wait for after the restart
+#                   (default: http://127.0.0.1:8095/api/v1/health)
+
+set -euo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$root"
+
+pull=1
+restart=1
+for arg in "$@"; do
+    case "$arg" in
+        --no-pull) pull=0 ;;
+        --no-restart) restart=0 ;;
+        -h|--help) sed -n '2,/^[^#]/{/^#/p}' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) echo "unknown option: $arg (try --help)" >&2; exit 2 ;;
+    esac
+done
+
+prefix="${CFEDIT_PREFIX:-/opt/cfedit}"
+service="${CFEDIT_SERVICE:-cfedit}"
+health="${CFEDIT_HEALTH:-http://127.0.0.1:8095/api/v1/health}"
+
+if [[ $EUID == 0 ]]; then
+    echo "error: run this as the owner of $root, not as root" >&2
+    exit 1
+fi
+# rustup's cargo is not on the PATH of non-interactive shells.
+if ! command -v cargo >/dev/null && [[ -x "$HOME/.cargo/bin/cargo" ]]; then
+    PATH="$HOME/.cargo/bin:$PATH"
+fi
+for tool in git cargo npm; do
+    command -v "$tool" >/dev/null || { echo "error: $tool is not installed" >&2; exit 1; }
+done
+
+if [[ $pull == 1 ]]; then
+    echo "==> Pulling"
+    git pull --ff-only
+fi
+echo "==> At $(git log -1 --format='%h %s')"
+
+echo "==> Building the web client"
+(cd web && npm ci --no-audit --no-fund && npm run build)
+
+echo "==> Building the server"
+cargo build --release --locked -p cfedit-server
+
+echo "==> Installing into $prefix"
+# New files go in beside the old, then replace them in one rename each, so
+# a running server never sees half a client.
+sudo install -d -o root -g root -m 0755 "$prefix" "$prefix/bin"
+sudo install -o root -g root -m 0755 target/release/cfedit-server "$prefix/bin/cfedit-server.new"
+sudo mv -f "$prefix/bin/cfedit-server.new" "$prefix/bin/cfedit-server"
+sudo rm -rf "$prefix/web.new" "$prefix/web.old"
+sudo cp -r web/dist "$prefix/web.new"
+sudo chown -R root:root "$prefix/web.new"
+sudo chmod -R u=rwX,go=rX "$prefix/web.new"
+if [[ -d "$prefix/web" ]]; then
+    sudo mv "$prefix/web" "$prefix/web.old"
+fi
+sudo mv "$prefix/web.new" "$prefix/web"
+sudo rm -rf "$prefix/web.old"
+git rev-parse HEAD | sudo tee "$prefix/REVISION" >/dev/null
+
+if [[ $restart == 0 ]]; then
+    echo "==> Installed; restart with: sudo systemctl restart $service"
+    exit 0
+fi
+echo "==> Restarting $service"
+sudo systemctl restart "$service"
+for _ in $(seq 30); do
+    if curl -fsS "$health" >/dev/null 2>&1; then
+        echo "==> $service is up"
+        exit 0
+    fi
+    sleep 1
+done
+echo "error: $service did not answer at $health; see: journalctl -u $service" >&2
+exit 1

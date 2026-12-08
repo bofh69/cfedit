@@ -552,8 +552,9 @@ fn state_cookie(state: &SharedState, value: &str, max_age: u64) -> HeaderValue {
     let secure = if state.secure_cookies { "; Secure" } else { "" };
     // Lax: the provider sends the browser back from another site.
     HeaderValue::from_str(&format!(
-        "{STATE_COOKIE}={value}; Path=/api/v1/auth/oidc; HttpOnly; SameSite=Lax; \
-         Max-Age={max_age}{secure}"
+        "{STATE_COOKIE}={value}; Path={}/api/v1/auth/oidc; HttpOnly; SameSite=Lax; \
+         Max-Age={max_age}{secure}",
+        state.base_path
     ))
     .expect("cookie values are ASCII")
 }
@@ -719,10 +720,11 @@ fn back_to_client(
 ) -> Response {
     let location = match fragment {
         Some((key, value)) => format!(
-            "/#{key}={}",
+            "{}/#{key}={}",
+            state.base_path,
             url::form_urlencoded::byte_serialize(value.as_bytes()).collect::<String>()
         ),
-        None => "/".to_string(),
+        None => format!("{}/", state.base_path),
     };
     let mut cookies = vec![(header::SET_COOKIE, state_cookie(state, "", 0))];
     if let Some(c) = session_cookie {

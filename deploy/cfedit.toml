@@ -1,0 +1,41 @@
+# cfedit-server configuration for a server install. Install as
+# /etc/cfedit/cfedit.toml (root:cfedit, mode 0640). No secrets here: they
+# come from /etc/cfedit/cfedit.env (the *_env settings below name them).
+# See cfedit.example.toml for every setting.
+
+# Localhost only: nginx serves it at public_url, with TLS.
+listen = "127.0.0.1:8095"
+public_url = "https://crossfire.example.org/cfedit"
+secure_cookies = true
+# nginx hides /cfedit/metrics too; scrape 127.0.0.1:8095/metrics instead
+# if you want them.
+metrics = false
+
+data_dir = "/srv/cfedit/data"
+web_dir = "/opt/cfedit/web"
+
+[[repository]]
+name = "crossfire-maps"
+path = "/srv/cfedit/repos/crossfire-maps"
+mount = "maps"
+fetch_interval = 900
+# webhook_secret_env = "CFEDIT_MAPS_WEBHOOK_SECRET"
+
+[[repository]]
+name = "crossfire-arch"
+path = "/srv/cfedit/repos/crossfire-arch"
+mount = "arch"
+arches = true
+fetch_interval = 900
+# webhook_secret_env = "CFEDIT_ARCH_WEBHOOK_SECRET"
+
+# Sign-in with GitHub. The OAuth app's callback URL is
+# <public_url>/api/v1/auth/oidc/github/callback. "create" lets anyone with
+# a GitHub account make a cfedit account, with the rights of `everyone`.
+[[oidc]]
+id = "github"
+name = "GitHub"
+kind = "github"
+client_id = "Ov23li..."
+client_secret_env = "CFEDIT_GITHUB_CLIENT_SECRET"
+first_sign_in = "create"

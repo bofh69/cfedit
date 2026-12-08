@@ -15,7 +15,9 @@ data_dir = "data"
 # and the listen address). Passkeys need it to have a host name (not an IP
 # address), and work only at that address: over HTTPS, or on localhost.
 # Changing the domain later makes the passkeys already registered stop
-# working.
+# working. It may have a path, behind a proxy that strips it, such as
+# https://example.org/cfedit with nginx's `location /cfedit/ { proxy_pass
+# http://127.0.0.1:8080/; }` (see deploy/nginx-cfedit.conf).
 # public_url = "https://cfedit.example.org"
 # Send the session cookie over HTTPS only. Set this behind an HTTPS proxy.
 # secure_cookies = true
@@ -37,6 +39,9 @@ mount = "maps"
 # webhooks at /api/v1/hooks/git/crossfire-maps signed with this secret.
 # fetch_interval = 300
 # webhook_secret = "change me"
+# Or read the secret from an environment variable, to keep it out of this
+# file (every *_secret has a *_secret_env like this):
+# webhook_secret_env = "CFEDIT_MAPS_WEBHOOK_SECRET"
 
 [[repository]]
 name = "crossfire-arch"
@@ -78,5 +83,6 @@ arches = true
 # url = "https://github.example.org"   # GitHub Enterprise Server only
 # client_id = "Ov23li..."
 # client_secret = "change me"
+# client_secret_env = "CFEDIT_GITHUB_CLIENT_SECRET"   # instead of client_secret
 # scopes = ["read:user", "user:email"]   # the default
 # first_sign_in = "link"

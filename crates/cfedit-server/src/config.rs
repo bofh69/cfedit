@@ -29,9 +29,11 @@ pub struct Config {
     /// only. Set it when cfedit is served over HTTPS (behind a proxy).
     #[serde(default)]
     pub secure_cookies: bool,
-    /// The address users open cfedit at, e.g. `https://cfedit.example.org`,
-    /// used in the setup link printed for the first administrator. Default:
-    /// `http://` and the listen address.
+    /// The address users open cfedit at, e.g. `https://cfedit.example.org`
+    /// or `https://example.org/cfedit` behind a proxy that strips the
+    /// path, used in the setup link printed for the first administrator,
+    /// the sign-in providers' redirect URIs, cookie paths and redirects.
+    /// Default: `http://` and the listen address.
     pub public_url: Option<String>,
     /// OpenID Connect providers (and GitHub) users can sign in with.
     #[serde(rename = "oidc", default)]
@@ -60,6 +62,10 @@ pub struct OidcConfig {
     pub client_id: String,
     /// Leave out for a public client (PKCE only). GitHub needs it.
     pub client_secret: Option<String>,
+    /// The name of an environment variable holding `client_secret`, so the
+    /// secret can live in a file of its own (systemd's `EnvironmentFile`)
+    /// instead of the config.
+    pub client_secret_env: Option<String>,
     /// Scopes to ask for. For OpenID Connect `openid` is always added and
     /// the default is `openid email profile`; for GitHub the default is
     /// `read:user user:email`.
@@ -151,6 +157,8 @@ pub struct RepositoryConfig {
     /// Shared secret for `POST /api/v1/hooks/git/{name}`. Webhooks are
     /// refused when this is not set.
     pub webhook_secret: Option<String>,
+    /// The name of an environment variable holding `webhook_secret`.
+    pub webhook_secret_env: Option<String>,
 }
 
 fn default_remote() -> String {
@@ -165,9 +173,57 @@ fn default_listen() -> String {
     "127.0.0.1:8080".to_string()
 }
 
+/// Sets `value` from the environment variable `var` names, if any.
+fn secret_from_env(
+    what: &str,
+    value: &mut Option<String>,
+    var: &Option<String>,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> anyhow::Result<()> {
+    let Some(var) = var else { return Ok(()) };
+    anyhow::ensure!(
+        value.is_none(),
+        "{what}: set the secret or the variable to read it from (_env), not both"
+    );
+    let v = env(var).filter(|v| !v.is_empty());
+    anyhow::ensure!(
+        v.is_some(),
+        "{what}: the environment variable {var} is not set"
+    );
+    *value = v;
+    Ok(())
+}
+
 impl Config {
+    /// Reads a config, taking `*_env` secrets from the process environment.
     pub fn from_toml(text: &str) -> anyhow::Result<Self> {
-        let config: Config = toml::from_str(text)?;
+        Self::from_toml_with_env(text, &|k| std::env::var(k).ok())
+    }
+
+    /// As [`Config::from_toml`], with the environment given as `env`.
+    pub fn from_toml_with_env(
+        text: &str,
+        env: &dyn Fn(&str) -> Option<String>,
+    ) -> anyhow::Result<Self> {
+        let mut config: Config = toml::from_str(text)?;
+        for r in &mut config.repositories {
+            let what = format!("repository {}", r.name);
+            secret_from_env(&what, &mut r.webhook_secret, &r.webhook_secret_env, env)?;
+        }
+        for p in &mut config.oidc {
+            let what = format!("oidc provider {}", p.id);
+            secret_from_env(&what, &mut p.client_secret, &p.client_secret_env, env)?;
+        }
+        if let Some(u) = &config.public_url {
+            let url = url::Url::parse(u)
+                .map_err(|e| anyhow::anyhow!("public_url {u:?} is not a URL: {e}"))?;
+            anyhow::ensure!(
+                matches!(url.scheme(), "http" | "https")
+                    && url.query().is_none()
+                    && url.fragment().is_none(),
+                "public_url must be an http(s) URL without a query or fragment"
+            );
+        }
         for r in &config.repositories {
             anyhow::ensure!(
                 r.fetch_interval.is_none_or(|s| s >= 10),
@@ -234,5 +290,76 @@ impl Config {
             );
         }
         Ok(config)
+    }
+}
+
+impl Config {
+    /// The address cfedit is opened at, without a trailing `/`.
+    pub fn base_url(&self) -> String {
+        let base = self
+            .public_url
+            .clone()
+            .unwrap_or_else(|| format!("http://{}", self.listen));
+        base.trim_end_matches('/').to_string()
+    }
+
+    /// The path cfedit is served under (`public_url`'s path), without a
+    /// trailing `/`: empty at the root, `/cfedit` behind a proxy at
+    /// `https://example.org/cfedit/`.
+    pub fn base_path(&self) -> String {
+        url::Url::parse(&self.base_url())
+            .map(|u| u.path().trim_end_matches('/').to_string())
+            .unwrap_or_default()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GH: &str =
+        "[[oidc]]\nid = \"github\"\nname = \"GitHub\"\nkind = \"github\"\nclient_id = \"x\"\n";
+
+    fn env(k: &str) -> Option<String> {
+        (k == "GH_SECRET").then(|| "from env".to_string())
+    }
+
+    #[test]
+    fn secrets_from_the_environment() {
+        let c =
+            Config::from_toml_with_env(&format!("{GH}client_secret_env = \"GH_SECRET\"\n"), &env)
+                .unwrap();
+        assert_eq!(c.oidc[0].client_secret.as_deref(), Some("from env"));
+        let e = Config::from_toml_with_env(&format!("{GH}client_secret_env = \"NOPE\"\n"), &env)
+            .unwrap_err();
+        assert!(e.to_string().contains("NOPE is not set"), "{e}");
+        let both = format!("{GH}client_secret = \"a\"\nclient_secret_env = \"GH_SECRET\"\n");
+        assert!(Config::from_toml_with_env(&both, &env).is_err());
+        let repo = "[[repository]]\nname = \"m\"\npath = \"/x\"\nmount = \"maps\"\n\
+                    webhook_secret_env = \"GH_SECRET\"\n";
+        let c = Config::from_toml_with_env(repo, &env).unwrap();
+        assert_eq!(
+            c.repositories[0].webhook_secret.as_deref(),
+            Some("from env")
+        );
+    }
+
+    #[test]
+    fn base_path_from_public_url() {
+        let path = |u: &str| {
+            Config::from_toml_with_env(&format!("public_url = {u:?}\n"), &env)
+                .unwrap()
+                .base_path()
+        };
+        assert_eq!(path("https://example.org"), "");
+        assert_eq!(path("https://example.org/"), "");
+        assert_eq!(path("https://example.org/cfedit"), "/cfedit");
+        assert_eq!(path("https://example.org/cfedit/"), "/cfedit");
+        assert_eq!(
+            Config::from_toml_with_env("", &env).unwrap().base_path(),
+            ""
+        );
+        assert!(Config::from_toml_with_env("public_url = \"example.org\"\n", &env).is_err());
+        assert!(Config::from_toml_with_env("public_url = \"https://x/?a\"\n", &env).is_err());
     }
 }

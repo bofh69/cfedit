@@ -47,7 +47,7 @@ export interface MapInfo {
   objects: number;
 }
 
-const BASE = "/api/v1";
+const BASE = "api/v1"; // relative: cfedit may be served under a path
 
 /** Encodes each path segment, keeping the slashes. */
 export function encodePath(path: string): string {

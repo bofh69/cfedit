@@ -5,6 +5,10 @@ import { svelte } from "@sveltejs/vite-plugin-svelte";
 
 // During development the API is served by cfedit-server.
 export default defineConfig({
+  // Relative asset URLs, so the built client works under any path (such as
+  // https://example.org/cfedit/ behind a proxy). The client's API URLs are
+  // relative too.
+  base: "./",
   plugins: [svelte()],
   test: {
     // Playwright runs those (npm run e2e).

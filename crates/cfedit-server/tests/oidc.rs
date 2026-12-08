@@ -1022,6 +1022,11 @@ impl FakeGitHub {
     /// Plays GitHub's authorization page for `user`; returns the callback
     /// query.
     fn approve(&self, url: &str, user: GhUser) -> String {
+        self.approve_for(ORIGIN, url, user)
+    }
+
+    /// As `approve`, for a cfedit served at `public_url`.
+    fn approve_for(&self, public_url: &str, url: &str, user: GhUser) -> String {
         let url = url::Url::parse(url).unwrap();
         assert_eq!(
             url.as_str().split('?').next().unwrap(),
@@ -1035,7 +1040,7 @@ impl FakeGitHub {
         assert!(!q.contains_key("nonce"), "GitHub gets no nonce");
         assert_eq!(
             q["redirect_uri"],
-            format!("{ORIGIN}/api/v1/auth/oidc/github/callback")
+            format!("{public_url}/api/v1/auth/oidc/github/callback")
         );
         let code = rand_hex();
         self.state.grants.lock().unwrap().insert(
@@ -1175,6 +1180,56 @@ async fn github_signs_in_through_its_api() {
     let q = q.replacen("code=", "code=x", 1);
     let e = error_of(&callback(&app, "github", &q, &st.state_cookie).await).unwrap();
     assert!(e.contains("incorrect or expired"), "{e}");
+}
+
+#[tokio::test]
+async fn github_signs_in_under_a_path() {
+    // Behind a proxy that serves cfedit at /cfedit/ and strips that path:
+    // the callback URL, cookie paths and redirects all carry it.
+    let gh = FakeGitHub::start().await;
+    let dir = tempfile::tempdir().unwrap();
+    let public_url = format!("{ORIGIN}/cfedit");
+    let app = app_with(
+        &dir.path().join("data"),
+        &format!("public_url = \"{public_url}/\"\n{}", gh.config("create")),
+    )
+    .await;
+    let s = start(&app, "/api/v1/auth/oidc/github", None, json!({})).await;
+    let r = raw(
+        &app,
+        Request::post("/api/v1/auth/oidc/github")
+            .header("content-type", "application/json")
+            .body(Body::from("{}"))
+            .unwrap(),
+    )
+    .await;
+    assert!(
+        r.cookies[0].contains("Path=/cfedit/api/v1/auth/oidc;"),
+        "{:?}",
+        r.cookies
+    );
+    let q = gh.approve_for(&public_url, &s.url, gh_user(9, "newbie", true));
+    let r = callback(&app, "github", &q, &s.state_cookie).await;
+    assert_eq!(r.location.as_deref(), Some("/cfedit/#oidc-signed-in="));
+    let session = r
+        .cookies
+        .iter()
+        .find(|c| c.starts_with("cfedit_session=") && !c.starts_with("cfedit_session=;"))
+        .expect("a session cookie");
+    assert!(session.contains("; Path=/cfedit/;"), "{session}");
+    let cookie = cookie(&r, "cfedit_session").unwrap();
+    let me = raw(
+        &app,
+        Request::get("/api/v1/auth/me")
+            .header("cookie", &cookie)
+            .body(Body::empty())
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(
+        serde_json::from_str::<Value>(&me.body).unwrap()["name"],
+        "newbie"
+    );
 }
 
 #[test]

@@ -4,13 +4,16 @@
 // E2E_PORT (default 8790), and one with accounts on the next port, at
 // http://localhost (passkeys need a host name), which can also sign in with
 // a fake OpenID Connect provider and a fake GitHub on the port after that
-// (e2e/fake-oidc.mjs).
+// (e2e/fake-oidc.mjs). A third, with accounts and the fake GitHub, sits
+// behind a proxy that serves it at http://localhost:<E2E_PORT + 3>/cfedit/
+// and strips that path, as nginx does in production.
 // The second one's setup link
 // for the first administrator is written to `setupFile` (see
 // e2e/accounts.ts). Playwright starts this as its web server and stops it
 // after the tests.
 
 import { execFileSync, spawn } from "node:child_process";
+import { request as httpRequest, createServer } from "node:http";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { tmpdir } from "node:os";
@@ -23,6 +26,8 @@ const root = resolve(web, "..");
 const port = process.env.E2E_PORT ?? "8790";
 const multiPort = String(Number(port) + 1);
 const oidcPort = Number(port) + 2;
+const proxyPort = Number(port) + 3;
+const subPathPort = Number(port) + 4;
 const setupFile = join(tmpdir(), `cfedit-e2e-${port}.setup`);
 const dir = mkdtempSync(join(tmpdir(), "cfedit-e2e-"));
 
@@ -281,6 +286,55 @@ const multiConfig = config(
     "",
   ],
 );
+const subPathConfig = config(
+  "subpath",
+  subPathPort,
+  [`public_url = ${toml(`http://localhost:${proxyPort}/cfedit`)}`],
+  [
+    "[[oidc]]",
+    'id = "github"',
+    'name = "GitHub"',
+    'kind = "github"',
+    `url = ${toml(oidc.github)}`,
+    `client_id = ${toml(CLIENT_ID)}`,
+    `client_secret = ${toml(CLIENT_SECRET)}`,
+    'first_sign_in = "create"',
+    "",
+  ],
+);
+
+/**
+ * The proxy in front of the third server: /cfedit/… goes to it without
+ * /cfedit, /cfedit is sent on to /cfedit/, and nothing else is there.
+ */
+const proxy = createServer((req, res) => {
+  if (req.url === "/cfedit") {
+    res.writeHead(301, { location: "/cfedit/" });
+    return res.end();
+  }
+  if (!req.url.startsWith("/cfedit/")) {
+    res.writeHead(404);
+    return res.end();
+  }
+  const upstream = httpRequest(
+    {
+      host: "127.0.0.1",
+      port: subPathPort,
+      method: req.method,
+      path: req.url.slice("/cfedit".length),
+      headers: req.headers,
+    },
+    (up) => {
+      res.writeHead(up.statusCode ?? 502, up.headers);
+      up.pipe(res);
+    },
+  );
+  upstream.on("error", () => {
+    res.writeHead(502);
+    res.end();
+  });
+  req.pipe(upstream);
+}).listen(proxyPort, "127.0.0.1");
 
 // The client and server under test are the ones in this checkout.
 if (!process.env.E2E_SKIP_BUILD) {
@@ -296,6 +350,7 @@ const servers = [];
 const stop = () => {
   for (const s of servers) s.kill();
   oidc.server.close();
+  proxy.close();
   rmSync(dir, { recursive: true, force: true });
   rmSync(setupFile, { force: true });
 };
@@ -326,4 +381,5 @@ await new Promise((resolve) => {
     }
   });
 });
+watch(spawn(bin, [subPathConfig], { stdio: ["ignore", "ignore", "inherit"] }));
 watch(spawn(bin, [singleConfig], { stdio: "inherit" }));

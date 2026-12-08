@@ -37,6 +37,9 @@ pub struct AppState {
     pub single_user: bool,
     /// Mark the session cookie `Secure`.
     pub secure_cookies: bool,
+    /// The path cfedit is served under (`public_url`'s), without a trailing
+    /// `/`: empty at the root. Cookie paths and redirects start with it.
+    pub base_path: String,
     pub login_failures: crate::auth::LoginFailures,
     pub passkeys: crate::passkey::Passkeys,
     pub oidc: crate::oidc::Oidc,
