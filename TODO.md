@@ -391,3 +391,7 @@ editor.
 - [ ] Add styling to make the web app pretty.
 - [ ] Add a balloon style introduction to the UI when the user first
       start using the app.
+- [ ] A button in the "My copies" list to discard every copy that is
+      unchanged (its text the same as the file in git it started from),
+      such as those started by following exits, after a list of them and a
+      question first.
