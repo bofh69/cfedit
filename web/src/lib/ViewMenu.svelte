@@ -172,7 +172,7 @@
         </label>
       {/if}
       <label
-        title="A small picture of the whole map in the corner of the view, when the map does not fit; click or drag on it to move the view"
+        title="A small picture of the whole map in the corner of the view, when the map does not fit; click or drag on it to move the view, drag it with the right button to move it (Shift+M)"
       >
         <input type="checkbox" bind:checked={vs.minimap} /> Minimap
       </label>

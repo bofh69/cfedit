@@ -105,7 +105,8 @@ These should be done last:
         not drawn: limiting edits to what is shown is phase 5 below;
   - [x] a minimap: the whole map (and its neighbours) in the corner of
         the view when it does not fit, the part in view outlined; a click
-        or a drag moves the view. Off in the View menu;
+        or a drag moves the view, a right-button drag moves the minimap.
+        Off in the View menu, with Shift+M or from Ctrl+K;
   - [ ] several maps open in tabs.
 - [ ] Drawing: brush size; eraser modes (top object, one layer, the
       whole tile).

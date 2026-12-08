@@ -423,6 +423,56 @@ test.describe("map viewer", () => {
     await expect(minimap).toHaveCount(0);
   });
 
+  test("the minimap moves with the right button, and Shift+M hides it", async ({
+    page,
+  }) => {
+    await openMap(page, "maps/test/big");
+    const minimap = page.locator(".minimap");
+    const scroller = page.locator(".scroll");
+    const view = (await scroller.boundingBox())!;
+    const before = (await minimap.boundingBox())!;
+    const scrolled = () =>
+      scroller.evaluate((el) => [el.scrollLeft, el.scrollTop]);
+    const start = await scrolled();
+
+    // Dragged with the right button to the top left of the view.
+    await page.mouse.move(before.x + 20, before.y + 20);
+    await page.mouse.down({ button: "right" });
+    await page.mouse.move(view.x + 20, view.y + 20, { steps: 5 });
+    await page.mouse.up({ button: "right" });
+    const after = (await minimap.boundingBox())!;
+    // As far as it goes: against the view's top left corner.
+    expect(Math.abs(after.x - view.x)).toBeLessThanOrEqual(3);
+    expect(Math.abs(after.y - view.y)).toBeLessThanOrEqual(3);
+    // Only the minimap moved, not the view.
+    expect(await scrolled()).toEqual(start);
+
+    // Where it was put is remembered.
+    await page.reload();
+    await loaded(page, "maps/test/big");
+    const again = (await minimap.boundingBox())!;
+    expect(Math.abs(again.x - after.x)).toBeLessThanOrEqual(1);
+    expect(Math.abs(again.y - after.y)).toBeLessThanOrEqual(1);
+
+    // Shift+M on the map hides it and shows it again.
+    await page.locator(".scroll canvas").focus();
+    await page.keyboard.press("Shift+M");
+    await expect(minimap).toHaveCount(0);
+    await page.keyboard.press("Shift+M");
+    await expect(minimap).toBeVisible();
+
+    // So does the Ctrl+K palette.
+    await page.keyboard.press("Control+k");
+    await page
+      .getByRole("combobox", { name: "Search commands, files and arches" })
+      .fill("minimap");
+    await expect(page.getByRole("option", { selected: true })).toContainText(
+      "Hide the minimap",
+    );
+    await page.keyboard.press("Enter");
+    await expect(minimap).toHaveCount(0);
+  });
+
   test("dragging with the middle button scrolls the map", async ({ page }) => {
     await openMap(page, "maps/test/big");
     const scroller = page.locator(".scroll");
@@ -501,6 +551,42 @@ test.describe("map editor", () => {
     await index;
     await expect(page.locator(".scroll canvas")).toBeVisible();
   }
+
+  test("the minimap moves and hides without editing the map", async ({
+    page,
+  }, info) => {
+    const id = await newCopy(page, `e2e-${info.project.name}-${Date.now()}`);
+    await openCopy(page, id);
+    // Paint is the tool most likely to change the map if a press leaked.
+    const paint = page.getByRole("button", { name: "Paint", exact: true });
+    await paint.click();
+    const minimap = page.locator(".minimap");
+    await expect(minimap).toBeVisible();
+    const box = (await minimap.boundingBox())!;
+    // Moved with the right button, which erases on the map itself.
+    await page.mouse.move(box.x + 20, box.y + 20);
+    await page.mouse.down({ button: "right" });
+    await page.mouse.move(box.x - 80, box.y - 60, { steps: 5 });
+    await page.mouse.up({ button: "right" });
+    const moved = (await minimap.boundingBox())!;
+    expect(moved.x).toBeLessThan(box.x - 70);
+    expect(moved.y).toBeLessThan(box.y - 50);
+    // A click on it moves the view.
+    await page.mouse.click(moved.x + 5, moved.y + 5);
+    await expect(
+      page.getByRole("button", { name: "Undo", exact: true }),
+    ).toBeDisabled();
+
+    // Shift+M hides it and keeps the tool: M alone chooses Move.
+    await page.locator(".scroll canvas").focus();
+    await page.keyboard.press("Shift+M");
+    await expect(minimap).toHaveCount(0);
+    await expect(paint).toHaveAttribute("aria-pressed", "true");
+    await page.keyboard.press("Shift+M");
+    await expect(minimap).toBeVisible();
+    const copy = await (await page.request.get(`/api/v1/copies/${id}`)).json();
+    expect(copy.versions).toHaveLength(1);
+  });
 
   test("double-clicking an exit with Select opens a copy of its map", async ({
     page,

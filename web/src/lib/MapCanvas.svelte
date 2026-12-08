@@ -26,6 +26,8 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import ViewMenu from "./ViewMenu.svelte";
+  import { useCommands } from "./commands.svelte";
+  import { useShortcuts } from "./shortcuts.svelte";
   import { viewSettings, ZOOM_MAX, ZOOM_MIN } from "./viewsettings.svelte";
   import {
     faceUrl,
@@ -1132,8 +1134,29 @@
     ctx.restore();
   });
 
-  /** Whether the button went down on the minimap and is still held. */
-  let miniDrag = false;
+  /**
+   * A drag on the minimap while the button is held: with the left button
+   * it moves the view, with the right one the minimap itself, from where
+   * the pointer and the minimap were when it started.
+   */
+  let miniDrag:
+    | null
+    | { move: false }
+    | {
+        move: true;
+        x: number;
+        y: number;
+        right: number;
+        bottom: number;
+      } = null;
+  /** Where the minimap is drawn: where it was put, kept inside the view. */
+  const miniAt = $derived({
+    right: clamp(vs.minimapAt.right, viewW - mini.w - 2),
+    bottom: clamp(vs.minimapAt.bottom, viewH - mini.h - 2),
+  });
+  function clamp(v: number, max: number) {
+    return Math.max(0, Math.min(v, Math.max(0, max)));
+  }
   /** Moves the view so the minimap point under the pointer is in its middle. */
   function miniMove(e: PointerEvent) {
     if (!scroller || !minimap) return;
@@ -1143,6 +1166,76 @@
     scroller.scrollLeft = tx * vs.zoom - scroller.clientWidth / 2;
     scroller.scrollTop = ty * vs.zoom - scroller.clientHeight / 2;
   }
+  function miniDown(e: PointerEvent & { currentTarget: HTMLElement }) {
+    if (e.button !== 0 && e.button !== 2) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    if (e.button === 2) {
+      miniDrag = { move: true, x: e.clientX, y: e.clientY, ...miniAt };
+    } else {
+      miniDrag = { move: false };
+      miniMove(e);
+    }
+  }
+  function miniPointerMove(e: PointerEvent) {
+    const d = miniDrag;
+    if (!d) return;
+    if (!d.move) return miniMove(e);
+    vs.minimapAt = {
+      right: clamp(d.right - (e.clientX - d.x), viewW - mini.w - 2),
+      bottom: clamp(d.bottom - (e.clientY - d.y), viewH - mini.h - 2),
+    };
+  }
+
+  // Shift+M shows or hides the minimap, from the map (or nothing focused).
+  // Only the view's main map, the one with a label, takes it.
+  function toggleMinimap() {
+    vs.minimap = !vs.minimap;
+  }
+  function onwindowkey(e: KeyboardEvent) {
+    if (
+      !label ||
+      e.defaultPrevented ||
+      e.key !== "M" ||
+      !e.shiftKey ||
+      e.ctrlKey ||
+      e.metaKey ||
+      e.altKey ||
+      !(e.target === document.body || e.target === canvas)
+    )
+      return;
+    e.preventDefault();
+    toggleMinimap();
+  }
+  /** Whether this is the main map, on screen: it has the commands and keys. */
+  const mainMap = () =>
+    !!label && !!canvas?.isConnected && !!canvas.offsetParent;
+  useCommands(() =>
+    mainMap()
+      ? [
+          {
+            label: vs.minimap ? "Hide the minimap" : "Show the minimap",
+            group: "Map view",
+            keys: "Shift+M",
+            run: toggleMinimap,
+          },
+        ]
+      : [],
+  );
+  useShortcuts(() =>
+    mainMap()
+      ? [
+          {
+            title: "Map view",
+            keys: [
+              ["Shift+M", "Show or hide the minimap"],
+              ["Drag on the minimap", "Move the view"],
+              ["Right-drag on the minimap", "Move the minimap"],
+            ],
+          },
+        ]
+      : [],
+  );
 
   let pressed: { x: number; y: number; button: number } | null = null;
   /**
@@ -1285,6 +1378,8 @@
   }
 </script>
 
+<svelte:window onkeydowncapture={onwindowkey} />
+
 {#if heading || controls || !index}
   <div class="toolbar">
     {#if heading}
@@ -1383,21 +1478,16 @@
       <div
         class="minimap"
         aria-hidden="true"
-        title="The whole map: click or drag to move the view"
-        style:right="{bars.right + 8}px"
-        style:bottom="{bars.bottom + 8}px"
+        title="The whole map: click or drag to move the view, drag with the right button to move the minimap; Shift+M hides it"
+        style:right="{bars.right + miniAt.right}px"
+        style:bottom="{bars.bottom + miniAt.bottom}px"
         style:width="{mini.w}px"
         style:height="{mini.h}px"
-        onpointerdown={(e) => {
-          if (e.button !== 0) return;
-          e.preventDefault();
-          e.currentTarget.setPointerCapture(e.pointerId);
-          miniDrag = true;
-          miniMove(e);
-        }}
-        onpointermove={(e) => miniDrag && miniMove(e)}
-        onpointerup={() => (miniDrag = false)}
-        onpointercancel={() => (miniDrag = false)}
+        onpointerdown={miniDown}
+        onpointermove={miniPointerMove}
+        onpointerup={() => (miniDrag = null)}
+        onpointercancel={() => (miniDrag = null)}
+        oncontextmenu={(e) => e.preventDefault()}
       >
         <canvas bind:this={minimap}></canvas>
         <div

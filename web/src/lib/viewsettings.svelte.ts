@@ -18,6 +18,11 @@ export interface ViewSettings {
   depth: number;
   /** Show a small picture of the whole map, when it does not fit the view. */
   minimap: boolean;
+  /**
+   * Where the minimap is: its distance in pixels from the view's right
+   * and bottom edges (inside the scroll bars).
+   */
+  minimapAt: { right: number; bottom: number };
   /** Layers not drawn. */
   hidden: Layer[];
 }
@@ -44,6 +49,7 @@ function create(kind: ViewKind): ViewSettings {
   const depth = load(`cfedit.${kind}.neighbours`);
   const smoothing = load(`cfedit.${kind}.smoothing`);
   const minimap = load(`cfedit.${kind}.minimap`);
+  const at = /^(\d+),(\d+)$/.exec(load(`cfedit.${kind}.minimapAt`) ?? "");
   const hidden = (load(`cfedit.${kind}.hidden`) ?? "")
     .split(",")
     .filter((l): l is Layer => (LAYERS as readonly string[]).includes(l));
@@ -53,6 +59,9 @@ function create(kind: ViewKind): ViewSettings {
     showExits: load(`cfedit.${kind}.showExits`) === "1",
     depth: depth !== null && /^\d+$/.test(depth) ? Number(depth) : 8,
     minimap: minimap === null ? true : minimap === "1",
+    minimapAt: at
+      ? { right: Number(at[1]), bottom: Number(at[2]) }
+      : { right: 8, bottom: 8 },
     hidden,
   });
   $effect.root(() => {
@@ -63,6 +72,12 @@ function create(kind: ViewKind): ViewSettings {
       save(`cfedit.${kind}.smoothing`, state.smoothing ? "1" : "0"),
     );
     $effect(() => save(`cfedit.${kind}.minimap`, state.minimap ? "1" : "0"));
+    $effect(() =>
+      save(
+        `cfedit.${kind}.minimapAt`,
+        `${Math.round(state.minimapAt.right)},${Math.round(state.minimapAt.bottom)}`,
+      ),
+    );
     $effect(() => save(`cfedit.${kind}.neighbours`, String(state.depth)));
     $effect(() => save(`cfedit.${kind}.hidden`, state.hidden.join(",")));
   });
