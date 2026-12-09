@@ -415,33 +415,37 @@
         </div>
         <div class:both={view === "both"}>
           {#if view !== "old"}
-            <MapCanvas
-              map={maps.new}
-              {index}
-              path={d.path}
-              label={`The map as proposed, ${maps.new.width} by ${maps.new.height}.`}
-              heading={false}
-              inspector={view === "new"}
-              marks={changedTiles}
-              overlay={commented}
-              {focus}
-              {onpointer}
-            />
+            <div class="side">
+              <MapCanvas
+                map={maps.new}
+                {index}
+                path={d.path}
+                label={`The map as proposed, ${maps.new.width} by ${maps.new.height}.`}
+                heading={false}
+                inspector={view === "new"}
+                marks={changedTiles}
+                overlay={commented}
+                {focus}
+                {onpointer}
+              />
+            </div>
           {/if}
           {#if view !== "new" && maps.old}
-            <MapCanvas
-              map={maps.old}
-              {index}
-              path={d.path}
-              label={`The map before, ${maps.old.width} by ${maps.old.height}.`}
-              heading={false}
-              controls={view === "old"}
-              inspector={view === "old"}
-              marks={changedTiles}
-              overlay={commented}
-              {focus}
-              {onpointer}
-            />
+            <div class="side">
+              <MapCanvas
+                map={maps.old}
+                {index}
+                path={d.path}
+                label={`The map before, ${maps.old.width} by ${maps.old.height}.`}
+                heading={false}
+                controls={view === "old"}
+                inspector={view === "old"}
+                marks={changedTiles}
+                overlay={commented}
+                {focus}
+                {onpointer}
+              />
+            </div>
           {/if}
         </div>
       </section>
@@ -717,10 +721,16 @@
     font-size: 12px;
     margin-left: 8px;
   }
+  /* Each map in a cell of its own (a MapCanvas is several elements), and
+     the maps level at the bottom: only the first has the view menu above. */
   .both {
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 8px;
+    align-items: end;
+  }
+  .side {
+    min-width: 0;
   }
   .timeline {
     list-style: none;

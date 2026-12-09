@@ -109,3 +109,59 @@ test("a copy is submitted, commented on and approved", async ({ browser }) => {
     new RegExp(`#file=${encodeURIComponent(path)}$`),
   );
 });
+
+test("side by side, the maps before and after share a row", async ({
+  browser,
+}) => {
+  const admin = await adminApi();
+  const author = await invite(admin, "author");
+  const reviewer = await invite(admin, "reviewer");
+  const grant = await admin.send("POST", "/api/v1/grants", {
+    user_id: reviewer.id,
+    pattern: "maps/**",
+    permissions: ["read", "review"],
+  });
+  expect(grant.status(), await grant.text()).toBe(201);
+
+  // A copy of maps/test/start with a chest added (at 0, 0), submitted.
+  const a = await userPage(browser, author.token);
+  const headers = { "X-CSRF-Token": a.csrf };
+  const started = await a.page.request.post(`${ACCOUNTS}/api/v1/copies`, {
+    data: { path: "maps/test/start" },
+    headers,
+  });
+  expect(started.status(), await started.text()).toBe(201);
+  const copy = ((await started.json()) as { id: number }).id;
+  const original = await (
+    await a.page.request.get(`${ACCOUNTS}/api/v1/copies/${copy}/content`)
+  ).text();
+  const saved = await a.page.request.post(
+    `${ACCOUNTS}/api/v1/copies/${copy}/versions?message=chest`,
+    {
+      data: `${original}arch chest\nend\n`,
+      headers: { ...headers, "If-Match": '"1"', "Content-Type": "text/plain" },
+    },
+  );
+  expect(saved.ok(), await saved.text()).toBe(true);
+  const submitted = await a.page.request.post(`${ACCOUNTS}/api/v1/requests`, {
+    data: { copy_id: copy, title: `Side by side from ${author.name}` },
+    headers,
+  });
+  expect(submitted.status(), await submitted.text()).toBe(201);
+  const request = ((await submitted.json()) as { id: number }).id;
+
+  const r = await userPage(browser, reviewer.token);
+  await r.page.goto(`${ACCOUNTS}/#request=${request}`);
+  await r.page
+    .getByRole("region", { name: "The map before and after" })
+    .getByRole("button", { name: "Side by side" })
+    .click();
+  const after = r.page.getByRole("application", { name: /as proposed/ });
+  const before = r.page.getByRole("application", { name: /map before/ });
+  await expect(after).toBeVisible();
+  await expect(before).toBeVisible();
+  const [x, y] = [await after.boundingBox(), await before.boundingBox()];
+  expect(x && y).toBeTruthy();
+  expect(Math.abs(x!.y - y!.y)).toBeLessThan(2);
+  expect(x!.x + x!.width).toBeLessThanOrEqual(y!.x);
+});
