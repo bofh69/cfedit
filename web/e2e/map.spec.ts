@@ -396,8 +396,13 @@ test.describe("map viewer", () => {
         el.scrollHeight - el.clientHeight,
       ]);
     const box = (await minimap.boundingBox())!;
-    // A click in its bottom right corner goes to the end of the map.
+    // A click in its bottom right corner goes to the end of the map, and
+    // focuses the map.
+    await page.evaluate(() => (document.activeElement as HTMLElement)?.blur());
     await page.mouse.click(box.x + box.width - 3, box.y + box.height - 3);
+    await expect(
+      page.getByRole("application", { name: /^Map maps\/test\/big/ }),
+    ).toBeFocused();
     await expect
       .poll(async () => {
         const [x, y, maxX, maxY] = await pos();

@@ -1272,6 +1272,9 @@
     if (e.button !== 0 && e.button !== 2) return;
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
+    // The click is on the map, so the keys go to it after; without moving
+    // the view, which the click itself moves.
+    canvas?.focus({ preventScroll: true });
     if (e.button === 2) {
       miniDrag = { move: true, x: e.clientX, y: e.clientY, ...miniAt };
     } else {
