@@ -11,7 +11,7 @@
 //! the relying party is that host, and only its origin is accepted (any
 //! port for `localhost`, for development servers).
 
-use crate::api::{ApiError, ApiResult, SharedState, bad_request};
+use crate::api::{ApiError, ApiResult, SharedState};
 use crate::audit;
 use crate::auth::{self, CurrentUser, MAX_FAILURES};
 use axum::{
@@ -86,12 +86,9 @@ impl Passkeys {
     }
 
     fn webauthn(&self) -> ApiResult<&Webauthn> {
-        self.webauthn.as_ref().ok_or_else(|| {
-            ApiError::new(
-                StatusCode::NOT_FOUND,
-                "passkeys are not set up on this server",
-            )
-        })
+        self.webauthn
+            .as_ref()
+            .ok_or_else(|| ApiError::not_found("passkeys are not set up on this server"))
     }
 
     fn put(&self, ceremony: Ceremony) -> ApiResult<String> {
@@ -127,7 +124,7 @@ fn cred_id_text(id: &[u8]) -> String {
 fn check_name(name: &str) -> ApiResult<String> {
     let name = name.trim();
     if name.is_empty() || name.chars().count() > MAX_NAME {
-        return Err(bad_request(
+        return Err(ApiError::bad_request(
             "give the passkey a name of up to 100 characters",
         ));
     }
@@ -190,7 +187,7 @@ struct UserRow {
 async fn login(State(state): State<SharedState>, Json(req): Json<Login>) -> ApiResult<Response> {
     let webauthn = state.passkeys.webauthn()?;
     let Ceremony::Login(ceremony) = state.passkeys.take(&req.challenge_id)? else {
-        return Err(bad_request("this is not a sign-in challenge"));
+        return Err(ApiError::bad_request("this is not a sign-in challenge"));
     };
     let failed = |state: SharedState, name: Option<String>, why: &'static str| async move {
         if let Some(name) = &name {
@@ -346,16 +343,18 @@ async fn finish_registration(
         state: registration,
     } = state.passkeys.take(challenge_id)?
     else {
-        return Err(bad_request("this is not a registration challenge"));
+        return Err(ApiError::bad_request(
+            "this is not a registration challenge",
+        ));
     };
     if owner != user_id {
-        return Err(bad_request("this challenge is for someone else"));
+        return Err(ApiError::bad_request("this challenge is for someone else"));
     }
     let passkey = webauthn
         .finish_passkey_registration(credential, &registration)
         .map_err(|e| {
             tracing::info!("passkey registration failed: {e}");
-            bad_request("the passkey could not be checked; try again")
+            ApiError::bad_request("the passkey could not be checked; try again")
         })?;
     let id: Option<i64> = sqlx::query_scalar(
         "INSERT INTO passkey (user_id, credential_id, name, data) VALUES (?, ?, ?, ?) \
@@ -367,8 +366,7 @@ async fn finish_registration(
     .bind(serde_json::to_string(&passkey).map_err(internal)?)
     .fetch_optional(&state.store.pool)
     .await?;
-    let id = id
-        .ok_or_else(|| ApiError::new(StatusCode::CONFLICT, "this passkey is already registered"))?;
+    let id = id.ok_or_else(|| ApiError::conflict("this passkey is already registered"))?;
     Ok(load(state, user_id)
         .await?
         .into_iter()
@@ -405,7 +403,7 @@ struct MyPasskeys {
 
 fn signed_in(user: &CurrentUser) -> ApiResult<()> {
     if user.session.is_none() {
-        return Err(bad_request("sign in to manage passkeys"));
+        return Err(ApiError::bad_request("sign in to manage passkeys"));
     }
     Ok(())
 }
@@ -486,7 +484,7 @@ async fn rename(
         .execute(&state.store.pool)
         .await?;
     if done.rows_affected() == 0 {
-        return Err(ApiError::new(StatusCode::NOT_FOUND, "no such passkey"));
+        return Err(ApiError::not_found("no such passkey"));
     }
     Ok(Json(
         load(&state, user.id)
@@ -513,7 +511,7 @@ async fn remove(
             .bind(user.id)
             .fetch_optional(&mut *tx)
             .await?;
-    let name = name.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such passkey"))?;
+    let name = name.ok_or_else(|| ApiError::not_found("no such passkey"))?;
     let (has_password, others): (bool, i64) = sqlx::query_as(
         "SELECT password_hash IS NOT NULL, \
          (SELECT count(*) FROM passkey WHERE user_id = user.id AND id != ?) \
@@ -525,8 +523,7 @@ async fn remove(
     .fetch_one(&mut *tx)
     .await?;
     if !has_password && others == 0 {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
+        return Err(ApiError::conflict(
             "this is your only way to sign in; set a password or add another passkey first",
         ));
     }
@@ -617,11 +614,9 @@ pub async fn clear(pool: &sqlx::SqlitePool, user_id: i64) -> sqlx::Result<u64> {
 }
 
 fn webauthn_failed(e: WebauthnError) -> ApiError {
-    tracing::error!("webauthn: {e}");
-    ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "passkeys failed")
+    ApiError::internal("passkeys failed", e)
 }
 
 fn internal(e: impl std::fmt::Display) -> ApiError {
-    tracing::error!("passkeys: {e}");
-    ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "passkeys failed")
+    ApiError::internal("passkeys failed", e)
 }

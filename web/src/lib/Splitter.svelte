@@ -2,6 +2,9 @@
   // A vertical bar between two panels that the user drags (or moves with
   // the arrow keys) to change the width of one of them. The width is kept
   // in the browser under `key`.
+  import { clampWidth, dragWidth, keyWidth } from "./resize";
+  import { loadNumber, saveString } from "./storage";
+
   let {
     key,
     width = $bindable(),
@@ -24,62 +27,31 @@
   } = $props();
 
   let dragging = $state(false);
+  const grow = $derived(side === "left" ? 1 : -1);
 
-  function load(): number {
-    try {
-      const w = Number(localStorage.getItem(key));
-      if (w >= min) return w;
-    } catch {
-      // Storage can be blocked; use the default.
-    }
-    return initial;
-  }
+  // The width kept from last time, read once when the bar is made.
+  const load = () => loadNumber(key, initial, min);
   if (width === undefined) width = load();
 
   function set(w: number) {
-    width = Math.round(Math.max(min, Math.min(w, max())));
-    try {
-      localStorage.setItem(key, String(width));
-    } catch {
-      // Not kept; fine.
-    }
+    width = clampWidth(w, min, max());
+    saveString(key, String(width));
   }
 
   function start(e: PointerEvent) {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    const handle = e.currentTarget as HTMLElement;
-    try {
-      handle.setPointerCapture(e.pointerId);
-    } catch {
-      // Not a live pointer (synthetic events).
-    }
-    dragging = true;
-    document.body.classList.add("col-resizing");
-    const startX = e.clientX;
-    const startW = width ?? initial;
-    const sign = side === "left" ? 1 : -1;
-    const move = (ev: PointerEvent) =>
-      set(startW + sign * (ev.clientX - startX));
-    const up = () => {
+    const started = dragWidth(e, width ?? initial, grow, set, () => {
       dragging = false;
       document.body.classList.remove("col-resizing");
-      handle.removeEventListener("pointermove", move);
-      handle.removeEventListener("pointerup", up);
-      handle.removeEventListener("pointercancel", up);
-    };
-    handle.addEventListener("pointermove", move);
-    handle.addEventListener("pointerup", up);
-    handle.addEventListener("pointercancel", up);
+    });
+    if (!started) return;
+    dragging = true;
+    document.body.classList.add("col-resizing");
   }
 
   function onkeydown(e: KeyboardEvent) {
-    const step = (e.shiftKey ? 64 : 16) * (side === "left" ? 1 : -1);
-    const w = width ?? initial;
-    if (e.key === "ArrowLeft") set(w - step);
-    else if (e.key === "ArrowRight") set(w + step);
-    else if (e.key === "Home") set(initial);
-    else return;
+    const w = keyWidth(e, width ?? initial, initial, grow);
+    if (w === null) return;
+    set(w);
     e.preventDefault();
     e.stopPropagation();
   }

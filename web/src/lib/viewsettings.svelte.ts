@@ -5,6 +5,7 @@
 // remembered in the browser.
 
 import { LAYERS, type Layer } from "./faces";
+import { loadString as load, saveString as save } from "./storage";
 
 export const ZOOM_MIN = 8;
 export const ZOOM_MAX = 64;
@@ -28,22 +29,6 @@ export interface ViewSettings {
 }
 
 export type ViewKind = "view" | "edit";
-
-function load(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null; // Storage can be blocked.
-  }
-}
-
-function save(key: string, value: string) {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // Not remembered; fine.
-  }
-}
 
 function create(kind: ViewKind): ViewSettings {
   const depth = load(`cfedit.${kind}.neighbours`);

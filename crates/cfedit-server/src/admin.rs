@@ -6,7 +6,7 @@
 //! on patterns inside the ones they hold it on.
 
 use crate::access::{self, Permission, format_permissions, parse_permissions, valid_pattern};
-use crate::api::{ApiError, ApiResult, SharedState, bad_request};
+use crate::api::{ApiError, ApiResult, SharedState};
 use crate::audit;
 use crate::auth::{self, CurrentUser};
 use axum::{
@@ -42,15 +42,11 @@ pub fn router() -> Router<SharedState> {
         .route("/permissions/effective", get(effective))
 }
 
-fn forbidden(msg: &str) -> ApiError {
-    ApiError::new(StatusCode::FORBIDDEN, msg)
-}
-
 fn require_admin(user: &CurrentUser) -> ApiResult<()> {
     if user.is_admin {
         Ok(())
     } else {
-        Err(forbidden("only administrators can do this"))
+        Err(ApiError::forbidden("only administrators can do this"))
     }
 }
 
@@ -64,7 +60,7 @@ fn valid_name(name: &str) -> bool {
 
 fn check_text(what: &str, s: &str, max: usize) -> ApiResult<()> {
     if s.len() > max || s.chars().any(char::is_control) {
-        return Err(bad_request(&format!(
+        return Err(ApiError::bad_request(format!(
             "the {what} is too long or has control characters"
         )));
     }
@@ -74,9 +70,7 @@ fn check_text(what: &str, s: &str, max: usize) -> ApiResult<()> {
 /// A unique-constraint failure as a 409, other errors as they are.
 fn conflict_on_unique(e: sqlx::Error, msg: &str) -> ApiError {
     match &e {
-        sqlx::Error::Database(d) if d.is_unique_violation() => {
-            ApiError::new(StatusCode::CONFLICT, msg)
-        }
+        sqlx::Error::Database(d) if d.is_unique_violation() => ApiError::conflict(msg),
         _ => e.into(),
     }
 }
@@ -136,7 +130,7 @@ async fn load_user(state: &SharedState, id: i64) -> ApiResult<UserRow> {
     load_users(state, Some(id))
         .await?
         .pop()
-        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such user"))
+        .ok_or_else(|| ApiError::not_found("no such user"))
 }
 
 async fn list_users(
@@ -193,7 +187,7 @@ async fn set_groups(
                 .fetch_optional(&mut *tx)
                 .await?;
             if exists.is_none() {
-                return Err(bad_request("no such group"));
+                return Err(ApiError::bad_request("no such group"));
             }
         }
     }
@@ -209,7 +203,7 @@ async fn create_user(
     require_admin(&user)?;
     let name = req.name.trim();
     if !valid_name(name) {
-        return Err(bad_request(
+        return Err(ApiError::bad_request(
             "the user name must be 1 to 64 letters, digits, '.', '_' or '-'",
         ));
     }
@@ -281,13 +275,13 @@ async fn update_user(
     let before = load_user(&state, id).await?;
     let name = req.name.trim();
     if !valid_name(name) {
-        return Err(bad_request(
+        return Err(ApiError::bad_request(
             "the user name must be 1 to 64 letters, digits, '.', '_' or '-'",
         ));
     }
     let display = req.display_name.trim();
     if display.is_empty() {
-        return Err(bad_request("the display name is empty"));
+        return Err(ApiError::bad_request("the display name is empty"));
     }
     check_text("display name", display, 200)?;
     let blank = |s: &Option<String>| {
@@ -301,14 +295,12 @@ async fn update_user(
     check_text("git e-mail", git_email.as_deref().unwrap_or(""), 200)?;
     let loses_admin = before.is_admin && !before.disabled && (!req.is_admin || req.disabled);
     if loses_admin && other_admins(&state, id).await? == 0 {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
+        return Err(ApiError::conflict(
             "this is the last administrator; make someone else one first",
         ));
     }
     if id == user.id && (req.disabled || !req.is_admin) {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
+        return Err(ApiError::conflict(
             "you cannot disable yourself or drop your own administrator rights",
         ));
     }
@@ -363,16 +355,10 @@ async fn delete_user(
     require_admin(&user)?;
     let target = load_user(&state, id).await?;
     if id == user.id {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            "you cannot delete yourself",
-        ));
+        return Err(ApiError::conflict("you cannot delete yourself"));
     }
     if target.is_admin && !target.disabled && other_admins(&state, id).await? == 0 {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            "this is the last administrator",
-        ));
+        return Err(ApiError::conflict("this is the last administrator"));
     }
     let owned: i64 = sqlx::query_scalar(
         "SELECT (SELECT count(*) FROM copy WHERE owner_id = ?1) \
@@ -382,8 +368,7 @@ async fn delete_user(
     .fetch_one(&state.store.pool)
     .await?;
     if owned > 0 {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
+        return Err(ApiError::conflict(
             "this user owns copies or editor objects; disable the account instead",
         ));
     }
@@ -528,7 +513,7 @@ async fn load_group(state: &SharedState, id: i64) -> ApiResult<GroupRow> {
         .await?
         .into_iter()
         .find(|g| g.id == id)
-        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such group"))
+        .ok_or_else(|| ApiError::not_found("no such group"))
 }
 
 async fn list_groups(
@@ -571,7 +556,7 @@ async fn set_members(
                 .fetch_optional(&mut *tx)
                 .await?;
             if exists.is_none() {
-                return Err(bad_request("no such user"));
+                return Err(ApiError::bad_request("no such user"));
             }
         }
     }
@@ -580,7 +565,7 @@ async fn set_members(
 
 fn check_group(req: &GroupBody) -> ApiResult<()> {
     if !valid_name(req.name.trim()) {
-        return Err(bad_request(
+        return Err(ApiError::bad_request(
             "the group name must be 1 to 64 letters, digits, '.', '_' or '-'",
         ));
     }
@@ -625,8 +610,7 @@ async fn update_group(
     check_group(&req)?;
     let before = load_group(&state, id).await?;
     if before.builtin && (req.name.trim() != before.name || !req.members.is_empty()) {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
+        return Err(ApiError::conflict(
             "`everyone` cannot be renamed and always holds every user",
         ));
     }
@@ -661,10 +645,7 @@ async fn delete_group(
     require_admin(&user)?;
     let group = load_group(&state, id).await?;
     if group.builtin {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            "`everyone` cannot be deleted",
-        ));
+        return Err(ApiError::conflict("`everyone` cannot be deleted"));
     }
     // Its grants and role assignments go with it (ON DELETE CASCADE).
     sqlx::query("DELETE FROM user_group WHERE id = ?")
@@ -754,7 +735,7 @@ async fn load_role(state: &SharedState, id: i64) -> ApiResult<RoleRow> {
         .await?
         .into_iter()
         .find(|r| r.id == id)
-        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such role"))
+        .ok_or_else(|| ApiError::not_found("no such role"))
 }
 
 async fn list_roles(
@@ -780,13 +761,18 @@ struct RoleBody {
 
 fn check_rule(r: &RuleBody) -> ApiResult<()> {
     if !valid_pattern(&r.pattern) {
-        return Err(bad_request(&format!("invalid pattern: {}", r.pattern)));
+        return Err(ApiError::bad_request(format!(
+            "invalid pattern: {}",
+            r.pattern
+        )));
     }
     if r.permissions.is_empty() {
-        return Err(bad_request("a rule needs at least one permission"));
+        return Err(ApiError::bad_request(
+            "a rule needs at least one permission",
+        ));
     }
     if r.effect != "allow" && r.effect != "deny" {
-        return Err(bad_request("the effect must be allow or deny"));
+        return Err(ApiError::bad_request("the effect must be allow or deny"));
     }
     Ok(())
 }
@@ -794,12 +780,12 @@ fn check_rule(r: &RuleBody) -> ApiResult<()> {
 fn check_role(req: &RoleBody) -> ApiResult<()> {
     let name = req.name.trim();
     if name.is_empty() {
-        return Err(bad_request("the role needs a name"));
+        return Err(ApiError::bad_request("the role needs a name"));
     }
     check_text("name", name, 100)?;
     check_text("description", &req.description, 500)?;
     if req.rules.len() > 500 {
-        return Err(bad_request("too many rules"));
+        return Err(ApiError::bad_request("too many rules"));
     }
     req.rules.iter().try_for_each(check_rule)
 }
@@ -851,7 +837,7 @@ async fn write_role(tx: &mut sqlx::SqliteConnection, id: i64, req: &RoleBody) ->
             .fetch_one(&mut *tx)
             .await?;
             if dup == 0 {
-                return Err(bad_request("no such user or group"));
+                return Err(ApiError::bad_request("no such user or group"));
             }
         }
     }
@@ -992,7 +978,7 @@ async fn list_grants(
 ) -> ApiResult<Json<Vec<GrantRow>>> {
     let access = user.access(&state).await?;
     if !access.grants_anything() {
-        return Err(forbidden("you cannot change any grants"));
+        return Err(ApiError::forbidden("you cannot change any grants"));
     }
     let grants = load_grants(&state, None).await?;
     Ok(Json(
@@ -1019,7 +1005,7 @@ async fn create_grant(
     Json(req): Json<NewGrant>,
 ) -> ApiResult<(StatusCode, Json<GrantRow>)> {
     if req.user_id.is_some() == req.group_id.is_some() {
-        return Err(bad_request("give either user_id or group_id"));
+        return Err(ApiError::bad_request("give either user_id or group_id"));
     }
     let pattern = req.pattern.trim().to_string();
     check_rule(&RuleBody {
@@ -1029,7 +1015,9 @@ async fn create_grant(
     })?;
     let access = user.access(&state).await?;
     if !access.may_grant_on(&pattern) {
-        return Err(forbidden(&format!("you cannot change grants on {pattern}")));
+        return Err(ApiError::forbidden(format!(
+            "you cannot change grants on {pattern}"
+        )));
     }
     let mut perms = req.permissions.clone();
     perms.sort();
@@ -1049,7 +1037,7 @@ async fn create_grant(
     .bind(user.id)
     .fetch_optional(&state.store.pool)
     .await?;
-    let id = id.ok_or_else(|| bad_request("no such user or group"))?;
+    let id = id.ok_or_else(|| ApiError::bad_request("no such user or group"))?;
     let grant = load_grants(&state, Some(id))
         .await?
         .pop()
@@ -1074,10 +1062,10 @@ async fn delete_grant(
     let grant = load_grants(&state, Some(id))
         .await?
         .pop()
-        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such grant"))?;
+        .ok_or_else(|| ApiError::not_found("no such grant"))?;
     let access = user.access(&state).await?;
     if !access.may_grant_on(&grant.pattern) {
-        return Err(forbidden(&format!(
+        return Err(ApiError::forbidden(format!(
             "you cannot change grants on {}",
             grant.pattern
         )));
@@ -1120,7 +1108,7 @@ async fn principals(
     user: CurrentUser,
 ) -> ApiResult<Json<Principals>> {
     if !user.access(&state).await?.grants_anything() {
-        return Err(forbidden("you cannot change any grants"));
+        return Err(ApiError::forbidden("you cannot change any grants"));
     }
     let users = sqlx::query_as(
         "SELECT id, name, display_name FROM user WHERE disabled = 0 ORDER BY name COLLATE NOCASE",
@@ -1161,7 +1149,7 @@ async fn effective(
     Query(q): Query<EffectiveQuery>,
 ) -> ApiResult<Json<Effective>> {
     if !crate::paths::valid_path(&q.path) {
-        return Err(bad_request("invalid path"));
+        return Err(ApiError::bad_request("invalid path"));
     }
     let name = q.user.as_deref().unwrap_or(&user.name);
     let target: Option<(i64, String, bool, bool)> = sqlx::query_as(
@@ -1171,9 +1159,11 @@ async fn effective(
     .fetch_optional(&state.store.pool)
     .await?;
     let (id, name, is_admin, disabled) =
-        target.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such user"))?;
+        target.ok_or_else(|| ApiError::not_found("no such user"))?;
     if id != user.id && !user.access(&state).await?.may_grant_on(&q.path) {
-        return Err(forbidden("you can only check your own permissions here"));
+        return Err(ApiError::forbidden(
+            "you can only check your own permissions here",
+        ));
     }
     let access = access::load(&state.store.pool, id, is_admin).await?;
     let decisions = Permission::ALL

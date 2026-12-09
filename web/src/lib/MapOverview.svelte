@@ -6,6 +6,7 @@
   import type { Exit } from "./exits";
   import { listKeys } from "./keys";
   import { connections, exits, locks, monsters, type Entry } from "./overview";
+  import { loadChoice, saveString } from "./storage";
 
   let {
     map,
@@ -32,24 +33,14 @@
     ["monsters", "Monsters"],
     ["locks", "Locks and keys"],
   ];
-  let tab = $state<Tab>(loadTab());
-
-  function loadTab(): Tab {
-    try {
-      const t = localStorage.getItem("cfedit.overview");
-      if (TABS.some(([k]) => k === t)) return t as Tab;
-    } catch {
-      // Storage blocked.
-    }
-    return "connections";
-  }
-  $effect(() => {
-    try {
-      localStorage.setItem("cfedit.overview", tab);
-    } catch {
-      // Not remembered.
-    }
-  });
+  let tab = $state<Tab>(
+    loadChoice(
+      "cfedit.overview",
+      TABS.map(([k]) => k),
+      "connections",
+    ),
+  );
+  $effect(() => saveString("cfedit.overview", tab));
 
   const wires = $derived(connections(map, index));
   const exitList = $derived(exits(map, index, path));

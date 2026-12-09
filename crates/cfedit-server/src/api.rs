@@ -76,7 +76,7 @@ pub fn router(state: SharedState) -> Router {
         .merge(crate::copies::router())
         .merge(crate::objects::router())
         // Unknown API paths answer here, not with the web client's pages.
-        .fallback(|| async { ApiError::new(StatusCode::NOT_FOUND, "no such API endpoint") })
+        .fallback(|| async { ApiError::not_found("no such API endpoint") })
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
             crate::metrics::track,
@@ -141,6 +141,32 @@ impl ApiError {
     pub fn new(status: StatusCode, message: impl Into<String>) -> Self {
         ApiError(status, message.into())
     }
+
+    /// 400: the request is malformed or asks for something invalid.
+    pub fn bad_request(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::BAD_REQUEST, message)
+    }
+
+    /// 403: the user may not do this.
+    pub fn forbidden(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::FORBIDDEN, message)
+    }
+
+    /// 404: there is no such thing (or the user may not know of it).
+    pub fn not_found(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::NOT_FOUND, message)
+    }
+
+    /// 409: the request clashes with the current state.
+    pub fn conflict(message: impl Into<String>) -> Self {
+        Self::new(StatusCode::CONFLICT, message)
+    }
+
+    /// 500: logs `detail` and answers with the short, safe `message`.
+    pub fn internal(message: &str, detail: impl std::fmt::Display) -> Self {
+        tracing::error!("{message}: {detail}");
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, message)
+    }
 }
 
 impl IntoResponse for ApiError {
@@ -152,7 +178,7 @@ impl IntoResponse for ApiError {
 impl From<GitError> for ApiError {
     fn from(e: GitError) -> Self {
         match e {
-            GitError::NotFound => ApiError(StatusCode::NOT_FOUND, "not found".into()),
+            GitError::NotFound => ApiError::not_found("not found"),
             GitError::Failed(msg) => {
                 tracing::error!("git failed: {msg}");
                 ApiError(StatusCode::INTERNAL_SERVER_ERROR, "git failed".into())
@@ -161,29 +187,37 @@ impl From<GitError> for ApiError {
     }
 }
 
-pub type ApiResult<T> = Result<T, ApiError>;
-
-pub fn bad_request(msg: &str) -> ApiError {
-    ApiError(StatusCode::BAD_REQUEST, msg.into())
+impl From<sqlx::Error> for ApiError {
+    fn from(e: sqlx::Error) -> Self {
+        ApiError::internal("database error", e)
+    }
 }
+
+impl From<anyhow::Error> for ApiError {
+    fn from(e: anyhow::Error) -> Self {
+        ApiError::internal("storage error", format_args!("{e:#}"))
+    }
+}
+
+pub type ApiResult<T> = Result<T, ApiError>;
 
 /// Splits `mount/rest` into the repository and the path inside it.
 pub fn resolve<'a>(state: &'a AppState, path: &'a str) -> ApiResult<(&'a Repository, &'a str)> {
     if !valid_path(path) {
-        return Err(bad_request("invalid path"));
+        return Err(ApiError::bad_request("invalid path"));
     }
     // Dot files are not shown to clients; answer as if they did not exist.
     if is_hidden(path) {
-        return Err(ApiError(StatusCode::NOT_FOUND, "not found".into()));
+        return Err(ApiError::not_found("not found"));
     }
     let (mount, rest) = path
         .split_once('/')
-        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "not found".into()))?;
+        .ok_or_else(|| ApiError::not_found("not found"))?;
     let repo = state
         .repositories
         .iter()
         .find(|r| r.mount == mount)
-        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "no such repository".into()))?;
+        .ok_or_else(|| ApiError::not_found("no such repository"))?;
     Ok((repo, rest))
 }
 
@@ -195,7 +229,7 @@ struct CommitQuery {
 impl CommitQuery {
     fn commit(&self) -> ApiResult<Option<&str>> {
         match self.commit.as_deref() {
-            Some(c) if !valid_commit(c) => Err(bad_request("invalid commit")),
+            Some(c) if !valid_commit(c) => Err(ApiError::bad_request("invalid commit")),
             c => Ok(c),
         }
     }
@@ -430,7 +464,7 @@ async fn diff(
     user.require(&state, &path, Permission::Read).await?;
     for c in [&q.from, &q.to].into_iter().flatten() {
         if !valid_commit(c) {
-            return Err(bad_request("invalid commit"));
+            return Err(ApiError::bad_request("invalid commit"));
         }
     }
     let to = repo
@@ -451,7 +485,7 @@ async fn diff(
         None => None,
     };
     if old.is_none() && new.is_none() {
-        return Err(ApiError(StatusCode::NOT_FOUND, "not found".into()));
+        return Err(ApiError::not_found("not found"));
     }
     let (mut hunks, binary, added, removed) = match &from {
         Some(f) => parse_diff(&String::from_utf8_lossy(&repo.diff(rel, f, &to).await?)),
@@ -552,12 +586,7 @@ pub(crate) async fn arch_index(state: &AppState) -> ApiResult<Arc<ArchIndex>> {
         .repositories
         .iter()
         .find(|r| r.arches)
-        .ok_or_else(|| {
-            ApiError(
-                StatusCode::NOT_FOUND,
-                "no arch repository configured".into(),
-            )
-        })?;
+        .ok_or_else(|| ApiError::not_found("no arch repository configured"))?;
     let head = repo.head().await?;
     // Holding the lock while building makes concurrent requests wait for
     // one build instead of starting several.
@@ -708,7 +737,7 @@ async fn arch_detail(
     let source = index
         .sources
         .get(&name)
-        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "no such arch".into()))?;
+        .ok_or_else(|| ApiError::not_found("no such arch"))?;
     let repo = arch_repo(&state);
     let bytes = repo.content(source, Some(&index.commit)).await?;
     let text = String::from_utf8_lossy(&bytes);
@@ -728,7 +757,7 @@ async fn arch_detail(
         }
         cf_formats::Item::Raw(_) => None,
     });
-    let o = object.ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "no such arch".into()))?;
+    let o = object.ok_or_else(|| ApiError::not_found("no such arch"))?;
     let attrs = o
         .body
         .iter()
@@ -765,13 +794,13 @@ async fn face(
     Query(q): Query<FaceQuery>,
 ) -> ApiResult<Response> {
     if face.is_empty() || face.len() > 200 || face.contains(['/', '\\']) {
-        return Err(bad_request("invalid face name"));
+        return Err(ApiError::bad_request("invalid face name"));
     }
     let index = arch_index(&state).await?;
     let path = index
         .faces
         .get(&face)
-        .ok_or_else(|| ApiError(StatusCode::NOT_FOUND, "no such face".into()))?;
+        .ok_or_else(|| ApiError::not_found("no such face"))?;
     let repo = arch_repo(&state);
     let bytes = repo.content(path, Some(&index.commit)).await?;
     let cache = if q.v.as_deref() == Some(index.commit.as_str()) {
@@ -798,7 +827,7 @@ fn repository_by_name<'a>(state: &'a AppState, name: &str) -> ApiResult<&'a Repo
         .repositories
         .iter()
         .find(|r| r.name == name)
-        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such repository"))
+        .ok_or_else(|| ApiError::not_found("no such repository"))
 }
 
 async fn run_update(repo: &Repository) -> ApiResult<Response> {
@@ -836,7 +865,7 @@ async fn webhook(
     let secret = repo
         .webhook_secret
         .as_deref()
-        .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "webhooks are not enabled"))?;
+        .ok_or_else(|| ApiError::not_found("webhooks are not enabled"))?;
     if !crate::webhook::verify(secret, &headers, &body) {
         return Err(ApiError::new(
             StatusCode::UNAUTHORIZED,

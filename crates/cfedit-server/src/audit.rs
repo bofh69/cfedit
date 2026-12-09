@@ -1,12 +1,11 @@
 //! The audit log: sign-ins, account, group, role and grant changes, and
 //! copies started and discarded, newest first at `GET /events`.
 
-use crate::api::{ApiError, ApiResult, SharedState, bad_request};
+use crate::api::{ApiError, ApiResult, SharedState};
 use crate::auth::CurrentUser;
 use axum::{
     Json, Router,
     extract::{Query, State},
-    http::StatusCode,
     routing::get,
 };
 use serde::{Deserialize, Serialize};
@@ -83,13 +82,12 @@ async fn list(
     Query(q): Query<EventQuery>,
 ) -> ApiResult<Json<Vec<Event>>> {
     if !user.is_admin {
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
+        return Err(ApiError::forbidden(
             "only administrators can read the audit log",
         ));
     }
     if q.since.as_deref().is_some_and(|s| s.len() > 40) {
-        return Err(bad_request("invalid since"));
+        return Err(ApiError::bad_request("invalid since"));
     }
     let limit = q.limit.unwrap_or(200).clamp(1, 1000);
     // A path ending in `/` asks for everything under it.

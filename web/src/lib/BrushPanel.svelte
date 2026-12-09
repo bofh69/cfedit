@@ -27,6 +27,7 @@
     saveObject,
     setPaletteItems,
   } from "./library.svelte";
+  import { loadChoice, loadString, saveString } from "./storage";
 
   let {
     index,
@@ -45,35 +46,13 @@
 
   void loadLibrary();
 
-  type Tab = "arches" | "groups" | "prefabs" | "palettes" | "types";
-  let tab = $state<Tab>(loadTab());
+  const TABS = ["arches", "groups", "prefabs", "palettes", "types"] as const;
+  type Tab = (typeof TABS)[number];
+  let tab = $state<Tab>(loadChoice("cfedit.brushTab", TABS, "arches"));
   let query = $state("");
   let editing = $state<Editing | null>(null);
 
-  function loadTab(): Tab {
-    try {
-      const t = localStorage.getItem("cfedit.brushTab");
-      if (
-        t === "arches" ||
-        t === "groups" ||
-        t === "prefabs" ||
-        t === "palettes" ||
-        t === "types"
-      )
-        return t;
-    } catch {
-      // Storage blocked.
-    }
-    return "arches";
-  }
-
-  $effect(() => {
-    try {
-      localStorage.setItem("cfedit.brushTab", tab);
-    } catch {
-      // Not remembered.
-    }
-  });
+  $effect(() => saveString("cfedit.brushTab", tab));
 
   const builtins = $derived(index ? builtinShapes(index) : []);
 
@@ -89,7 +68,7 @@
       .catch((e: Error) => (pickmapError = e.message));
   });
   /** The palette shown: `obj:<id>` for a saved one, `pick:<name>` for a pickmap. */
-  let paletteKey = $state(loadString("cfedit.palette"));
+  let paletteKey = $state(loadString("cfedit.palette") ?? "");
   $effect(() => saveString("cfedit.palette", paletteKey));
   let removing = $state(false);
   let busy = $state(false);
@@ -108,22 +87,6 @@
     const b = pickmaps.find((p) => `pick:${p.name}` === paletteKey);
     return b ? { name: b.name, items: b.items, own: null } : null;
   });
-
-  function loadString(key: string): string {
-    try {
-      return localStorage.getItem(key) ?? "";
-    } catch {
-      return "";
-    }
-  }
-
-  function saveString(key: string, value: string) {
-    try {
-      localStorage.setItem(key, value);
-    } catch {
-      // Not remembered.
-    }
-  }
 
   function itemThumb(b: Brush): string | null {
     switch (b.kind) {

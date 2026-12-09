@@ -6,7 +6,7 @@
 //! to it, needs `edit` on its path.
 
 use crate::access::Permission;
-use crate::api::{ApiError, ApiResult, SharedState, bad_request, resolve};
+use crate::api::{ApiError, ApiResult, SharedState, resolve};
 use crate::audit;
 use crate::auth::CurrentUser;
 use crate::paths::valid_commit;
@@ -85,7 +85,7 @@ async fn set_overlay(
     }
     let ok = serde_json::from_slice::<serde_json::Value>(&body).is_ok_and(|v| v.is_object());
     if !ok {
-        return Err(bad_request("the overlay must be a JSON object"));
+        return Err(ApiError::bad_request("the overlay must be a JSON object"));
     }
     sqlx::query(
         "INSERT INTO copy_overlay (copy_id, data) VALUES (?, ?)
@@ -126,22 +126,8 @@ pub struct CopyInfo {
     pub can_edit: bool,
 }
 
-impl From<sqlx::Error> for ApiError {
-    fn from(e: sqlx::Error) -> Self {
-        tracing::error!("database: {e}");
-        ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "database error")
-    }
-}
-
-impl From<anyhow::Error> for ApiError {
-    fn from(e: anyhow::Error) -> Self {
-        tracing::error!("{e:#}");
-        ApiError::new(StatusCode::INTERNAL_SERVER_ERROR, "storage error")
-    }
-}
-
 fn not_found() -> ApiError {
-    ApiError::new(StatusCode::NOT_FOUND, "no such copy")
+    ApiError::not_found("no such copy")
 }
 
 /// What a handler does with a copy.
@@ -233,8 +219,7 @@ async fn add_version(
     if let Err(sqlx::Error::Database(e)) = &inserted
         && e.is_unique_violation()
     {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
+        return Err(ApiError::conflict(
             "the copy was saved elsewhere; reload it",
         ));
     }
@@ -293,30 +278,29 @@ async fn create(
 
     let (origin, content, message) = if req.new {
         if repo.content(rel, None).await.is_ok() {
-            return Err(ApiError::new(
-                StatusCode::CONFLICT,
-                "the file already exists in git",
-            ));
+            return Err(ApiError::conflict("the file already exists in git"));
         }
         let content = match (req.content, req.content_base64) {
             (Some(_), Some(_)) => {
-                return Err(bad_request("give content or content_base64, not both"));
+                return Err(ApiError::bad_request(
+                    "give content or content_base64, not both",
+                ));
             }
             (_, Some(b64)) => {
                 use base64::Engine as _;
                 base64::engine::general_purpose::STANDARD
                     .decode(b64.trim())
-                    .map_err(|_| bad_request("content_base64 is not base64"))?
+                    .map_err(|_| ApiError::bad_request("content_base64 is not base64"))?
             }
             (text, None) => text.unwrap_or_default().into_bytes(),
         };
         (None, content, "New file".to_string())
     } else {
         if req.content.is_some() || req.content_base64.is_some() {
-            return Err(bad_request("content is only for new files"));
+            return Err(ApiError::bad_request("content is only for new files"));
         }
         let commit = match req.commit.as_deref() {
-            Some(c) if !valid_commit(c) => return Err(bad_request("invalid commit")),
+            Some(c) if !valid_commit(c) => return Err(ApiError::bad_request("invalid commit")),
             Some(c) => repo.resolve_commit(c).await?,
             None => repo.head().await?,
         };
@@ -464,10 +448,7 @@ async fn discard(
         .execute(&state.store.pool)
         .await?;
     if done.rows_affected() == 0 {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            "only open copies can be discarded",
-        ));
+        return Err(ApiError::conflict("only open copies can be discarded"));
     }
     audit::record(
         &state.store.pool,
@@ -483,10 +464,7 @@ async fn discard(
 /// Refuses changes to a copy that is no longer open (submitted or done).
 fn require_open(copy: &CopyInfo) -> ApiResult<()> {
     if copy.state != "open" {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            "the copy is not open for editing",
-        ));
+        return Err(ApiError::conflict("the copy is not open for editing"));
     }
     Ok(())
 }
@@ -523,7 +501,7 @@ async fn version_bytes(
         }
         None => copy.current.as_ref().map(|v| v.blob_sha256.clone()),
     };
-    let sha = sha.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such version"))?;
+    let sha = sha.ok_or_else(|| ApiError::not_found("no such version"))?;
     let bytes = state.store.get_blob(&sha).await?;
     Ok((copy, bytes))
 }
@@ -608,8 +586,7 @@ async fn save(
             )
         })?;
     if expected != current.to_string() {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
+        return Err(ApiError::conflict(
             "the copy was saved elsewhere; reload it",
         ));
     }
@@ -689,8 +666,7 @@ async fn rebase(
     let head = repo.head().await?;
     let Some(origin) = copy.origin_commit.clone() else {
         return Err(match repo.blob_id(&head, rel).await? {
-            Some(_) => ApiError::new(
-                StatusCode::CONFLICT,
+            Some(_) => ApiError::conflict(
                 "a file with this name has been added in git; start a copy of it instead",
             ),
             None => ApiError::new(
@@ -702,10 +678,7 @@ async fn rebase(
     let theirs = match repo.blob_id(&head, rel).await? {
         Some(_) => repo.content(rel, Some(&head)).await?,
         None => {
-            return Err(ApiError::new(
-                StatusCode::CONFLICT,
-                "the file has been deleted in git",
-            ));
+            return Err(ApiError::conflict("the file has been deleted in git"));
         }
     };
     let base = repo.content(rel, Some(&origin)).await?;

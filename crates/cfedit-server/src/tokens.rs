@@ -12,7 +12,7 @@
 //! disabled or deleted.
 
 use crate::access::{Permission, ScopeRule, valid_pattern};
-use crate::api::{ApiError, ApiResult, SharedState, bad_request};
+use crate::api::{ApiError, ApiResult, SharedState};
 use crate::audit;
 use crate::auth::{self, CurrentUser};
 use axum::{
@@ -116,8 +116,7 @@ pub(crate) async fn authenticate(
 /// Refuses requests made with an API token.
 fn require_session(user: &CurrentUser) -> ApiResult<()> {
     if user.session.is_none() {
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
+        return Err(ApiError::forbidden(
             "API tokens are managed from a signed-in browser",
         ));
     }
@@ -194,7 +193,7 @@ struct Created {
 /// Checks a scope and puts it in a canonical form.
 fn check_scope(scope: Vec<ScopeRule>) -> ApiResult<Vec<ScopeRule>> {
     if scope.is_empty() || scope.len() > MAX_RULES {
-        return Err(bad_request(&format!(
+        return Err(ApiError::bad_request(format!(
             "a token needs 1 to {MAX_RULES} path patterns"
         )));
     }
@@ -203,18 +202,23 @@ fn check_scope(scope: Vec<ScopeRule>) -> ApiResult<Vec<ScopeRule>> {
         .map(|mut r| {
             r.pattern = r.pattern.trim().to_string();
             if !valid_pattern(&r.pattern) {
-                return Err(bad_request(&format!("invalid pattern: {}", r.pattern)));
+                return Err(ApiError::bad_request(format!(
+                    "invalid pattern: {}",
+                    r.pattern
+                )));
             }
             r.permissions.sort();
             r.permissions.dedup();
             if r.permissions.is_empty() {
-                return Err(bad_request(&format!(
+                return Err(ApiError::bad_request(format!(
                     "pick at least one permission for {}",
                     r.pattern
                 )));
             }
             if r.permissions.contains(&Permission::Grant) {
-                return Err(bad_request("API tokens cannot have the grant permission"));
+                return Err(ApiError::bad_request(
+                    "API tokens cannot have the grant permission",
+                ));
             }
             Ok(r)
         })
@@ -233,13 +237,13 @@ async fn create(
     auth::require_fresh(&user)?;
     let name = req.name.trim().to_string();
     if name.is_empty() || name.chars().count() > 100 || name.chars().any(char::is_control) {
-        return Err(bad_request(
+        return Err(ApiError::bad_request(
             "give the token a name of at most 100 characters",
         ));
     }
     let scope = check_scope(req.scope)?;
     if req.expires_days.is_some_and(|d| d == 0 || d > MAX_DAYS) {
-        return Err(bad_request(&format!(
+        return Err(ApiError::bad_request(format!(
             "a token can last 1 to {MAX_DAYS} days, or until revoked"
         )));
     }
@@ -248,10 +252,9 @@ async fn create(
         .fetch_one(&state.store.pool)
         .await?;
     if count >= MAX_TOKENS {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
-            format!("you already have {MAX_TOKENS} tokens; revoke some first"),
-        ));
+        return Err(ApiError::conflict(format!(
+            "you already have {MAX_TOKENS} tokens; revoke some first"
+        )));
     }
     let token = format!("{PREFIX}{}", auth::random_token());
     let info: TokenRow = sqlx::query_as(
@@ -299,7 +302,7 @@ async fn revoke(
             .fetch_optional(&state.store.pool)
             .await?;
     let Some(name) = name else {
-        return Err(ApiError::new(StatusCode::NOT_FOUND, "no such token"));
+        return Err(ApiError::not_found("no such token"));
     };
     audit::record(
         &state.store.pool,
@@ -319,17 +322,14 @@ async fn clear_for_user(
     Path(id): Path<i64>,
 ) -> ApiResult<Json<serde_json::Value>> {
     if !user.is_admin {
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            "only administrators can do this",
-        ));
+        return Err(ApiError::forbidden("only administrators can do this"));
     }
     let target: Option<String> = sqlx::query_scalar("SELECT name FROM user WHERE id = ?")
         .bind(id)
         .fetch_optional(&state.store.pool)
         .await?;
     let Some(target) = target else {
-        return Err(ApiError::new(StatusCode::NOT_FOUND, "no such user"));
+        return Err(ApiError::not_found("no such user"));
     };
     let n = sqlx::query("DELETE FROM api_token WHERE user_id = ?")
         .bind(id)

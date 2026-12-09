@@ -11,6 +11,12 @@
     parentFolder,
     toggleFavourite,
   } from "./archbrowser";
+  import {
+    loadString,
+    loadStringList,
+    saveString,
+    saveStringList,
+  } from "./storage";
 
   let {
     index,
@@ -40,7 +46,7 @@
   });
 
   // ── Browsing by folder ────────────────────────────────────────────
-  let folder = $state(loadString("cfedit.archFolder"));
+  let folder = $state(loadString("cfedit.archFolder") ?? "");
   $effect(() => saveString("cfedit.archFolder", folder));
   const listing = $derived(
     index ? browse(index, folder) : { folders: [], arches: [] },
@@ -71,33 +77,10 @@
   }
 
   // ── Favourites ────────────────────────────────────────────────────
-  let favourites = $state<string[]>(loadList("cfedit.favouriteArches"));
+  let favourites = $state<string[]>(loadStringList("cfedit.favouriteArches"));
   function toggle(arch: string) {
     favourites = toggleFavourite(favourites, arch);
-    saveString("cfedit.favouriteArches", JSON.stringify(favourites));
-  }
-
-  function loadString(key: string): string {
-    try {
-      return localStorage.getItem(key) ?? "";
-    } catch {
-      return "";
-    }
-  }
-  function loadList(key: string): string[] {
-    try {
-      const v = JSON.parse(loadString(key) || "[]");
-      return Array.isArray(v) ? v.filter((a) => typeof a === "string") : [];
-    } catch {
-      return [];
-    }
-  }
-  function saveString(key: string, value: string) {
-    try {
-      localStorage.setItem(key, value);
-    } catch {
-      // Not remembered.
-    }
+    saveStringList("cfedit.favouriteArches", favourites);
   }
 
   function thumb(arch: string): string | null {

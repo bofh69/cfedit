@@ -20,6 +20,8 @@
   import { tabs } from "./lib/tabs.svelte";
   import { tick } from "svelte";
   import { go, parseHash, type Route } from "./lib/route";
+  import { clampWidth, dragWidth, keyWidth } from "./lib/resize";
+  import { loadNumber, saveString } from "./lib/storage";
 
   // Back from a sign-in provider: put the address back before reading it.
   const oidcResult = takeOidcResult();
@@ -72,62 +74,22 @@
   // The file panel's width, which the user can drag; kept in the browser.
   const NAV_DEFAULT = 320;
   const NAV_MIN = 180;
-  let navWidth = $state(loadNavWidth());
+  let navWidth = $state(loadNumber("cfedit.navWidth", NAV_DEFAULT, NAV_MIN));
   let resizing = $state(false);
 
-  function loadNavWidth(): number {
-    try {
-      const w = Number(localStorage.getItem("cfedit.navWidth"));
-      if (w >= NAV_MIN) return w;
-    } catch {
-      // Storage can be blocked; use the default.
-    }
-    return NAV_DEFAULT;
-  }
-
   function setNavWidth(w: number) {
-    navWidth = Math.round(
-      Math.max(NAV_MIN, Math.min(w, window.innerWidth * 0.7)),
-    );
-    try {
-      localStorage.setItem("cfedit.navWidth", String(navWidth));
-    } catch {
-      // Not kept; fine.
-    }
+    navWidth = clampWidth(w, NAV_MIN, window.innerWidth * 0.7);
+    saveString("cfedit.navWidth", String(navWidth));
   }
 
   function startResize(e: PointerEvent) {
-    if (e.button !== 0) return;
-    e.preventDefault();
-    const handle = e.currentTarget as HTMLElement;
-    try {
-      handle.setPointerCapture(e.pointerId);
-    } catch {
-      // Not a live pointer (synthetic events); the drag still works while
-      // the pointer stays over the handle.
-    }
-    resizing = true;
-    const startX = e.clientX;
-    const startW = navWidth;
-    const move = (ev: PointerEvent) =>
-      setNavWidth(startW + ev.clientX - startX);
-    const up = () => {
-      resizing = false;
-      handle.removeEventListener("pointermove", move);
-      handle.removeEventListener("pointerup", up);
-      handle.removeEventListener("pointercancel", up);
-    };
-    handle.addEventListener("pointermove", move);
-    handle.addEventListener("pointerup", up);
-    handle.addEventListener("pointercancel", up);
+    resizing = dragWidth(e, navWidth, 1, setNavWidth, () => (resizing = false));
   }
 
   function resizeKey(e: KeyboardEvent) {
-    const step = e.shiftKey ? 64 : 16;
-    if (e.key === "ArrowLeft") setNavWidth(navWidth - step);
-    else if (e.key === "ArrowRight") setNavWidth(navWidth + step);
-    else if (e.key === "Home") setNavWidth(NAV_DEFAULT);
-    else return;
+    const w = keyWidth(e, navWidth, NAV_DEFAULT, 1);
+    if (w === null) return;
+    setNavWidth(w);
     e.preventDefault();
   }
 

@@ -6,7 +6,7 @@
 //! acts as the built-in administrator, user 1, as before accounts existed.
 
 use crate::access::{self, Access, Permission};
-use crate::api::{ApiError, ApiResult, SharedState, bad_request};
+use crate::api::{ApiError, ApiResult, SharedState};
 use crate::audit;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use axum::{
@@ -104,13 +104,13 @@ impl CurrentUser {
 /// See [`CurrentUser::require`].
 pub fn require(access: &Access, path: &str, permission: Permission) -> ApiResult<()> {
     if !access.can(path, Permission::Read) {
-        return Err(ApiError::new(StatusCode::NOT_FOUND, "not found"));
+        return Err(ApiError::not_found("not found"));
     }
     if !access.can(path, permission) {
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            format!("you do not have {} access to {path}", permission.name()),
-        ));
+        return Err(ApiError::forbidden(format!(
+            "you do not have {} access to {path}",
+            permission.name()
+        )));
     }
     Ok(())
 }
@@ -180,8 +180,7 @@ impl FromRequestParts<SharedState> for CurrentUser {
                         .and_then(|v| v.to_str().ok())
                         .unwrap_or("");
                     if !same_secret(sent, &row.csrf) {
-                        return Err(ApiError::new(
-                            StatusCode::FORBIDDEN,
+                        return Err(ApiError::forbidden(
                             "missing or wrong CSRF token; reload the page",
                         ));
                     }
@@ -273,10 +272,12 @@ async fn verify_password(password: &str, hash: Option<String>) -> bool {
 fn check_password(password: &str) -> ApiResult<()> {
     let n = password.chars().count();
     if n < MIN_PASSWORD {
-        return Err(bad_request("the password must be at least 8 characters"));
+        return Err(ApiError::bad_request(
+            "the password must be at least 8 characters",
+        ));
     }
     if password.len() > MAX_PASSWORD {
-        return Err(bad_request("the password is too long"));
+        return Err(ApiError::bad_request("the password is too long"));
     }
     Ok(())
 }
@@ -520,7 +521,7 @@ impl LoginFailures {
 async fn login(State(state): State<SharedState>, Json(req): Json<Login>) -> ApiResult<Response> {
     let key = req.name.trim().to_lowercase();
     if key.is_empty() || key.len() > 200 || req.password.len() > MAX_PASSWORD {
-        return Err(bad_request("enter a user name and password"));
+        return Err(ApiError::bad_request("enter a user name and password"));
     }
     if state.login_failures.recent(&key) >= MAX_FAILURES {
         return Err(too_many_failures());
@@ -597,7 +598,7 @@ struct Setup {
 /// The user an unused, unexpired invitation or reset link belongs to.
 pub(crate) async fn setup_user(pool: &SqlitePool, token: &str) -> ApiResult<LoginRow> {
     if token.len() != 64 {
-        return Err(bad_request("this link is not valid"));
+        return Err(ApiError::bad_request("this link is not valid"));
     }
     let row: Option<LoginRow> = sqlx::query_as(
         "SELECT id, name, display_name, is_admin, disabled, password_hash FROM user \
@@ -687,7 +688,7 @@ async fn change_password(
     Json(req): Json<ChangePassword>,
 ) -> ApiResult<Response> {
     if user.csrf.is_none() {
-        return Err(bad_request("sign in to change a password"));
+        return Err(ApiError::bad_request("sign in to change a password"));
     }
     let hash: Option<String> = sqlx::query_scalar("SELECT password_hash FROM user WHERE id = ?")
         .bind(user.id)
@@ -696,10 +697,7 @@ async fn change_password(
     if hash.is_none() {
         require_fresh(&user)?;
     } else if !verify_password(&req.current, hash).await {
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            "the current password is wrong",
-        ));
+        return Err(ApiError::forbidden("the current password is wrong"));
     }
     set_password(&state.store.pool, user.id, &req.new).await?;
     signed_in(
@@ -728,7 +726,7 @@ async fn confirm(
     Json(req): Json<Confirm>,
 ) -> ApiResult<StatusCode> {
     let Some(session) = &user.session else {
-        return Err(bad_request("sign in first"));
+        return Err(ApiError::bad_request("sign in first"));
     };
     let key = user.name.to_lowercase();
     if state.login_failures.recent(&key) >= MAX_FAILURES {
@@ -748,10 +746,7 @@ async fn confirm(
             serde_json::json!({ "name": user.name, "via": "confirm" }),
         )
         .await;
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            "the password is wrong",
-        ));
+        return Err(ApiError::forbidden("the password is wrong"));
     }
     sqlx::query(
         "UPDATE session SET authenticated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') \
@@ -769,8 +764,7 @@ pub(crate) fn require_fresh(user: &CurrentUser) -> ApiResult<()> {
     if user.fresh {
         Ok(())
     } else {
-        Err(ApiError::new(
-            StatusCode::FORBIDDEN,
+        Err(ApiError::forbidden(
             "confirm it is you first: enter your password, or sign in again",
         ))
     }
@@ -783,7 +777,7 @@ async fn remove_password(
     user: CurrentUser,
 ) -> ApiResult<StatusCode> {
     if user.session.is_none() {
-        return Err(bad_request("sign in to remove a password"));
+        return Err(ApiError::bad_request("sign in to remove a password"));
     }
     require_fresh(&user)?;
     let others: i64 = sqlx::query_scalar(
@@ -794,8 +788,7 @@ async fn remove_password(
     .fetch_one(&state.store.pool)
     .await?;
     if others == 0 {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
+        return Err(ApiError::conflict(
             "add a passkey or link an account before removing your password; \
              it is your only way to sign in",
         ));
@@ -834,7 +827,7 @@ async fn my_permissions(
     Query(q): Query<PathQuery>,
 ) -> ApiResult<Json<MyPermissions>> {
     if !crate::paths::valid_path(&q.path) {
-        return Err(bad_request("invalid path"));
+        return Err(ApiError::bad_request("invalid path"));
     }
     let access = user.access(&state).await?;
     Ok(Json(MyPermissions {

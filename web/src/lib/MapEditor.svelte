@@ -14,13 +14,11 @@
   import MapOverview from "./MapOverview.svelte";
   import { exits } from "./overview";
   import {
-    FIND_FIELDS,
-    find,
     replace as replaceFound,
     setAttribute,
-    type FindField,
     type Replacement,
   } from "./find";
+  import FindPanel, { type ReplaceWith } from "./FindPanel.svelte";
   import Splitter from "./Splitter.svelte";
   import {
     inDialog,
@@ -127,7 +125,7 @@
     type TurnMatrix,
   } from "./transform";
   import { lineTiles } from "./tiles";
-  import { isFloor, LAYERS, LAYER_NAMES, objectFace } from "./faces";
+  import { isFloor, objectFace } from "./faces";
   import {
     BRUSH_TYPE,
     brushOf,
@@ -158,6 +156,14 @@
   import type { Problem } from "./checks";
   import { marksOf, summaryOf, useChecks } from "./checks.svelte";
   import { tabContext } from "./tabs.svelte";
+  import { UndoHistory } from "./history.svelte";
+  import { BRUSH_SIZES, ERASE_MODES, TOOLS, type Tool } from "./maptools";
+  import {
+    loadStringList,
+    loadString,
+    saveString,
+    saveStringList,
+  } from "./storage";
 
   let {
     text,
@@ -196,87 +202,14 @@
   /** Shown, and in the tab in front: only then do its keys work. */
   const active = $derived(shown && tab.active());
 
-  type Tool =
-    | "paint"
-    | "erase"
-    | "fill"
-    | "pick"
-    | "select"
-    | "wand"
-    | "move"
-    | "line"
-    | "rect";
-  const TOOLS: { id: Tool; label: string; key: string; hint: string }[] = [
-    {
-      id: "select",
-      label: "Select",
-      key: "s",
-      hint: "Click a tile to inspect it, or drag to select an area (Shift adds, Ctrl takes away). Ctrl+C/X/V copy, cut and paste; Delete removes. Double-click an exit to follow it. From the keyboard: the arrow keys move the selection, Shift+arrows grow it, Space held while moving selects an area, Enter follows an exit",
-    },
-    {
-      id: "wand",
-      label: "Wand",
-      key: "w",
-      hint: "Click to select the objects like the top one there: the same arch (or group, or type), up to the walls; a wall piece selects the whole wall. Only those objects are deleted, copied or moved. Shift adds to the selection, Ctrl takes away. From the keyboard: Space at the cursor (Shift+Space adds, Ctrl+Space takes away)",
-    },
-    {
-      id: "move",
-      label: "Move",
-      key: "m",
-      hint: "Drag the selection (or the tile under the pointer) to move what is on it, or use the arrow keys (or hold Space and move the cursor). On one tile, only the objects chosen in the tile list move",
-    },
-    {
-      id: "paint",
-      label: "Paint",
-      key: "b",
-      hint: "Click or drag to draw with the brush (an arch, a group, or a prefab to stamp); a floor replaces the floor. Size draws on a square of tiles at once ([ and ] change it). Right-click erases. From the keyboard: Space draws at the cursor; hold it and use the arrow keys to draw a stroke",
-    },
-    {
-      id: "line",
-      label: "Line",
-      key: "l",
-      hint: "Drag to draw a straight line with the brush. From the keyboard: hold Space at one end, move the cursor with the arrow keys and let go at the other",
-    },
-    {
-      id: "rect",
-      label: "Rect",
-      key: "r",
-      hint: "Drag to draw a rectangle with the brush; hold Shift to fill it (a shape group with an inside puts walls round the edge and its inside within). From the keyboard: hold Space at one corner, move the cursor with the arrow keys and let go at the other (Shift+Space fills)",
-    },
-    {
-      id: "erase",
-      label: "Erase",
-      key: "e",
-      hint: "Click or drag to remove what Removes says: the top object, everything on the tile, or one layer; Shift removes everything on the tile. Size erases a square of tiles at once ([ and ] change it). From the keyboard: Space at the cursor, held while moving to erase a stroke (Shift+Space for everything)",
-    },
-    {
-      id: "fill",
-      label: "Fill",
-      key: "f",
-      hint: "Fill the connected area that has the same object on the chosen layer: the floor, or the top object above it. Inside a selection of several tiles, every area in it is filled. From the keyboard: Space fills from the cursor; Shift+F fills from the cursor, or every area of the selection",
-    },
-    {
-      id: "pick",
-      label: "Pick",
-      key: "i",
-      hint: "Click a tile to draw with its top arch (Alt+click works with any tool). From the keyboard: Space at the cursor, or Alt+Enter with any tool",
-    },
-  ];
-
   let doc = $state.raw<MapDocument | null>(null);
   let parseError = $state<string | null>(null);
   let tool = $state<Tool>("select");
   let fillLayer = $state<FillLayer>("floor");
   /** How many tiles across Paint and Erase work on at once. */
   let brushSize = $state(1);
-  const BRUSH_SIZES = [1, 2, 3, 4, 5, 7, 9];
   /** What Erase (and a right-click while painting) removes from a tile. */
   let eraseMode = $state<EraseMode>("top");
-  const ERASE_MODES: [EraseMode, string][] = [
-    ["top", "The top object"],
-    ["tile", "Everything on the tile"],
-    ...LAYERS.map((l): [EraseMode, string] => [l, `Only ${LAYER_NAMES[l]}`]),
-  ];
   /**
    * Floor fills and the wand stop at walls; off, fills only look at the
    * floor layer and the wand only at what it matches.
@@ -285,23 +218,9 @@
   let brush = $state<Brush | null>(null);
   /** How the selected object's attributes are shown; kept per browser. */
   let attrView = $state<"form" | "raw">(
-    (() => {
-      try {
-        return localStorage.getItem("cfedit.attrView") === "raw"
-          ? "raw"
-          : "form";
-      } catch {
-        return "form";
-      }
-    })(),
+    loadString("cfedit.attrView") === "raw" ? "raw" : "form",
   );
-  $effect(() => {
-    try {
-      localStorage.setItem("cfedit.attrView", attrView);
-    } catch {
-      // Not remembered.
-    }
-  });
+  $effect(() => saveString("cfedit.attrView", attrView));
   let wandMode = $state<"arch" | "group" | "type">("arch");
   let wandContiguous = $state(true);
   /** The selection when a Shift or Ctrl drag started, to add to or cut from. */
@@ -535,7 +454,7 @@
       y1: aim.y + b[3],
     };
   });
-  let recent = $state<string[]>(loadRecent());
+  let recent = $state<string[]>(loadStringList("cfedit.recentArches"));
   /** A state to go back to: the map and the content types painted on it. */
   interface MapStep {
     doc: MapDocument;
@@ -549,8 +468,7 @@
    */
   type Step = MapStep | PaletteEdit;
   const isPalette = (s: Step): s is PaletteEdit => "palette" in s;
-  let undo = $state.raw<Step[]>([]);
-  let redo = $state.raw<Step[]>([]);
+  const history = new UndoHistory<Step>();
   let selection = $state<Rect | null>(null);
   /** Where a selection being dragged with the Move tool would land. */
   let ghost = $state<Rect | null>(null);
@@ -1072,64 +990,9 @@
   const view = $derived(doc?.view() ?? null);
 
   // ── Find, replace and mass change ─────────────────────────────────
-  let findOpen = $state(false);
-  let findField = $state<FindField>("arch");
-  let findKey = $state("");
-  let findPattern = $state("");
-  let findInSelection = $state(false);
-  let replaceWith = $state<"brush" | "clipboard" | "nothing">("brush");
-  let replaceDensity = $state(100);
-  let setKey = $state("");
-  let setValue = $state("");
-  let foundAt = -1;
-  let findInput: HTMLInputElement | undefined = $state();
-
-  const found = $derived(
-    view && findOpen
-      ? find(
-          view.objects,
-          { field: findField, key: findKey, pattern: findPattern },
-          index,
-          findInSelection ? selection : null,
-        )
-      : [],
-  );
-  /** The map objects found (not inventory items): what replace and set change. */
-  const foundIds = $derived(
-    new Set(
-      found.filter((f) => !f.item && f.id !== undefined).map((f) => f.id!),
-    ),
-  );
-  $effect(() => {
-    void found;
-    foundAt = -1;
-  });
-
-  /** Opens the Find panel and puts the cursor in its search box. */
-  async function openFind() {
-    findOpen = true;
-    await tick();
-    findInput?.focus();
-    findInput?.select();
-  }
-
-  /** F3 and Shift+F3: the next or previous object found. */
-  function stepFound(by: 1 | -1) {
-    if (!findOpen || !findPattern.trim()) {
-      void openFind();
-      return;
-    }
-    if (found.length === 0) {
-      flash("Nothing found.");
-      return;
-    }
-    foundAt =
-      (Math.max(-1, Math.min(foundAt, found.length)) + by + found.length) %
-      found.length;
-    const f = found[foundAt]!;
-    showProblem(f);
-    flash(`${foundAt + 1} of ${found.length}: ${f.arch} at ${f.x}, ${f.y}`);
-  }
+  let findPanel: FindPanel | undefined = $state();
+  const openFind = () => findPanel?.open();
+  const stepFound = (by: 1 | -1) => findPanel?.step(by);
 
   /** What the brush replaces found objects with, or why it cannot. */
   function brushReplacement(): Replacement | string {
@@ -1152,8 +1015,12 @@
     return "A shape group or a content type cannot replace objects.";
   }
 
-  function replaceAll() {
-    if (!doc || !view || foundIds.size === 0) return;
+  function replaceAll(
+    ids: Set<number>,
+    replaceWith: ReplaceWith,
+    percent: number,
+  ) {
+    if (!doc || !view || ids.size === 0) return;
     const by: Replacement | string =
       replaceWith === "nothing"
         ? { kind: "nothing" }
@@ -1166,11 +1033,10 @@
       notice = by;
       return;
     }
-    const density = Math.max(1, Math.min(100, replaceDensity || 100)) / 100;
+    const density = Math.max(1, Math.min(100, percent || 100)) / 100;
     const random = rng(Date.now());
     const w = view.width;
     const h = view.height;
-    const ids = foundIds;
     let n = 0;
     edit((d) => {
       const r = replaceFound(d, ids, by, density, random, w, h, index);
@@ -1181,15 +1047,14 @@
     flash(n === 1 ? "Replaced 1 object." : `Replaced ${n} objects.`);
   }
 
-  function setOnFound() {
+  function setOnFound(ids: Set<number>, setKey: string, setValue: string) {
     const key = setKey.trim();
-    if (!doc || foundIds.size === 0) return;
+    if (!doc || ids.size === 0) return;
     if (!ATTR_NAME.test(key)) {
       notice = "Attribute names are letters, digits and _.";
       return;
     }
     const value = setValue.trim() === "" ? null : setValue.trim();
-    const ids = foundIds;
     let n = 0;
     edit((d) => {
       const r = setAttribute(d, ids, key, value);
@@ -1254,16 +1119,6 @@
     }
   });
 
-  function loadRecent(): string[] {
-    try {
-      return JSON.parse(
-        localStorage.getItem("cfedit.recentArches") ?? "[]",
-      ) as string[];
-    } catch {
-      return [];
-    }
-  }
-
   function chooseBrush(b: Brush) {
     if (b.kind === "arch") return choose(b.arch);
     brush = b;
@@ -1279,11 +1134,7 @@
     prefabTurns = [];
     lastRoll = null;
     recent = [a, ...recent.filter((r) => r !== a)].slice(0, 16);
-    try {
-      localStorage.setItem("cfedit.recentArches", JSON.stringify(recent));
-    } catch {
-      // Storage unavailable: the list just is not remembered.
-    }
+    saveStringList("cfedit.recentArches", recent);
     if (tool === "pick" || tool === "select" || tool === "erase")
       tool = "paint";
   }
@@ -1309,11 +1160,11 @@
       lastRoll = null;
       return;
     }
-    undo = [
-      ...undo.slice(-199),
-      { doc: before, overlay: overlayBefore, selection: selectionBefore },
-    ];
-    redo = [];
+    history.record({
+      doc: before,
+      overlay: overlayBefore,
+      selection: selectionBefore,
+    });
     if (doc !== before) emit();
   }
 
@@ -1321,8 +1172,7 @@
   function paletteEdited(e: PaletteEdit) {
     lastRoll = null;
     pendingRoll = null;
-    undo = [...undo.slice(-199), e];
-    redo = [];
+    history.record(e);
   }
 
   /** Puts a palette's items back as they were before or after `e`. */
@@ -1352,32 +1202,30 @@
     commit(before);
   }
 
+  /**
+   * What goes on the other list when a step is undone or redone: a
+   * palette change itself, or the map's state now to come back to.
+   */
+  function swapStep(step: Step): Step {
+    return isPalette(step) || !doc ? step : { doc, overlay, selection };
+  }
+
   function undoStep() {
     lastRoll = null;
-    const prev = undo.at(-1);
-    if (!prev || !doc) return;
-    undo = undo.slice(0, -1);
-    if (isPalette(prev)) {
-      redo = [...redo, prev];
-      redoPalette(prev, true);
-      return;
-    }
-    redo = [...redo, { doc, overlay, selection }];
-    restore(prev);
+    if (!doc) return;
+    const prev = history.undo(swapStep);
+    if (!prev) return;
+    if (isPalette(prev)) redoPalette(prev, true);
+    else restore(prev);
   }
 
   function redoStep() {
     lastRoll = null;
-    const next = redo.at(-1);
-    if (!next || !doc) return;
-    redo = redo.slice(0, -1);
-    if (isPalette(next)) {
-      undo = [...undo, next];
-      redoPalette(next, false);
-      return;
-    }
-    undo = [...undo, { doc, overlay, selection }];
-    restore(next);
+    if (!doc) return;
+    const next = history.redo(swapStep);
+    if (!next) return;
+    if (isPalette(next)) redoPalette(next, false);
+    else restore(next);
   }
 
   /**
@@ -1669,13 +1517,13 @@
 
   function reroll() {
     const again = lastRoll;
-    const before = undo.at(-1);
+    const before = history.peek();
     if (!again || !before || isPalette(before)) return;
     doc = before.doc;
     strokeRandom = rng((Math.random() * 2 ** 32) >>> 0);
     again();
     pendingRoll = null;
-    redo = [];
+    history.dropRedo();
     emit();
   }
 
@@ -3395,14 +3243,14 @@
         icon="undo"
         label="Undo"
         shortcut="Ctrl+Z"
-        disabled={undo.length === 0}
+        disabled={!history.canUndo}
         onclick={undoStep}
       />
       <IconButton
         icon="redo"
         label="Redo"
         shortcut="Ctrl+Shift+Z"
-        disabled={redo.length === 0}
+        disabled={!history.canRedo}
         onclick={redoStep}
       />
       {#if view}
@@ -3586,143 +3434,19 @@
       label="Resize the panel beside the map"
     />
     <aside style:width="{panelWidth}px" bind:this={panelEl}>
-      {#if findOpen}
-        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-        <section
-          class="find"
-          aria-label="Find"
-          onkeydown={(e) => {
-            if (e.key === "Escape") {
-              e.preventDefault();
-              e.stopPropagation();
-              findOpen = false;
-              canvasRef?.focusMap();
-            }
-          }}
-        >
-          <h3>
-            Find
-            <button
-              class="link close"
-              onclick={() => {
-                findOpen = false;
-                canvasRef?.focusMap();
-              }}
-              aria-label="Close Find"
-            >
-              ✕
-            </button>
-          </h3>
-          <div class="findrow">
-            <select bind:value={findField} aria-label="Find in">
-              {#each FIND_FIELDS as [k, label] (k)}
-                <option value={k}>{label}</option>
-              {/each}
-            </select>
-            {#if findField === "attribute"}
-              <input
-                class="key"
-                bind:value={findKey}
-                placeholder="key"
-                aria-label="Attribute to look in"
-              />
-            {/if}
-            <input
-              type="search"
-              bind:this={findInput}
-              bind:value={findPattern}
-              placeholder="text, or a pattern with * and ?"
-              aria-label="Find"
-              onkeydown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  stepFound(e.shiftKey ? -1 : 1);
-                }
-              }}
-            />
-          </div>
-          <label class="small">
-            <input
-              type="checkbox"
-              bind:checked={findInSelection}
-              disabled={!selection}
-            />
-            Only in the selection
-          </label>
-          <p class="small findcount" aria-live="polite">
-            {found.length === 0
-              ? findPattern.trim() || findKey.trim()
-                ? "Nothing found."
-                : "Type what to find."
-              : `${found.length} found${found.length > foundIds.size ? `, ${found.length - foundIds.size} of them inside other objects` : ""}.`}
-            {#if found.length}
-              <button onclick={() => stepFound(-1)} title="Shift+F3">
-                Previous
-              </button>
-              <button onclick={() => stepFound(1)} title="F3 or Enter">
-                Next
-              </button>
-            {/if}
-          </p>
-          {#if found.length}
-            <ul class="found" use:listKeys>
-              {#each found.slice(0, 500) as f, i (i)}
-                <li>
-                  <button
-                    onclick={() => {
-                      foundAt = i;
-                      showProblem(f);
-                    }}
-                  >
-                    <span class="where">{f.x}, {f.y}</span>
-                    {f.arch}{#if f.item}<span class="muted">
-                        (inside {view?.objects[f.object]?.arch})
-                      </span>{/if}
-                  </button>
-                </li>
-              {/each}
-            </ul>
-          {/if}
-          {#if !readonly && foundIds.size}
-            <h4>Replace the {foundIds.size} on the map</h4>
-            <div class="findrow">
-              <select bind:value={replaceWith} aria-label="Replace with">
-                <option value="brush">
-                  with the brush{brushName ? ` (${brushName})` : ""}
-                </option>
-                <option value="clipboard">with the clipboard</option>
-                <option value="nothing">with nothing (delete)</option>
-              </select>
-              <label class="small">
-                <input
-                  type="number"
-                  min="1"
-                  max="100"
-                  bind:value={replaceDensity}
-                  aria-label="Density in percent"
-                />%
-              </label>
-              <button onclick={replaceAll}>Replace</button>
-            </div>
-            <h4>Set an attribute on the {foundIds.size}</h4>
-            <div class="findrow">
-              <input
-                class="key"
-                bind:value={setKey}
-                placeholder="key"
-                aria-label="Attribute to set"
-              />
-              <input
-                bind:value={setValue}
-                placeholder="value (empty: take it away)"
-                aria-label="Value to set"
-                onkeydown={(e) => e.key === "Enter" && setOnFound()}
-              />
-              <button onclick={setOnFound}>Set</button>
-            </div>
-          {/if}
-        </section>
-      {/if}
+      <FindPanel
+        bind:this={findPanel}
+        objects={view?.objects ?? null}
+        {index}
+        {selection}
+        {readonly}
+        {brushName}
+        ongo={showProblem}
+        onflash={flash}
+        onclose={() => canvasRef?.focusMap()}
+        onreplace={replaceAll}
+        onset={setOnFound}
+      />
       {#if !readonly}
         <section class="brushes">
           <BrushPanel
@@ -4275,62 +3999,6 @@
     display: flex;
     flex-direction: column;
     gap: 12px;
-  }
-  .find h3 {
-    display: flex;
-    justify-content: space-between;
-  }
-  .findrow {
-    display: flex;
-    gap: 4px;
-    align-items: center;
-    margin: 4px 0;
-  }
-  .findrow input:not([type="number"]):not([type="checkbox"]) {
-    flex: 1;
-    min-width: 0;
-  }
-  .findrow input.key {
-    flex: 0 1 90px;
-  }
-  .findrow input[type="number"] {
-    width: 4em;
-  }
-  .find h4 {
-    font-size: 12px;
-    margin: 8px 0 2px;
-  }
-  .findcount {
-    margin: 4px 0;
-    display: flex;
-    gap: 6px;
-    align-items: center;
-    flex-wrap: wrap;
-  }
-  .found {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    max-height: 160px;
-    overflow: auto;
-  }
-  .found button {
-    display: flex;
-    gap: 6px;
-    width: 100%;
-    text-align: left;
-    border: 0;
-    background: none;
-    padding: 2px 6px;
-    font-size: 12px;
-    color: inherit;
-  }
-  .found button:hover,
-  .found button:focus-visible {
-    background: var(--bg);
-  }
-  .found .where {
-    color: var(--muted);
   }
   .problems ul {
     list-style: none;

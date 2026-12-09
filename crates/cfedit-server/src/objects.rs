@@ -8,7 +8,7 @@
 //! The server keeps each definition as opaque JSON; the editor knows its
 //! shape.
 
-use crate::api::{ApiError, ApiResult, SharedState, bad_request};
+use crate::api::{ApiError, ApiResult, SharedState};
 use crate::auth::CurrentUser;
 use axum::{
     Json, Router,
@@ -95,7 +95,7 @@ async fn list(
     if let Some(k) = &q.kind
         && !KINDS.contains(&k.as_str())
     {
-        return Err(bad_request("unknown kind"));
+        return Err(ApiError::bad_request("unknown kind"));
     }
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT o.id, o.owner_id, u.display_name AS owner, o.kind, o.name, \
@@ -129,7 +129,7 @@ async fn load(state: &SharedState, user: &CurrentUser, id: i64) -> ApiResult<Edi
     .bind(user.id)
     .fetch_optional(&state.store.pool)
     .await?;
-    let row = row.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such editor object"))?;
+    let row = row.ok_or_else(|| ApiError::not_found("no such editor object"))?;
     EditorObject::from_row(row, user.id)
 }
 
@@ -152,7 +152,9 @@ struct NewObject {
 
 fn check(name: &str, data: &RawValue) -> ApiResult<()> {
     if name.trim().is_empty() || name.len() > MAX_NAME {
-        return Err(bad_request("the name must be 1 to 200 characters"));
+        return Err(ApiError::bad_request(
+            "the name must be 1 to 200 characters",
+        ));
     }
     if data.get().len() > MAX_DATA {
         return Err(ApiError::new(
@@ -161,7 +163,7 @@ fn check(name: &str, data: &RawValue) -> ApiResult<()> {
         ));
     }
     if !data.get().trim_start().starts_with('{') {
-        return Err(bad_request("data must be a JSON object"));
+        return Err(ApiError::bad_request("data must be a JSON object"));
     }
     Ok(())
 }
@@ -172,7 +174,7 @@ async fn create(
     Json(o): Json<NewObject>,
 ) -> ApiResult<(StatusCode, Json<EditorObject>)> {
     if !KINDS.contains(&o.kind.as_str()) {
-        return Err(bad_request("unknown kind"));
+        return Err(ApiError::bad_request("unknown kind"));
     }
     check(&o.name, &o.data)?;
     let id: i64 = sqlx::query_scalar(
@@ -207,8 +209,7 @@ async fn update(
     check(&u.name, &u.data)?;
     let current = load(&state, &user, id).await?;
     if !current.mine && !user.is_admin {
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
+        return Err(ApiError::forbidden(
             "only the owner can change this; make a copy instead",
         ));
     }
@@ -225,8 +226,7 @@ async fn update(
     .execute(&state.store.pool)
     .await?;
     if done.rows_affected() == 0 {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
+        return Err(ApiError::conflict(
             "it was changed elsewhere; reload it and try again",
         ));
     }
@@ -240,10 +240,7 @@ async fn remove(
 ) -> ApiResult<StatusCode> {
     let current = load(&state, &user, id).await?;
     if !current.mine && !user.is_admin {
-        return Err(ApiError::new(
-            StatusCode::FORBIDDEN,
-            "only the owner can delete this",
-        ));
+        return Err(ApiError::forbidden("only the owner can delete this"));
     }
     // Only marked, so it can be restored; objects marked over a day ago
     // are purged now (and hourly).
@@ -286,10 +283,7 @@ async fn restore(
     .execute(&state.store.pool)
     .await?;
     if done.rows_affected() == 0 {
-        return Err(ApiError::new(
-            StatusCode::NOT_FOUND,
-            "nothing deleted to restore",
-        ));
+        return Err(ApiError::not_found("nothing deleted to restore"));
     }
     Ok(Json(load(&state, &user, id).await?))
 }

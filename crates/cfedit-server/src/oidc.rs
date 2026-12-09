@@ -30,7 +30,7 @@
 //! stored like the others, under GitHub's address as the issuer and the
 //! numeric user id as the subject.
 
-use crate::api::{ApiError, ApiResult, SharedState, bad_request};
+use crate::api::{ApiError, ApiResult, SharedState};
 use crate::audit;
 use crate::auth::{self, CurrentUser};
 use crate::config::{FirstSignIn, OidcConfig, ProviderKind};
@@ -210,7 +210,7 @@ impl Oidc {
         self.providers
             .iter()
             .position(|p| p.config.id == id)
-            .ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such sign-in provider"))
+            .ok_or_else(|| ApiError::not_found("no such sign-in provider"))
     }
 
     fn put(&self, flow: Flow) -> ApiResult<String> {
@@ -692,7 +692,7 @@ async fn start_link(
     Json(req): Json<StartLink>,
 ) -> ApiResult<Response> {
     if user.session.is_none() {
-        return Err(bad_request("sign in to link an account"));
+        return Err(ApiError::bad_request("sign in to link an account"));
     }
     auth::require_fresh(&user)?;
     let i = state.oidc.find(&req.provider)?;
@@ -1236,7 +1236,7 @@ async fn remove(
     Path(id): Path<i64>,
 ) -> ApiResult<StatusCode> {
     if user.session.is_none() {
-        return Err(bad_request("sign in to manage linked accounts"));
+        return Err(ApiError::bad_request("sign in to manage linked accounts"));
     }
     auth::require_fresh(&user)?;
     let mut tx = state.store.pool.begin().await?;
@@ -1246,8 +1246,7 @@ async fn remove(
             .bind(user.id)
             .fetch_optional(&mut *tx)
             .await?;
-    let provider =
-        provider.ok_or_else(|| ApiError::new(StatusCode::NOT_FOUND, "no such linked account"))?;
+    let provider = provider.ok_or_else(|| ApiError::not_found("no such linked account"))?;
     let others: bool = sqlx::query_scalar(
         "SELECT password_hash IS NOT NULL \
          OR EXISTS (SELECT 1 FROM passkey WHERE user_id = user.id) \
@@ -1259,8 +1258,7 @@ async fn remove(
     .fetch_one(&mut *tx)
     .await?;
     if !others {
-        return Err(ApiError::new(
-            StatusCode::CONFLICT,
+        return Err(ApiError::conflict(
             "this is your only way to sign in; set a password or add a passkey first",
         ));
     }
