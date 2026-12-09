@@ -81,3 +81,6 @@ export const ERASE_MODES: [EraseMode, string][] = [
   ["tile", "Everything on the tile"],
   ...LAYERS.map((l): [EraseMode, string] => [l, `Only ${LAYER_NAMES[l]}`]),
 ];
+
+/** What the wand compares: the same arch, shape or random group, or type. */
+export type WandMode = "arch" | "group" | "type";

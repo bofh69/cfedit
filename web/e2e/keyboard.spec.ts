@@ -637,6 +637,9 @@ test("the map overview lists exits; X goes from one to the next", async ({
   await openCopy(page, "overview", info.project.name);
   const overview = page.locator("section.overview");
   const tiles = page.locator(".tiles h3");
+  // The checks' warnings push the overview down when they come; wait for
+  // them, so a click does not land where a row was a moment before.
+  await expect(page.locator(".problems h3")).toContainText("2 warnings");
   await overview.getByRole("button", { name: /^Exits/ }).click();
   await expect(overview.getByRole("button", { name: /^Exits/ })).toContainText(
     "2",

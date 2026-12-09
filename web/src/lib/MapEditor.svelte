@@ -8,8 +8,6 @@
 
 <script lang="ts">
   import BrushPanel from "./BrushPanel.svelte";
-  import IconButton from "./IconButton.svelte";
-  import ObjectForm from "./ObjectForm.svelte";
   import MapCanvas from "./MapCanvas.svelte";
   import MapOverview from "./MapOverview.svelte";
   import { exits } from "./overview";
@@ -19,22 +17,19 @@
     type Replacement,
   } from "./find";
   import FindPanel, { type ReplaceWith } from "./FindPanel.svelte";
+  import ObjectPanel from "./ObjectPanel.svelte";
+  import InventoryBox from "./InventoryBox.svelte";
+  import MapProperties from "./MapProperties.svelte";
+  import ContentTypeBar from "./ContentTypeBar.svelte";
+  import ProblemList from "./ProblemList.svelte";
+  import TileStack from "./TileStack.svelte";
+  import ShrinkDialog from "./ShrinkDialog.svelte";
   import Splitter from "./Splitter.svelte";
-  import {
-    inDialog,
-    inField,
-    keepFocus,
-    listKeys,
-    onButton,
-    tableKeys,
-  } from "./keys";
+  import { inDialog, inField, onButton } from "./keys";
   import { useShortcuts } from "./shortcuts.svelte";
   import { useCommands, type Command } from "./commands.svelte";
   import { typedTile } from "./palette";
-  import ViewMenu from "./ViewMenu.svelte";
   import ExitFixDialog from "./ExitFixDialog.svelte";
-  import MapShape from "./MapShape.svelte";
-  import { suggestedDifficulty } from "./difficulty";
   import {
     fixesByFile,
     fixExitsInto,
@@ -43,13 +38,7 @@
     type TileMove,
   } from "./exitfix";
   import { isTiled } from "./neighbours";
-  import {
-    copyOverlay,
-    exitsInto,
-    faceUrl,
-    saveCopyOverlay,
-    type ArchIndex,
-  } from "./api";
+  import { exitsInto, faceUrl, type ArchIndex } from "./api";
   import {
     buildProblem,
     byTile,
@@ -61,7 +50,6 @@
     placeTiles,
     region,
     snapshot,
-    type Cell,
     type ContentType,
     type Example,
     type Overlay,
@@ -157,13 +145,22 @@
   import { marksOf, summaryOf, useChecks } from "./checks.svelte";
   import { tabContext } from "./tabs.svelte";
   import { UndoHistory } from "./history.svelte";
-  import { BRUSH_SIZES, ERASE_MODES, TOOLS, type Tool } from "./maptools";
   import {
-    loadStringList,
-    loadString,
-    saveString,
-    saveStringList,
-  } from "./storage";
+    CLEAR_TYPE,
+    TypeOverlay,
+    cellsToGenerate,
+    overlayMarks,
+    overlayTilesIn,
+  } from "./typeoverlay.svelte";
+  import {
+    BRUSH_SIZES,
+    ERASE_MODES,
+    TOOLS,
+    type Tool,
+    type WandMode,
+  } from "./maptools";
+  import MapToolbar from "./MapToolbar.svelte";
+  import { loadStringList, saveStringList } from "./storage";
 
   let {
     text,
@@ -216,12 +213,7 @@
    */
   let stopAtWalls = $state(true);
   let brush = $state<Brush | null>(null);
-  /** How the selected object's attributes are shown; kept per browser. */
-  let attrView = $state<"form" | "raw">(
-    loadString("cfedit.attrView") === "raw" ? "raw" : "form",
-  );
-  $effect(() => saveString("cfedit.attrView", attrView));
-  let wandMode = $state<"arch" | "group" | "type">("arch");
+  let wandMode = $state<WandMode>("arch");
   let wandContiguous = $state(true);
   /** The selection when a Shift or Ctrl drag started, to add to or cut from. */
   let baseSelection: Rect | null = null;
@@ -389,22 +381,6 @@
     fillLayer = floors ? "floor" : "top";
   });
 
-  /** Whether the toolbar was last used with the mouse, not the keyboard. */
-  let toolbarPointer = false;
-  /**
-   * After a tool, a button, a checkbox or a choice in a dropdown on the
-   * toolbar is used with the mouse, the map takes the keys again: Space,
-   * Enter and the letters are then the map's, not the control's. From the
-   * keyboard the focus stays on the toolbar. The View menu keeps it.
-   */
-  function toolbarToMap(e: Event) {
-    const t = e.target;
-    if (!toolbarPointer || !(t instanceof Element) || t.closest(".menu"))
-      return;
-    toolbarPointer = false;
-    canvasRef?.focusMap(true);
-  }
-
   /** Steps the brush size up or down through the sizes on offer. */
   function stepBrushSize(dir: 1 | -1) {
     const i = BRUSH_SIZES.indexOf(brushSize);
@@ -542,11 +518,13 @@
   // ── Content-type overlay ──────────────────────────────────────────
   // What content type each tile is painted with. It belongs to the copy
   // (saved on the server, never in the map file).
-  let overlay = $state.raw<Overlay>({ cells: {} });
-  let overlayLoaded = false;
-  let showTypes = $state(true);
-  /** Cells generation could not fill, marked on the map. */
-  let failed = $state.raw<{ x: number; y: number }[]>([]);
+  const overlay = new TypeOverlay(
+    () => (readonly ? undefined : copyId),
+    (message) => (notice = message),
+  );
+  $effect(() => overlay.load(copyId));
+  // Save what is still waiting when the editor goes away.
+  $effect(() => () => overlay.flush());
 
   // ── Checks ────────────────────────────────────────────────────────
   const checks = useChecks(() =>
@@ -701,53 +679,6 @@
   /** Whether the last edit was a Generate, which Re-roll redoes. */
   let generated = $state<MapDocument | null>(null);
 
-  $effect(() => {
-    const id = copyId;
-    overlayLoaded = false;
-    overlay = { cells: {} };
-    if (id === undefined) return;
-    let live = true;
-    copyOverlay(id)
-      .then((o) => {
-        if (!live) return;
-        const { cells, locked } = o as Partial<Overlay>;
-        overlay = {
-          cells: cells && typeof cells === "object" ? cells : {},
-          locked: locked && typeof locked === "object" ? locked : {},
-        };
-        overlayLoaded = true;
-      })
-      .catch((e: Error) => {
-        if (live) notice = `Could not load the content types: ${e.message}`;
-      });
-    return () => {
-      live = false;
-    };
-  });
-
-  // Save the overlay a moment after it stops changing.
-  let saveTimer: ReturnType<typeof setTimeout> | undefined;
-  let pendingSave: (() => void) | null = null;
-  function overlayChanged(next: Overlay) {
-    overlay = next;
-    failed = [];
-    const id = copyId;
-    if (id === undefined || readonly || !overlayLoaded) return;
-    clearTimeout(saveTimer);
-    pendingSave = () => {
-      pendingSave = null;
-      saveCopyOverlay(id, next).catch(
-        (e: Error) =>
-          (notice = `Could not save the content types: ${e.message}`),
-      );
-    };
-    saveTimer = setTimeout(() => pendingSave?.(), 600);
-  }
-  $effect(() => () => {
-    clearTimeout(saveTimer);
-    pendingSave?.();
-  });
-
   const contentTypes = $derived(
     library.objects.filter((o) => o.kind === "content"),
   );
@@ -759,58 +690,9 @@
       ]),
     ),
   );
-  const paintedCount = $derived(Object.keys(overlay.cells).length);
-  const lockedCount = $derived(Object.keys(overlay.locked ?? {}).length);
-  const overlayTiles = $derived.by(() => {
-    if (!showTypes) return [];
-    const at = new Map<
-      string,
-      { x: number; y: number; colour?: string; locked?: boolean }
-    >();
-    const tile = (k: string) => {
-      let t = at.get(k);
-      if (!t) {
-        const [x, y] = k.split(",").map(Number) as [number, number];
-        at.set(k, (t = { x, y }));
-      }
-      return t;
-    };
-    for (const [k, id] of Object.entries(overlay.cells)) {
-      const t = types.get(id);
-      if (t) tile(k).colour = t.colour;
-    }
-    for (const k of Object.keys(overlay.locked ?? {})) tile(k).locked = true;
-    return [...at.values()];
-  });
-
-  /**
-   * Paints a content type on tiles; id 0 takes types and locks off, and
-   * id -1 locks the tiles.
-   */
-  function paintTypes(tiles: { x: number; y: number }[], id: number) {
-    const cells = { ...overlay.cells };
-    const locked = { ...overlay.locked };
-    let changed = false;
-    for (const { x, y } of tiles) {
-      const k = `${x},${y}`;
-      if (id === 0) {
-        if (k in cells || k in locked) {
-          delete cells[k];
-          delete locked[k];
-          changed = true;
-        }
-      } else if (id === -1) {
-        if (!(k in locked)) {
-          locked[k] = 1;
-          changed = true;
-        }
-      } else if (cells[k] !== id) {
-        cells[k] = id;
-        changed = true;
-      }
-    }
-    if (changed) overlayChanged({ cells, locked });
-  }
+  const overlayTiles = $derived(
+    overlay.show ? overlayMarks(overlay.value, types) : [],
+  );
 
   /** Fills the area like the Fill tool would, on the overlay. */
   function fillTypes(x: number, y: number, id: number) {
@@ -821,9 +703,9 @@
       const c = cellOf(here, index);
       const what =
         fillLayer === "floor" ? c.floor.join("|") : (here.at(-1)?.arch ?? "");
-      return `${what}#${overlay.cells[`${tx},${ty}`] ?? ""}`;
+      return `${what}#${overlay.value.cells[`${tx},${ty}`] ?? ""}`;
     };
-    paintTypes(region(view.width, view.height, x, y, key), id);
+    overlay.paint(region(view.width, view.height, x, y, key), id);
   }
 
   /** Arches in groups count as their group in examples. */
@@ -838,21 +720,17 @@
   async function generate() {
     if (!doc || !view || generating) return;
     notice = null;
-    failed = [];
-    const locked = overlay.locked ?? {};
-    let cells: Cell[] = Object.entries(overlay.cells).flatMap(([k, type]) => {
-      // Locked tiles stay as they are, and constrain their neighbours.
-      if (!types.has(type) || k in locked) return [];
-      const [x, y] = k.split(",").map(Number) as [number, number];
-      if (x >= view.width || y >= view.height) return [];
-      return [{ x, y, type }];
-    });
-    const sel = selection;
-    if (sel && cells.some((c) => inRect(sel, c.x, c.y)))
-      cells = cells.filter((c) => inRect(sel, c.x, c.y));
+    overlay.failed = [];
+    const cells = cellsToGenerate(
+      overlay.value,
+      types,
+      view.width,
+      view.height,
+      selection,
+    );
     if (cells.length === 0) {
       notice =
-        lockedCount > 0 && paintedCount > 0
+        overlay.locked > 0 && overlay.painted > 0
           ? "Every painted tile is locked; unlock some to generate them."
           : "Paint content types on the map first (Types tab), then Generate.";
       return;
@@ -878,7 +756,7 @@
     );
     if ("error" in built) {
       notice = `${built.error} (tile ${built.x}, ${built.y})`;
-      failed = [{ x: built.x, y: built.y }];
+      overlay.failed = [{ x: built.x, y: built.y }];
       return;
     }
     const seed = (Math.random() * 2 ** 32) >>> 0;
@@ -899,7 +777,7 @@
     if (!outcome.ok) {
       const c = cells[outcome.cell]!;
       const from = outcome.from >= 0 ? cells[outcome.from] : undefined;
-      failed = [c];
+      overlay.failed = [c];
       notice =
         `Could not fill tile ${c.x}, ${c.y}` +
         (from
@@ -931,26 +809,12 @@
     await generate();
   }
 
+  /** Takes types and locks off the selection, or off the whole map. */
   function clearOverlay() {
-    const sel = selection;
-    if (sel) {
-      const tiles = [
-        ...new Set([
-          ...Object.keys(overlay.cells),
-          ...Object.keys(overlay.locked ?? {}),
-        ]),
-      ]
-        .map((k) => k.split(",").map(Number) as [number, number])
-        .filter(([x, y]) => inRect(sel, x, y))
-        .map(([x, y]) => ({ x, y }));
-      if (tiles.length > 0) {
-        const was = overlay;
-        paintTypes(tiles, 0);
-        return commit(doc!, was);
-      }
-    }
-    const was = overlay;
-    overlayChanged({ cells: {}, locked: {} });
+    const was = overlay.value;
+    const tiles = selection ? overlayTilesIn(was, selection) : [];
+    if (tiles.length > 0) overlay.paint(tiles, CLEAR_TYPE);
+    else overlay.set({ cells: {}, locked: {} });
     commit(doc!, was);
   }
 
@@ -958,7 +822,14 @@
   async function saveExample() {
     if (!doc || !view || !selection) return;
     const sel = selection;
-    const ex = snapshot(doc, sel, overlay, view.width, view.height, index);
+    const ex = snapshot(
+      doc,
+      sel,
+      overlay.value,
+      view.width,
+      view.height,
+      index,
+    );
     if (!ex.cells.some((c) => c.label !== null && types.has(c.label))) {
       notice =
         "Paint content types on the tiles of the selection first: they say what the tiles are an example of.";
@@ -1151,12 +1022,12 @@
    */
   function commit(
     before: MapDocument,
-    overlayBefore: Overlay = overlay,
+    overlayBefore: Overlay = overlay.value,
     selectionBefore: Rect | null = selection,
   ) {
     lastRoll = pendingRoll;
     pendingRoll = null;
-    if (!doc || (doc === before && overlay === overlayBefore)) {
+    if (!doc || (doc === before && overlay.value === overlayBefore)) {
       lastRoll = null;
       return;
     }
@@ -1191,7 +1062,7 @@
       selection = step.selection;
       select(null);
     }
-    if (step.overlay !== overlay) overlayChanged(step.overlay);
+    if (step.overlay !== overlay.value) overlay.set(step.overlay);
     if (changed) emit();
   }
 
@@ -1207,7 +1078,9 @@
    * palette change itself, or the map's state now to come back to.
    */
   function swapStep(step: Step): Step {
-    return isPalette(step) || !doc ? step : { doc, overlay, selection };
+    return isPalette(step) || !doc
+      ? step
+      : { doc, overlay: overlay.value, selection };
   }
 
   function undoStep() {
@@ -1242,7 +1115,7 @@
       // A click moves the keyboard's cursor too, once it is shown.
       if (keyTile) keyTile = { x, y };
       strokeStart = doc;
-      strokeOverlay = overlay;
+      strokeOverlay = overlay.value;
       strokeSelection = selection;
       staleNotice = notice;
       strokeRandom = rng((Math.random() * 2 ** 32) >>> 0);
@@ -1353,7 +1226,7 @@
       const tiles = brushTiles(x, y, brushSize, view.width, view.height);
       if (brush?.kind === "content" && (e.button === 2 || tool === "erase")) {
         // With a content type chosen, erasing takes types off tiles.
-        paintTypes(tiles, 0);
+        overlay.paint(tiles, CLEAR_TYPE);
       } else if (e.button === 2 || tool === "erase") {
         const mode = e.shift ? "tile" : eraseMode;
         const g = shapeOf(brush);
@@ -1371,7 +1244,7 @@
         }
       } else if (tool === "paint") {
         if (brush?.kind === "prefab") paintWithBrush(x, y, e.kind === "down");
-        else if (brush?.kind === "content") paintTypes(tiles, brush.id);
+        else if (brush?.kind === "content") overlay.paint(tiles, brush.id);
         else
           tiles.forEach((t, i) =>
             paintWithBrush(t.x, t.y, e.kind === "down" && i === 0),
@@ -1400,7 +1273,7 @@
       return;
     }
     if (b.kind === "content") {
-      paintTypes([{ x, y }], b.id);
+      overlay.paint([{ x, y }], b.id);
     } else if (b.kind === "arch") {
       doc = paint(doc, b.arch, x, y, index);
     } else if (b.kind === "random") {
@@ -1493,7 +1366,7 @@
       for (const t of edge) paintWithBrush(t.x, t.y, false);
       if (!inside || inner.length === 0 || !doc) return;
       if (typeof inside === "object" && "content" in inside) {
-        paintTypes(inner, inside.content);
+        overlay.paint(inner, inside.content);
         return;
       }
       for (const t of inner) {
@@ -2117,20 +1990,18 @@
     if (chosen.has(o.id)) select(null);
   }
 
-  let newKey = $state("");
-  let newValue = $state("");
-  function addAttr(o: MapObject) {
-    const key = newKey.trim();
+  /** Adds an attribute typed in the raw view; false when it is refused. */
+  function addAttr(o: MapObject, key: string, value: string): boolean {
     if (!ATTR_NAME.test(key)) {
       notice = "Attribute names are letters, digits and _.";
-      return;
+      return false;
     }
     if (key === "x" || key === "y") {
       notice = "x and y are where the object is: move it with the Move tool.";
-      return;
+      return false;
     }
-    setAttr(o, key, newValue.trim());
-    newKey = newValue = "";
+    setAttr(o, key, value);
+    return true;
   }
 
   function setHeader(key: string, value: string) {
@@ -2184,11 +2055,6 @@
     /** How many objects go, for each start. */
     losses: number[];
   } | null>(null);
-  let shrinkDialog: HTMLDialogElement | undefined = $state();
-  $effect(() => {
-    if (shrinking && shrinkDialog && !shrinkDialog.open)
-      shrinkDialog.showModal();
-  });
 
   /** The part of the map that stays, shown on the map while asking. */
   const shrinkRect = $derived.by((): Rect | null => {
@@ -2299,7 +2165,6 @@
   function closeShrink(apply: boolean) {
     const s = shrinking;
     shrinking = null;
-    shrinkDialog?.close();
     if (apply && s) crop(s.axis, s.size, s.start);
     else headerKey++;
     // The size field was drawn anew (or the map changed): give it focus
@@ -2553,7 +2418,10 @@
             title: "Map editor: content types",
             keys:
               readonly ||
-              !(paintedCount + lockedCount > 0 || brush?.kind === "content")
+              !(
+                overlay.painted + overlay.locked > 0 ||
+                brush?.kind === "content"
+              )
                 ? []
                 : [
                     ["Shift+G", "Generate"],
@@ -2691,7 +2559,7 @@
       out.push(
         c("Fill from the cursor or the selection", fillFromKeys, "Shift+F"),
       );
-      if (paintedCount + lockedCount > 0 || brush?.kind === "content")
+      if (overlay.painted + overlay.locked > 0 || brush?.kind === "content")
         out.push(
           c("Generate", () => command("G"), "Shift+G"),
           c("Re-roll what was generated", () => command("R"), "Shift+R"),
@@ -2743,7 +2611,8 @@
    */
   function command(key: string): boolean {
     const sel = !!selection;
-    const types = paintedCount + lockedCount > 0 || brush?.kind === "content";
+    const types =
+      overlay.painted + overlay.locked > 0 || brush?.kind === "content";
     switch (key) {
       case "H":
         if (sel) turnSelection("flipX");
@@ -2761,7 +2630,7 @@
         if (sel) void saveExample();
         return sel;
       case "G":
-        if (types && paintedCount > 0) void generate();
+        if (types && overlay.painted > 0) void generate();
         return types;
       case "R":
         if (generated && generated === doc) void regenerate();
@@ -2770,7 +2639,7 @@
         if (types) clearOverlay();
         return types;
       case "S":
-        if (types) showTypes = !showTypes;
+        if (types) overlay.show = !overlay.show;
         return types;
       case "W":
         setExitToDestination();
@@ -2926,143 +2795,7 @@
       }
     }
   }
-
-  const header = (key: string) =>
-    view?.header.find(([k]) => k === key)?.[1] ?? "";
 </script>
-
-{#snippet blockEditor(o: MapObject, key: string, label: string, about: string)}
-  {@const text = o.block(key)}
-  {#if text !== undefined || !readonly}
-    <details
-      class="block"
-      open={text !== undefined && key !== "lore" && key !== "maplore"}
-    >
-      <summary title={about}>
-        {label}
-        <span class="muted small">
-          {text === undefined
-            ? "none"
-            : `${text.split("\n").length} line${text.includes("\n") ? "s" : ""}`}
-        </span>
-      </summary>
-      <textarea
-        rows={Math.min(12, Math.max(3, (text ?? "").split("\n").length + 1))}
-        value={text ?? ""}
-        {readonly}
-        placeholder={about}
-        spellcheck="true"
-        aria-label={label}
-        aria-invalid={blockError?.id === o.id && blockError.key === key}
-        onchange={(e) => setBlock(o, key, e.currentTarget.value)}></textarea>
-      {#if blockError?.id === o.id && blockError.key === key}
-        <p class="error small">Not saved: {blockError.message}</p>
-      {/if}
-      <p class="muted small">
-        Saved to the map when you leave the box; empty removes it.
-      </p>
-    </details>
-  {/if}
-{/snippet}
-
-{#snippet invTree(o: MapObject, base: number[])}
-  <ul class="inv">
-    {#each o.items() as it, i (i)}
-      {@const p = [...base, i]}
-      {@const src = thumb(it.arch)}
-      {@const name = it.view.attrs.find(([k]) => k === "name")?.[1]}
-      <li>
-        <button
-          class="invrow"
-          class:selected={p.join() === itemPath.join()}
-          draggable={!readonly}
-          ondragstart={(e) => dragStart(e, { id: selectedId!, path: p })}
-          ondragover={dragOver}
-          ondrop={(e) => dropInto(e, { id: selectedId!, path: p })}
-          onclick={() => select(selectedId, p)}
-        >
-          {#if src}<img {src} alt="" />{/if}
-          {it.arch}{#if name}<span class="muted"> “{name}”</span>{/if}
-        </button>
-        {#if it.items().length}{@render invTree(it, p)}{/if}
-      </li>
-    {/each}
-  </ul>
-{/snippet}
-
-{#snippet inventory()}
-  {#if selectedObject}
-    {@const items = selectedObject.items()}
-    <div class="invbox" use:listKeys={{ items: ".invrow" }}>
-      <h4
-        ondragover={dragOver}
-        ondrop={(e) => dropInto(e, { id: selectedObject.id, path: [] })}
-        title={readonly
-          ? undefined
-          : `Drop here to put it in ${selectedObject.arch}`}
-      >
-        Inventory of {selectedObject.arch}
-        <span class="muted small">({items.length})</span>
-      </h4>
-      {#if items.length}
-        {@render invTree(selectedObject, [])}
-      {:else}
-        <p class="muted small">Empty.</p>
-      {/if}
-      {#if !readonly}
-        <div class="selbar">
-          <button
-            onclick={addBrushItem}
-            title={`Put the brush (an arch, preset or random group) into ${target?.arch}`}
-          >
-            Add the brush
-          </button>
-          {#if held}
-            <button
-              onclick={putHeldInside}
-              disabled={held.slot.id === selectedId &&
-                held.slot.path.join() === itemPath.join()}
-              title={`Put the ${held.arch} you picked up into ${target?.arch}`}
-            >
-              Put inside
-            </button>
-            {#if held.slot.path.length && tile}
-              <button
-                onclick={putHeldOnTile}
-                title={`Put the ${held.arch} you picked up on the selected tile`}
-              >
-                Put on the tile
-              </button>
-            {/if}
-            <button onclick={() => (held = null)}>Cancel</button>
-          {:else}
-            <button
-              onclick={pickUp}
-              title={`Pick up ${target?.arch} to put it inside another object or item (the keyboard's drag)`}
-            >
-              Pick up
-            </button>
-          {/if}
-          {#if itemPath.length}
-            <button onclick={() => moveItem(-1)} title="Move earlier">↑</button>
-            <button onclick={() => moveItem(1)} title="Move later">↓</button>
-            <button
-              onclick={takeOut}
-              title="Put this item on the map, on the same tile"
-            >
-              Take out
-            </button>
-          {/if}
-        </div>
-        <p class="muted small">
-          Drag items onto another item or an object in the tile list to put them
-          inside it, or onto the tile heading to put them on the map. From the
-          keyboard: Pick up, choose where it goes, then Put inside.
-        </p>
-      {/if}
-    </div>
-  {/if}
-{/snippet}
 
 <svelte:window
   {onkeydown}
@@ -3082,53 +2815,15 @@
 />
 
 {#if shrinking && view}
-  {@const cols = shrinking.axis === "x"}
-  {@const old = cols ? view.width : view.height}
-  {@const what = cols ? "column" : "row"}
-  <dialog
-    class="shrink"
-    bind:this={shrinkDialog}
-    onclose={() => shrinking && closeShrink(false)}
-    aria-labelledby="shrink-title"
-  >
-    <h2 id="shrink-title">
-      Make the map {cols ? "narrower" : "shorter"}
-    </h2>
-    <p>
-      The map has {old}
-      {what}s and gets {shrinking.size}. There are not {shrinking.cut} empty
-      {what}s at its edges, so some {what}s with objects on them go. Which
-      {what}s should stay? They are outlined on the map.
-    </p>
-    <label class="shrinkpick">
-      First {what} kept
-      <input
-        type="range"
-        min="0"
-        max={shrinking.cut}
-        bind:value={shrinking.start}
-      />
-      <input
-        type="number"
-        min="0"
-        max={shrinking.cut}
-        bind:value={shrinking.start}
-        aria-label={`First ${what} kept`}
-      />
-    </label>
-    <p class="muted">
-      Keeps {what}s {shrinking.start} to {shrinking.start + shrinking.size - 1};
-      {shrinkLoss} object{shrinkLoss === 1 ? "" : "s"} on the others will be removed.
-      The objects kept move with the map, and so does its entry point. Undo brings
-      everything back.
-    </p>
-    <div class="shrinkbuttons">
-      <button onclick={() => closeShrink(false)}>Cancel</button>
-      <button class="primary" onclick={() => closeShrink(true)}>
-        Shrink the map
-      </button>
-    </div>
-  </dialog>
+  <ShrinkDialog
+    axis={shrinking.axis}
+    old={shrinking.axis === "x" ? view.width : view.height}
+    size={shrinking.size}
+    cut={shrinking.cut}
+    bind:start={shrinking.start}
+    loss={shrinkLoss}
+    onclose={closeShrink}
+  />
 {/if}
 
 {#if exitFixing}
@@ -3148,216 +2843,41 @@
   </p>
 {:else if doc && view}
   {#if !readonly}
-    <!-- The listeners only watch how its controls are used; the controls
-         take the focus themselves, so the bar needs none. -->
-    <!-- svelte-ignore a11y_interactive_supports_focus -->
-    <div
-      class="toolbar"
-      role="toolbar"
-      aria-label="Map tools"
-      onpointerdown={() => (toolbarPointer = true)}
-      onkeydown={() => (toolbarPointer = false)}
-      onclick={(e) => {
-        // The target may be the icon inside a button.
-        const t = e.target instanceof Element ? e.target : null;
-        if (t?.closest('button, a, input[type="checkbox"]')) toolbarToMap(e);
-      }}
-      onchange={(e) => {
-        if (e.target instanceof HTMLSelectElement) toolbarToMap(e);
-      }}
-    >
-      {#each TOOLS as t (t.id)}
-        <IconButton
-          icon={t.id}
-          label={t.label}
-          shortcut={t.key.toUpperCase()}
-          hint={`${t.hint}.`}
-          active={tool === t.id}
-          onclick={() => (tool = t.id)}
-        />
-      {/each}
-      {#if tool === "wand"}
-        <label title="What the wand compares">
-          Match
-          <select bind:value={wandMode}>
-            <option value="arch">Same arch</option>
-            <option value="group">Same group</option>
-            <option value="type">Same type</option>
-          </select>
-        </label>
-        <label
-          title="Only tiles connected to the clicked one, or the whole map"
-        >
-          <input type="checkbox" bind:checked={wandContiguous} /> Connected
-        </label>
-        {#if wandContiguous}
-          <label
-            title="Walls bound the area, as for a fill. The black blocked squares never do."
-          >
-            <input type="checkbox" bind:checked={stopAtWalls} /> Stop at walls
-          </label>
-        {/if}
-      {/if}
-      {#if tool === "paint" || tool === "erase"}
-        <label
-          title="How many tiles across the brush is: a square round the tile pointed at ([ and ] change it). A prefab is always stamped once."
-        >
-          Size
-          <select bind:value={brushSize}>
-            {#each BRUSH_SIZES as n (n)}
-              <option value={n}>{n}×{n}</option>
-            {/each}
-          </select>
-        </label>
-      {/if}
-      {#if tool === "erase"}
-        <label
-          title="What the eraser takes off each tile; Shift takes everything"
-        >
-          Removes
-          <select bind:value={eraseMode}>
-            {#each ERASE_MODES as [m, label] (m)}
-              <option value={m}>{label}</option>
-            {/each}
-          </select>
-        </label>
-      {/if}
-      {#if tool === "fill"}
-        <label title="Which objects the fill replaces">
-          Layer
-          <select bind:value={fillLayer}>
-            <option value="floor">Floor</option>
-            <option value="top">Top object</option>
-          </select>
-        </label>
-        {#if fillLayer === "floor"}
-          <label
-            title="Walls bound the area, even where the floor goes on under them. Off: only the floor layer counts. The black blocked squares never stop a fill."
-          >
-            <input type="checkbox" bind:checked={stopAtWalls} /> Stop at walls
-          </label>
-        {/if}
-      {/if}
-      <span class="sep"></span>
-      <IconButton
-        icon="undo"
-        label="Undo"
-        shortcut="Ctrl+Z"
-        disabled={!history.canUndo}
-        onclick={undoStep}
-      />
-      <IconButton
-        icon="redo"
-        label="Redo"
-        shortcut="Ctrl+Shift+Z"
-        disabled={!history.canRedo}
-        onclick={redoStep}
-      />
-      {#if view}
-        <ViewMenu
-          kind="edit"
-          neighbours={!!path && isTiled(view)}
-          arches={!!index}
-        />
-      {/if}
-      {#if lastRoll}
-        <button
-          onclick={reroll}
-          title="Draw the last fill, line or rectangle again with new random picks"
-        >
-          Re-roll
-        </button>
-      {/if}
-      <span class="sep"></span>
-      <span class="current">
-        {#if brushName}
-          {@const src = arch ? thumb(arch) : null}
-          {#if src}<img {src} alt="" />{/if}
-          {#if brush && brush.kind !== "arch"}
-            <span class="muted">
-              {{
-                prefab: "prefab",
-                shape: "shape group",
-                random: "random group",
-                object: "preset",
-                content: "content type",
-              }[brush.kind]}
-            </span>
-          {/if}
-          {brushName}
-          {#if brush?.kind === "prefab"}
-            <button
-              class="mini"
-              title="Mirror the prefab left to right before stamping"
-              aria-label="Mirror the prefab left to right"
-              onclick={() => (prefabTurns = [...prefabTurns, "flipX"])}
-            >
-              ↔
-            </button>
-            <button
-              class="mini"
-              title="Mirror the prefab top to bottom before stamping"
-              aria-label="Mirror the prefab top to bottom"
-              onclick={() => (prefabTurns = [...prefabTurns, "flipY"])}
-            >
-              ↕
-            </button>
-            <button
-              class="mini"
-              title="Rotate the prefab a quarter turn clockwise before stamping"
-              aria-label="Rotate the prefab clockwise"
-              onclick={() => (prefabTurns = [...prefabTurns, "rotate"])}
-            >
-              ↻
-            </button>
-          {/if}
-        {:else}
-          <span class="muted">nothing chosen</span>
-        {/if}
-      </span>
-    </div>
-    <!-- One line of fixed height, so the map does not jump as the pointer moves. -->
-    <p class="hint" title={TOOLS.find((t) => t.id === tool)?.hint}>
-      <span class="coords">
-        {hoverTile ? `${hoverTile.x}, ${hoverTile.y}` : ""}
-      </span>
-      {TOOLS.find((t) => t.id === tool)?.hint}.
-    </p>
+    <MapToolbar
+      bind:tool
+      bind:wandMode
+      bind:wandContiguous
+      bind:stopAtWalls
+      bind:brushSize
+      bind:eraseMode
+      bind:fillLayer
+      {brush}
+      {brushName}
+      brushThumb={arch ? thumb(arch) : null}
+      canUndo={history.canUndo}
+      canRedo={history.canRedo}
+      neighbours={!!path && isTiled(view)}
+      arches={!!index}
+      canReroll={!!lastRoll}
+      {hoverTile}
+      onundo={undoStep}
+      onredo={redoStep}
+      onreroll={reroll}
+      onturnprefab={(t) => (prefabTurns = [...prefabTurns, t])}
+      onmap={() => canvasRef?.focusMap(true)}
+    />
   {/if}
-  {#if !readonly && (paintedCount + lockedCount > 0 || brush?.kind === "content")}
-    <div class="genbar" role="toolbar" aria-label="Content types">
-      <span class="muted">
-        {paintedCount} tile{paintedCount === 1 ? "" : "s"} painted with content types{lockedCount
-          ? `, ${lockedCount} locked`
-          : ""}
-      </span>
-      <button
-        onclick={generate}
-        disabled={generating || paintedCount === 0}
-        title="Fill the painted tiles (those in the selection, if any) with arches learned from the examples (Shift+G)"
-      >
-        {generating ? "Generating…" : "Generate"}
-      </button>
-      {#if generated && generated === doc}
-        <button
-          onclick={regenerate}
-          disabled={generating}
-          title="Generate the same tiles again with a new seed (Shift+R)"
-        >
-          Re-roll
-        </button>
-      {/if}
-      <button
-        onclick={clearOverlay}
-        disabled={paintedCount + lockedCount === 0}
-        title="Take content types and locks off the selection, or off the whole map (Shift+C)"
-      >
-        Clear types
-      </button>
-      <label title="Show the content types painted on the map (Shift+S)">
-        <input type="checkbox" bind:checked={showTypes} /> Show types
-      </label>
-    </div>
+  {#if !readonly && (overlay.painted + overlay.locked > 0 || brush?.kind === "content")}
+    <ContentTypeBar
+      painted={overlay.painted}
+      locked={overlay.locked}
+      {generating}
+      canRegenerate={!!generated && generated === doc}
+      bind:show={overlay.show}
+      ongenerate={generate}
+      onregenerate={regenerate}
+      onclear={clearOverlay}
+    />
   {/if}
 
   <div class="layout">
@@ -3393,7 +2913,7 @@
         {selection}
         ghost={ghost ?? shrinkRect ?? stampGhost ?? sizeGhost ?? partsGhost}
         overlay={overlayTiles}
-        marks={failed}
+        marks={overlay.failed}
         problems={problemMarks}
         inspector={false}
         heading={false}
@@ -3459,36 +2979,14 @@
         </section>
       {/if}
 
-      <section class="problems">
-        <h3>
-          Problems
-          <span class="muted small">
-            {problemSummary}
-          </span>
-        </h3>
-        {#if problems.length}
-          <ul use:listKeys>
-            {#each problems as p, i (i)}
-              <li>
-                <button
-                  class:error={p.level === "error"}
-                  onclick={() => {
-                    problemAt = i;
-                    showProblem(p);
-                  }}
-                  title="Select its tile and object (F8 goes to the next)"
-                >
-                  <span class="where">{p.x}, {p.y}</span>
-                  <span class="visually-hidden">
-                    {p.level === "error" ? "Error:" : "Warning:"}
-                  </span>
-                  {p.message}
-                </button>
-              </li>
-            {/each}
-          </ul>
-        {/if}
-      </section>
+      <ProblemList
+        {problems}
+        summary={problemSummary}
+        onshow={(p, i) => {
+          problemAt = i;
+          showProblem(p);
+        }}
+      />
 
       <section class="tiles">
         <h3
@@ -3564,59 +3062,16 @@
         {:else if stack.length === 0}
           <p class="muted">Empty</p>
         {:else}
-          <ol
-            class="stack"
-            aria-label="Objects on the tile, top first"
-            use:listKeys
-          >
-            {#each stack as o (o.id)}
-              {@const src = thumb(o.arch)}
-              <li>
-                <button
-                  class:selected={chosen.has(o.id)}
-                  aria-pressed={chosen.has(o.id)}
-                  onclick={(e) => chooseInStack(o.id, e)}
-                  onkeydown={(e) => {
-                    // Ctrl or Shift with Enter or Space, as with a click.
-                    if (
-                      (e.key === "Enter" || e.key === " ") &&
-                      (e.ctrlKey || e.metaKey || e.shiftKey)
-                    ) {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      chooseInStack(o.id, e);
-                    }
-                  }}
-                  draggable={!readonly}
-                  ondragstart={(e) => dragStart(e, { id: o.id, path: [] })}
-                  ondragover={dragOver}
-                  ondrop={(e) => dropInto(e, { id: o.id, path: [] })}
-                  title={readonly
-                    ? undefined
-                    : "Drag onto another object here to put it inside, or onto a palette to add it"}
-                >
-                  {#if src}<img {src} alt="" />{/if}
-                  {o.arch}
-                </button>
-              </li>
-            {/each}
-          </ol>
-          <p class="muted small stackfoot">
-            <span>
-              Top first. Ctrl+click (or Ctrl+Enter) chooses more, Shift+click
-              (Shift+Enter) a run.
-              {#if several}{several.size} chosen.{/if}
-            </span>
-            {#if stack.length > 1}
-              <button
-                class="link"
-                onclick={() => chooseSet(new Set(stack.map((o) => o.id)))}
-                disabled={chosen.size === stack.length}
-              >
-                Choose all
-              </button>
-            {/if}
-          </p>
+          <TileStack
+            {stack}
+            {chosen}
+            {several}
+            {readonly}
+            {thumb}
+            drag={{ start: dragStart, over: dragOver, drop: dropInto }}
+            onchoose={chooseInStack}
+            onchooseall={() => chooseSet(new Set(stack.map((o) => o.id)))}
+          />
         {/if}
         {#if tile && path}
           <div class="exitbar">
@@ -3682,251 +3137,56 @@
       {/if}
 
       {#if selectedObject && target}
-        <section class="object">
-          <div class="objhead">
-            <h3 class="trail">
-              {#if trail.length}
-                <button class="link" onclick={() => select(selectedId)}>
-                  {selectedObject.arch}
-                </button>
-                {#each trail as t, i (i)}
-                  ›
-                  {#if i < trail.length - 1}
-                    <button
-                      class="link"
-                      onclick={() => select(selectedId, t.path)}
-                    >
-                      {t.arch}
-                    </button>
-                  {:else}{t.arch}{/if}
-                {/each}
-              {:else}{target.arch}{/if}
-            </h3>
-            <div
-              class="seg"
-              role="group"
-              aria-label="Attribute view"
-              use:listKeys={{ grid: true }}
-            >
-              <button
-                aria-pressed={attrView === "form"}
-                onclick={() => (attrView = "form")}
-              >
-                Form
-              </button>
-              <button
-                aria-pressed={attrView === "raw"}
-                onclick={() => (attrView = "raw")}
-              >
-                Raw
-              </button>
-            </div>
-          </div>
-          {#if attrView === "form"}
-            <ObjectForm
-              object={target}
-              {index}
-              {readonly}
-              onset={(k, v) => setAttr(target, k, v)}
-            />
-          {:else}
-            <table
-              use:tableKeys
-              class="attrs"
-              use:keepFocus={'button[aria-label^="Remove"]'}
-            >
-              <tbody>
-                {#each target.view.attrs as [k, v], i (i)}
-                  <tr>
-                    <th>{k}</th>
-                    <td>
-                      <input
-                        value={v}
-                        {readonly}
-                        aria-label={k}
-                        onchange={(e) =>
-                          setAttr(target, k, e.currentTarget.value)}
-                      />
-                    </td>
-                    <td>
-                      {#if !readonly}
-                        <button
-                          class="link"
-                          onclick={() => setAttr(target, k, null)}
-                          title="Remove"
-                          aria-label={`Remove ${k}`}
-                        >
-                          ✕
-                        </button>
-                      {/if}
-                    </td>
-                  </tr>
-                {/each}
-                {#if !readonly}
-                  <tr>
-                    <td>
-                      <input
-                        placeholder="attribute"
-                        bind:value={newKey}
-                        aria-label="New attribute name"
-                      />
-                    </td>
-                    <td>
-                      <input
-                        placeholder="value"
-                        bind:value={newValue}
-                        aria-label="New attribute value"
-                        onkeydown={(e) => e.key === "Enter" && addAttr(target)}
-                      />
-                    </td>
-                    <td>
-                      <button class="link" onclick={() => addAttr(target)}>
-                        Add
-                      </button>
-                    </td>
-                  </tr>
-                {/if}
-              </tbody>
-            </table>
-          {/if}
-          {@render blockEditor(
-            target,
-            "msg",
-            "Message",
-            "What the object says or shows: a sign's text, a book's contents, or an NPC's replies (@match lines).",
-          )}
-          {@render blockEditor(
-            target,
-            "lore",
-            "Lore",
-            "Background text that players learn about the item.",
-          )}
-          {@render inventory()}
-          {#if !readonly}
-            <button class="danger" onclick={deleteTarget}>
-              {itemPath.length ? "Delete item" : "Delete object"}
-            </button>
-          {/if}
-        </section>
+        <ObjectPanel
+          object={selectedObject}
+          {target}
+          {trail}
+          {index}
+          {readonly}
+          {blockError}
+          onselect={(p) => select(selectedId, p)}
+          onsetattr={setAttr}
+          onaddattr={addAttr}
+          onsetblock={setBlock}
+          ondelete={deleteTarget}
+        >
+          <InventoryBox
+            object={selectedObject}
+            {itemPath}
+            targetArch={target.arch}
+            {held}
+            tileSelected={!!tile}
+            {readonly}
+            {thumb}
+            drag={{ start: dragStart, over: dragOver, drop: dropInto }}
+            onselect={(p) => select(selectedId, p)}
+            onadd={addBrushItem}
+            onpickup={pickUp}
+            onputinside={putHeldInside}
+            onputontile={putHeldOnTile}
+            oncancel={() => (held = null)}
+            onmove={moveItem}
+            ontakeout={takeOut}
+          />
+        </ObjectPanel>
       {/if}
 
-      <section class="mapprops">
-        <h3>Map</h3>
-        <table use:tableKeys class="attrs">
-          <tbody>
-            {#key headerKey}
-              {#each ["name", "width", "height", "region", "difficulty"] as key (key)}
-                <tr>
-                  <th>{key}</th>
-                  <td>
-                    <input
-                      value={header(key)}
-                      {readonly}
-                      aria-label={`Map ${key}`}
-                      onchange={(e) => setHeader(key, e.currentTarget.value)}
-                    />
-                  </td>
-                </tr>
-              {/each}
-            {/key}
-          </tbody>
-        </table>
-        {#if view}
-          {@const hint = suggestedDifficulty(doc, index)}
-          {@const given = Number(header("difficulty") ?? 0) || 0}
-          <p class="diffhint">
-            {#if hint.exp === 0}
-              No monsters to suggest a difficulty from.
-            {:else}
-              From its monsters ({hint.exp} exp), the game would make it difficulty
-              {hint.difficulty}{given ? "" : ", as it has none set"}.
-              {#if given !== hint.difficulty && !readonly}
-                <button
-                  class="link"
-                  onclick={() => {
-                    setHeader("difficulty", String(hint.difficulty));
-                    headerKey++;
-                  }}
-                >
-                  Use {hint.difficulty}
-                </button>
-              {/if}
-            {/if}
-          </p>
-          <MapShape
-            width={view.width}
-            height={view.height}
-            {readonly}
-            onmove={reshape}
-          />
-        {/if}
-        {#if doc.header()}
-          {@render blockEditor(
-            doc.header()!,
-            "msg",
-            "Notes",
-            "The map's own message: not shown to players; usually who made the map and when.",
-          )}
-          {@render blockEditor(
-            doc.header()!,
-            "maplore",
-            "Map lore",
-            "Lore about the map, which can turn up in books in the game.",
-          )}
-        {/if}
-      </section>
+      <MapProperties
+        {doc}
+        {view}
+        {index}
+        {readonly}
+        refresh={headerKey}
+        {blockError}
+        onsetheader={setHeader}
+        onreshape={reshape}
+        onsetblock={setBlock}
+      />
     </aside>
   </div>
 {/if}
 
 <style>
-  .toolbar {
-    display: flex;
-    gap: 4px;
-    align-items: center;
-    flex-wrap: wrap;
-  }
-  .toolbar button {
-    border: 1px solid var(--border);
-    background: var(--panel);
-    border-radius: 6px;
-    padding: 4px 10px;
-  }
-  .sep {
-    width: 12px;
-  }
-  .current {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-  }
-  .current img,
-  .stack img {
-    width: 24px;
-    height: 24px;
-    object-fit: contain;
-    image-rendering: pixelated;
-  }
-  .hint {
-    margin: 6px 0;
-    height: 18px;
-    line-height: 18px;
-    font-size: 12px;
-    color: var(--muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-  /* An empty inline block sits differently on the line, so it keeps a
-     fixed place whether or not it shows coordinates. */
-  .coords {
-    display: inline-block;
-    vertical-align: top;
-    height: 18px;
-    min-width: 4.5em;
-    font-family: ui-monospace, monospace;
-    color: var(--text);
-  }
   .layout {
     display: flex;
     gap: 8px;
@@ -4000,36 +3260,6 @@
     flex-direction: column;
     gap: 12px;
   }
-  .problems ul {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    max-height: 160px;
-    overflow: auto;
-  }
-  .problems button {
-    display: flex;
-    gap: 6px;
-    width: 100%;
-    text-align: left;
-    border: 0;
-    border-left: 3px solid #ff9f0a;
-    background: none;
-    padding: 2px 6px;
-    font-size: 12px;
-    color: inherit;
-  }
-  .problems button.error {
-    border-left-color: #ff3b30;
-  }
-  .problems button:hover,
-  .problems button:focus-visible {
-    background: var(--bg);
-  }
-  .problems .where {
-    white-space: nowrap;
-    color: var(--muted);
-  }
   section {
     border: 1px solid var(--border);
     border-radius: 6px;
@@ -4059,94 +3289,6 @@
     border-radius: 6px;
     padding: 2px 8px;
   }
-  dialog.shrink {
-    max-width: 440px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--panel);
-    color: inherit;
-  }
-  dialog.shrink::backdrop {
-    background: rgba(0, 0, 0, 0.2);
-  }
-  dialog.shrink h2 {
-    margin: 0 0 8px;
-    font-size: 16px;
-  }
-  .shrinkpick {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-  }
-  .shrinkpick input[type="range"] {
-    flex: 1;
-  }
-  .shrinkpick input[type="number"] {
-    width: 5em;
-  }
-  .shrinkbuttons {
-    display: flex;
-    justify-content: flex-end;
-    gap: 8px;
-    margin-top: 12px;
-  }
-  .diffhint {
-    margin: 4px 0;
-    font-size: 12px;
-    color: var(--muted);
-  }
-  .stackfoot {
-    display: flex;
-    justify-content: space-between;
-    gap: 8px;
-  }
-  .stackfoot button {
-    white-space: nowrap;
-    align-self: flex-start;
-  }
-  .stack {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-  }
-  .stack button {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    width: 100%;
-    border: 0;
-    background: none;
-    padding: 2px 4px;
-    border-radius: 4px;
-    text-align: left;
-  }
-  .stack button.selected {
-    background: var(--accent);
-    color: white;
-  }
-  .attrs {
-    width: 100%;
-    border-collapse: collapse;
-  }
-  .attrs th {
-    text-align: left;
-    font-weight: normal;
-    color: var(--muted);
-    font-family: ui-monospace, monospace;
-    font-size: 12px;
-    padding-right: 6px;
-    white-space: nowrap;
-  }
-  .attrs input {
-    width: 100%;
-    box-sizing: border-box;
-    padding: 2px 4px;
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    background: var(--bg);
-    font-family: ui-monospace, monospace;
-    font-size: 12px;
-  }
   .small {
     font-size: 12px;
   }
@@ -4163,106 +3305,5 @@
     aside {
       width: 100%;
     }
-  }
-  .objhead {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-  .seg {
-    display: flex;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    overflow: hidden;
-  }
-  .seg button {
-    border: 0;
-    background: none;
-    padding: 2px 10px;
-    color: inherit;
-    cursor: pointer;
-  }
-  .seg button[aria-pressed="true"] {
-    background: var(--accent);
-    color: white;
-  }
-  .mini {
-    padding: 0 6px;
-    margin-left: 2px;
-  }
-  .block {
-    margin-top: 8px;
-  }
-  .block summary {
-    cursor: pointer;
-    font-weight: 600;
-  }
-  .block textarea[aria-invalid="true"] {
-    border-color: #c0392b;
-  }
-  .block textarea {
-    width: 100%;
-    box-sizing: border-box;
-    margin-top: 4px;
-    font-family: ui-monospace, monospace;
-    font-size: 12px;
-    padding: 4px 6px;
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    background: var(--bg);
-    color: inherit;
-    resize: vertical;
-  }
-  .invbox h4 {
-    margin: 10px 0 4px;
-    font-size: 13px;
-  }
-  ul.inv {
-    list-style: none;
-    margin: 0;
-    padding-left: 12px;
-  }
-  .invbox > ul.inv {
-    padding-left: 0;
-  }
-  .invrow {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    width: 100%;
-    border: 0;
-    background: none;
-    color: inherit;
-    padding: 1px 4px;
-    border-radius: 4px;
-    text-align: left;
-    cursor: pointer;
-  }
-  .invrow:hover {
-    background: var(--border);
-  }
-  .invrow.selected {
-    background: var(--accent);
-    color: white;
-  }
-  .invrow img {
-    width: 20px;
-    height: 20px;
-    object-fit: contain;
-    image-rendering: pixelated;
-  }
-  .trail {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    align-items: baseline;
-  }
-  .genbar {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-    flex-wrap: wrap;
-    margin: 4px 0;
   }
 </style>
