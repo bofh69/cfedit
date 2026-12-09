@@ -1427,6 +1427,10 @@
     const t = tileAt(e);
     if (!t) return;
     e.preventDefault();
+    // Keeping the default away also keeps the focus where it was (on a
+    // problem in the list, say, whose Up and Down would then not reach the
+    // map): pressing on the map focuses it.
+    if (label) canvas?.focus({ preventScroll: true });
     (e.currentTarget as HTMLCanvasElement).setPointerCapture(e.pointerId);
     pressed = { ...t, button: e.button };
     emit(t, "down", e, e.button);

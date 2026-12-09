@@ -629,6 +629,17 @@ test("the map's problems are listed, marked and gone to with F8", async ({
   await expect(tiles).not.toContainText("Tile 2, 2");
   await error.click();
   await expect(tiles).toContainText("Tile 2, 2");
+  // The problem keeps the focus, and Up and Down go through the list,
+  // until the map is clicked: then they move the cursor there.
+  await expect(error).toBeFocused();
+  const box = (await page.locator(".scroll .area").boundingBox())!;
+  const size = box.width / 6;
+  await page.mouse.click(box.x + 1.5 * size, box.y + 1.5 * size);
+  await expect(tiles).toContainText("Tile 1, 1");
+  await press(page, "ArrowDown");
+  await expect(tiles).toContainText("Tile 1, 2");
+  await press(page, "ArrowUp", 2);
+  await expect(tiles).toContainText("Tile 1, 0");
 });
 
 test("the map overview lists exits; X goes from one to the next", async ({
