@@ -145,9 +145,23 @@ These should be done last:
       F) marks favourites, listed above the recently used arches
       (`archbrowser.ts`).
 - [ ] Checking:
-  - [ ] unreachable areas;
-  - [ ] blocked exits;
-  - [ ] monsters far above the map's difficulty;
+  - [x] unreachable areas: walked to in eight directions from the entry
+        point, the tiles exits on other maps lead to (`/exits-into`), the
+        edges the map is tiled on and the exits within the map; doors,
+        gates, inventory checkers, boulders and living things (weak
+        walls) do not wall anything in (`reach.ts`). Only areas holding a
+        monster, an item, an exit or a chest are named, and not those
+        with machinery in them (connected objects, creators,
+        teleporters), which are walled off on purpose;
+  - [x] blocked exits: an exit that blocks walking or shares its tile
+        with a wall, and exits and teleporters that lead to a tile of the
+        same map that is off it or walled. Not done: destinations on other
+        maps, and big exits (the arch index does not say which parts
+        block);
+  - [x] monsters far above the map's difficulty (more than twice it and
+        five levels more), and generators that make them; not those no
+        one can reach, nor friendly or unaggressive ones (the arch index
+        now has `level`, `peaceful` and `rolls`);
   - [ ] a diff overlay against the copy's starting commit.
 - [ ] Workflow:
   - [ ] a history panel for undo;

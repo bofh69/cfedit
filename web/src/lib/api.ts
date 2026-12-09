@@ -196,6 +196,12 @@ export interface ArchInfo {
   exp?: number;
   /** What a generator makes. */
   other_arch?: string;
+  /** The level, when not 0. */
+  level?: number;
+  /** Does not attack players (`friendly` or `unaggressive`). */
+  peaceful?: boolean;
+  /** Can be pushed out of the way (`can_roll`), as boulders. */
+  rolls?: boolean;
   /** Its category: the folder of its `.arc` file, or its `editor_folder`. */
   folder?: string;
 }

@@ -6,11 +6,19 @@ import type { ArchIndex, FaceIndex, MapView, ObjectView } from "./api";
 import {
   EXIT,
   TELEPORTER,
+  exitOf,
   objectType,
   randomSettings,
   resolveMapPath,
 } from "./exits";
 import { MOVES, type TypeSchema } from "./typeschema";
+import {
+  entryTiles,
+  isWall,
+  reachable,
+  unreachableAreas,
+  type Tile,
+} from "./reach";
 
 /** Object types, as the server numbers them (typeschema.json). */
 export const T = {
@@ -115,6 +123,19 @@ export interface CheckContext {
    * relative to it ("floorstyles/lightdirt"). Unknown when missing.
    */
   styles?: ReadonlySet<string> | null;
+  /**
+   * The tiles exits on other maps lead to (not to the entry point), for
+   * finding areas no one can reach; that check is left out without them.
+   */
+  entrances?: readonly Tile[] | null;
+}
+
+/**
+ * Whether a monster of `level` is far too strong for a map of
+ * `difficulty`: more than twice the difficulty and five levels more.
+ */
+export function farAboveDifficulty(level: number, difficulty: number) {
+  return difficulty > 0 && level > 2 * difficulty + 5;
 }
 
 /** The random map settings the server reads, and what kind each is. */
@@ -328,6 +349,11 @@ export function dialogueProblems(msg: string): string[] {
 
 function attr(o: ObjectView, key: string): string | undefined {
   return o.attrs.find(([k]) => k === key)?.[1]?.trim();
+}
+
+function intAttr(o: ObjectView, key: string): number | undefined {
+  const v = attr(o, key);
+  return v !== undefined && /^-?\d+$/.test(v) ? Number(v) : undefined;
 }
 
 /** A flag: the object's own value, else its arch's. */
@@ -581,6 +607,125 @@ export function checkMap(
         object: i,
         level: "warning",
         message: `${o.arch}: another monster (${map.objects[ids[0]!]!.arch}) is on this tile already.`,
+      });
+    }
+
+  // ── Exits that cannot be used ─────────────────────────────────────
+  const walls = new Map<string, ObjectView>();
+  for (const o of map.objects)
+    if (isWall(o, ctx.index)) {
+      const k = `${o.x},${o.y}`;
+      if (!walls.has(k)) walls.set(k, o);
+    }
+  map.objects.forEach((o, i) => {
+    const type = objectType(o, ctx.index);
+    if (type !== EXIT && type !== TELEPORTER) return;
+    const say = (level: Problem["level"], message: string) =>
+      problems.push({ x: o.x, y: o.y, object: i, level, message });
+    // A big exit, such as a building, is entered by its parts that do not
+    // block; which those are, the arch index does not say. Teleporters
+    // often move things other than players, out of sight.
+    if (type === EXIT && !ctx.index?.arches[o.arch]?.bounds) {
+      const wall = walls.get(`${o.x},${o.y}`);
+      if (blocksWalking(o, ctx.index))
+        say(
+          "warning",
+          `${o.arch}: the exit blocks walking, so no one can step on it.`,
+        );
+      else if (wall)
+        say(
+          "warning",
+          `${o.arch}: ${wall.arch} on the same tile keeps players off the exit.`,
+        );
+    }
+    const e = exitOf(o, ctx.index, ctx.path, map);
+    if (e?.kind !== "here") return;
+    if (e.x < 0 || e.y < 0 || e.x >= map.width || e.y >= map.height)
+      say(
+        "error",
+        `${o.arch}: it leads to (${e.x}, ${e.y}), which is off the map.`,
+      );
+    else {
+      const wall = walls.get(`${e.x},${e.y}`);
+      if (wall)
+        say(
+          "warning",
+          `${o.arch}: it leads to (${e.x}, ${e.y}), which ${wall.arch} blocks.`,
+        );
+    }
+  });
+
+  // Where players can walk, when the exits into the map are known.
+  const reach = ctx.entrances
+    ? reachable(map, ctx.index, ctx.path, entryTiles(map, ctx.entrances))
+    : null;
+
+  // ── Monsters far above the map's difficulty ───────────────────────
+  // Those no one can get to, such as in a zoo's cages, are left out. The
+  // same monster at the same level is named once, with how many there are.
+  const level = Number(difficulty?.trim());
+  if (Number.isInteger(level) && level > 0) {
+    const strong = new Map<string, { at: Problem; count: number }>();
+    const note = (o: ObjectView, i: number, key: string, message: string) => {
+      const s = strong.get(key);
+      if (s) s.count++;
+      else
+        strong.set(key, {
+          at: { x: o.x, y: o.y, object: i, level: "warning", message },
+          count: 1,
+        });
+    };
+    map.objects.forEach((o, i) => {
+      const off = o.x < 0 || o.y < 0 || o.x >= map.width || o.y >= map.height;
+      if (reach && !off && !reach.reached[o.y * map.width + o.x]) return;
+      const arch = ctx.index?.arches[o.arch];
+      const peaceful =
+        flag(o, "friendly", arch?.peaceful) ||
+        flag(o, "unaggressive", arch?.peaceful);
+      const own = intAttr(o, "level") ?? arch?.level ?? 0;
+      if (isAlive(o, ctx.index) && !peaceful && farAboveDifficulty(own, level))
+        note(
+          o,
+          i,
+          `${o.arch} ${own}`,
+          `${o.arch}: level ${own} is far above the map's difficulty of ${level}`,
+        );
+      const made = attr(o, "other_arch") ?? arch?.other_arch;
+      const madeLevel = made ? (ctx.index?.arches[made]?.level ?? 0) : 0;
+      if (
+        flag(o, "generator", arch?.generator) &&
+        made &&
+        !ctx.index?.arches[made]?.peaceful &&
+        farAboveDifficulty(madeLevel, level)
+      )
+        note(
+          o,
+          i,
+          `${o.arch} > ${made}`,
+          `${o.arch}: makes ${made} of level ${madeLevel}, far above the map's difficulty of ${level}`,
+        );
+    });
+    for (const { at, count } of strong.values())
+      problems.push({
+        ...at,
+        message:
+          count === 1
+            ? `${at.message}.`
+            : `${at.message} (and ${count - 1} more like it).`,
+      });
+  }
+
+  // ── Areas no one can reach ────────────────────────────────────────
+  if (reach)
+    for (const area of unreachableAreas(map, ctx.index, reach)) {
+      const first = area[0]!;
+      problems.push({
+        ...first,
+        level: "warning",
+        message:
+          area.length === 1
+            ? `No one can reach (${first.x}, ${first.y}): not from the entry point, an exit into the map or an edge it is tiled on.`
+            : `No one can reach these ${area.length} tiles from (${first.x}, ${first.y}): not from the entry point, an exit into the map or an edge it is tiled on.`,
       });
     }
 

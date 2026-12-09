@@ -383,3 +383,154 @@ describe("random map exits (slaying /!)", () => {
     ]);
   });
 });
+
+describe("reachability, exits and monster levels", () => {
+  const more: ArchIndex = {
+    ...index,
+    arches: {
+      ...index.arches,
+      wall: { blocks: true },
+      boulder: { blocks: true, rolls: true },
+      exit: { type: 66 },
+      teleporter: { type: 41 },
+      orc: { alive: true, level: 10 },
+      keeper: { alive: true, level: 30, peaceful: true },
+      orc_gen: { generator: true, other_arch: "orc" },
+      ring: { weight: 10 },
+    },
+  };
+  /** A 6 by 4 map, from rows of `#` (wall), `.` (grass) and others. */
+  function grid(rows: string[], extra: ObjectView[] = []): ObjectView[] {
+    const out: ObjectView[] = [];
+    rows.forEach((row, y) =>
+      [...row].forEach((c, x) => {
+        out.push(o("grass", x, y));
+        if (c === "#") out.push(o("wall", x, y));
+        if (c === "b") out.push(o("boulder", x, y));
+        if (c === "r") out.push(o("ring", x, y));
+        if (c === "o") out.push(o("orc", x, y));
+        if (c === "B") out.push(o("button", x, y, [["connected", "1"]]));
+      }),
+    );
+    return [...out, ...extra];
+  }
+  function run(
+    objects: ObjectView[],
+    header: [string, string][] = [],
+    entrances: { x: number; y: number }[] | null = [],
+  ) {
+    const map: MapView = { name: "t", width: 6, height: 4, header, objects };
+    return checkMap(map, {
+      index: more,
+      faces: null,
+      path: "maps/a/here",
+      exists: () => true,
+      entrances,
+    }).problems.map((p) => `${p.x},${p.y} ${p.level}: ${p.message}`);
+  }
+  const unreachable = (r: string[]) => r.filter((m) => /reach/.test(m));
+
+  it("finds a walled-in room with something in it", () => {
+    const rows = ["..#...", "..#.r.", "..#...", "..#..."];
+    expect(unreachable(run(grid(rows)))).toEqual([
+      "3,0 warning: No one can reach these 12 tiles from (3, 0): not from the entry point, an exit into the map or an edge it is tiled on.",
+    ]);
+  });
+
+  it("leaves out empty rooms, machines, and rooms it cannot know about", () => {
+    expect(
+      unreachable(run(grid(["..#...", "..#...", "..#...", "..#..."]))),
+    ).toEqual([]);
+    expect(
+      unreachable(run(grid(["..#...", "..#.r.", "..#.B.", "..#..."]))),
+    ).toEqual([]);
+    expect(
+      unreachable(
+        run(grid(["..#...", "..#.r.", "..#...", "..#..."]), [], null),
+      ),
+    ).toEqual([]);
+  });
+
+  it("gets in by the entry point, exits into the map, edges, exits and boulders", () => {
+    const rows = ["..#...", "..#.r.", "..#...", "..#..."];
+    const none = (r: string[]) => expect(unreachable(r)).toEqual([]);
+    none(run(grid(rows), [["enter_x", "4"]]));
+    none(run(grid(rows), [], [{ x: 5, y: 3 }]));
+    none(run(grid(rows), [["tile_path_2", "east"]]));
+    none(
+      run(
+        grid(rows, [
+          o("exit", 1, 1, [
+            ["slaying", "here"],
+            ["hp", "5"],
+            ["sp", "0"],
+          ]),
+        ]),
+      ),
+    );
+    none(run(grid(["..b...", "..#.r.", "..#...", "..#..."])));
+    // Diagonally between two walls.
+    none(run(grid(["..#...", "..#.r.", "..#...", "...#.."])));
+  });
+
+  it("finds exits no one can step on, and destinations behind walls", () => {
+    const exit = (x: number, y: number, hp: number, sp: number) =>
+      o("exit", x, y, [
+        ["slaying", "/a/here"],
+        ["hp", `${hp}`],
+        ["sp", `${sp}`],
+      ]);
+    expect(
+      run(
+        grid(["#.....", "......", "...#..", "......"], [exit(0, 0, 3, 2)]),
+        [],
+        null,
+      ),
+    ).toEqual([
+      "0,0 warning: exit: wall on the same tile keeps players off the exit.",
+      "0,0 warning: exit: it leads to (3, 2), which wall blocks.",
+    ]);
+    expect(
+      run(
+        grid(["......", "......", "......", "......"], [exit(1, 1, 9, 9)]),
+        [],
+        null,
+      ),
+    ).toEqual(["1,1 error: exit: it leads to (9, 9), which is off the map."]);
+    // Teleporters often move other things, out of sight.
+    expect(
+      run(
+        grid(
+          ["#.....", "......", "......", "......"],
+          [o("teleporter", 0, 0, [["slaying", "/a/there"]])],
+        ),
+        [],
+        null,
+      ),
+    ).toEqual([]);
+  });
+
+  it("finds monsters far above the map's difficulty", () => {
+    const objects = [
+      ...grid(["......", "......", "......", "......"]),
+      o("orc", 1, 1),
+      o("orc", 2, 1),
+      o("orc", 3, 1, [["level", "1"]]),
+      o("keeper", 4, 1),
+      o("orc_gen", 5, 1),
+    ];
+    expect(run(objects, [["difficulty", "2"]], null)).toEqual([
+      "1,1 warning: orc: level 10 is far above the map's difficulty of 2 (and 1 more like it).",
+      "5,1 warning: orc_gen: makes orc of level 10, far above the map's difficulty of 2.",
+    ]);
+    expect(run(objects, [["difficulty", "3"]], null)).toEqual([]);
+    expect(run(objects, [], null)).toEqual([]);
+  });
+
+  it("leaves out monsters no one can get to", () => {
+    const rows = ["..#o..", "..#...", "..#...", "..#..."];
+    expect(run(grid(rows), [["difficulty", "1"]])).toEqual([
+      "3,0 warning: No one can reach these 12 tiles from (3, 0): not from the entry point, an exit into the map or an edge it is tiled on.",
+    ]);
+  });
+});

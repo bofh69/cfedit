@@ -3,6 +3,7 @@
 // as they come up, and running again when the answers are in.
 
 import {
+  exitsInto,
   faceIndex,
   listFiles,
   type ArchIndex,
@@ -10,6 +11,7 @@ import {
   type MapView,
 } from "./api";
 import { checkMap, type Problem } from "./checks";
+import type { Tile } from "./reach";
 import { fileExists } from "./neighbours";
 import { loadSchema, type TypeSchema } from "./typeschema";
 
@@ -35,6 +37,19 @@ async function loadStyles(): Promise<ReadonlySet<string>> {
 }
 let asked = false;
 let known = $state.raw<Record<string, boolean>>({});
+/** Map path → the tiles exits on other maps lead to, once fetched. */
+let entrances = $state.raw<Record<string, readonly Tile[]>>({});
+const entrancesAsked = new Set<string>();
+
+/** Fetches the exits into map `path`, once; none when that fails. */
+function askEntrances(path: string) {
+  if (entrancesAsked.has(path)) return;
+  entrancesAsked.add(path);
+  exitsInto(path)
+    .then((list) => list.map((e) => ({ x: e.hp, y: e.sp })))
+    .catch(() => [])
+    .then((tiles) => (entrances = { ...entrances, [path]: tiles }));
+}
 
 /** A tile's problems: a corner mark, and the messages as its tooltip. */
 export interface ProblemMark {
@@ -105,6 +120,9 @@ export function useChecks(
       problems = [];
       return;
     }
+    // Areas no one can reach are looked for once these are in.
+    askEntrances(it.path);
+    const e = entrances[it.path] ?? null;
     const timer = setTimeout(() => {
       const r = checkMap(it.map, {
         index: it.index,
@@ -113,6 +131,7 @@ export function useChecks(
         styles: st,
         path: it.path,
         exists: (p) => k[p],
+        entrances: e,
       });
       problems = r.problems;
       for (const p of r.wanted)
