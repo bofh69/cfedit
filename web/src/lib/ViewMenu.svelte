@@ -7,7 +7,7 @@
   import IconButton from "./IconButton.svelte";
   import { CHECKS } from "./checks";
   import { LAYER_NAMES, LAYERS, type Layer } from "./faces";
-  import { checksOff, setCheck } from "./usersettings.svelte";
+  import { checkOn, setCheck } from "./usersettings.svelte";
   import {
     viewSettings,
     ZOOM_MAX,
@@ -220,7 +220,7 @@
             <input
               type="checkbox"
               title={c.hint}
-              checked={!checksOff().has(c.id)}
+              checked={checkOn(c.id)}
               onchange={(e) => setCheck(c.id, e.currentTarget.checked)}
             />
             {c.label}

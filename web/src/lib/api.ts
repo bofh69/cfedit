@@ -202,6 +202,8 @@ export interface ArchInfo {
   peaceful?: boolean;
   /** Can be pushed out of the way (`can_roll`), as boulders. */
   rolls?: boolean;
+  /** The `slaying` it sets, which map objects inherit when they set none. */
+  slaying?: string;
   /** Its category: the folder of its `.arc` file, or its `editor_folder`. */
   folder?: string;
 }

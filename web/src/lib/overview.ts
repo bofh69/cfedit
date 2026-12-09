@@ -178,7 +178,8 @@ export function locks(map: MapView, index: ArchIndex | null): Entry[] {
     inside?: string,
   ) => {
     const kind = LOCKS[typeOf(o)];
-    const key = attr(o, "slaying") ?? "";
+    // An object that sets no slaying has its arch's.
+    const key = attr(o, "slaying") ?? index?.arches[o.arch]?.slaying ?? "";
     if (kind && (kind !== "container" || key))
       out.push({
         object: i,

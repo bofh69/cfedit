@@ -3,6 +3,7 @@
 // and saved as they change. Until they are in, and on servers without
 // them, every setting has its default.
 
+import { CHECKS } from "./checks";
 import { apiFetch, session } from "./session.svelte";
 
 const BASE = "api/v1"; // relative: cfedit may be served under a path
@@ -49,18 +50,38 @@ function save(key: string, value: unknown) {
   );
 }
 
-/** The map checks the user has turned off (checks.ts `CHECKS` ids). */
-export function checksOff(): ReadonlySet<string> {
-  const v = values["checks.off"];
+/** The ids in setting `key`, a list of strings. */
+function ids(key: string): Set<string> {
+  const v = values[key];
   return new Set(
     Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [],
   );
 }
 
+/**
+ * Whether map check `id` runs for the signed-in user: as they chose, else
+ * as the check comes (`off` in CHECKS). Choices are kept as the checks
+ * turned off that are on by default (`checks.off`), and those turned on
+ * that are off by default (`checks.on`).
+ */
+export function checkOn(id: string): boolean {
+  const c = CHECKS.find((c) => c.id === id);
+  return c && "off" in c
+    ? ids("checks.on").has(id)
+    : !ids("checks.off").has(id);
+}
+
+/** The map checks that do not run for the signed-in user. */
+export function checksOff(): ReadonlySet<string> {
+  return new Set(CHECKS.map((c) => c.id).filter((id) => !checkOn(id)));
+}
+
 /** Turns check `id` on or off for the signed-in user. */
 export function setCheck(id: string, on: boolean) {
-  const off = new Set(checksOff());
-  if (on) off.delete(id);
-  else off.add(id);
-  save("checks.off", [...off].sort());
+  const c = CHECKS.find((c) => c.id === id);
+  const key = c && "off" in c ? "checks.on" : "checks.off";
+  const set = ids(key);
+  if (on === (key === "checks.on")) set.add(id);
+  else set.delete(id);
+  save(key, [...set].sort());
 }

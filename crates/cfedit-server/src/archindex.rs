@@ -93,6 +93,11 @@ pub struct ArchInfo {
     /// walking, but does not wall anything in.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub rolls: bool,
+    /// The `slaying` the arch sets, which map objects inherit when they set
+    /// none: the key string of keys and doors, what an altar takes, where
+    /// an exit leads.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slaying: Option<String>,
     /// The arch's category in the arch browser: the folder of its `.arc`
     /// file (such as `floor/grass`), or its `editor_folder` when it sets one.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -128,7 +133,7 @@ fn blocks_walking(v: &str) -> bool {
 
 /// Bump when the serialised index changes shape, so clients holding an
 /// index for the same commit fetch the new one.
-pub const INDEX_FORMAT: u32 = 12;
+pub const INDEX_FORMAT: u32 = 13;
 
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct ArchIndex {
@@ -331,6 +336,10 @@ pub fn add_arches(text: &str, arches: &mut BTreeMap<String, ArchInfo>) -> Vec<St
                                 .iter()
                                 .any(|k| o.attr(k).is_some_and(|v| v.trim() == "1")),
                             rolls: o.attr("can_roll").is_some_and(|v| v.trim() == "1"),
+                            slaying: o
+                                .attr("slaying")
+                                .map(|v| v.trim().to_string())
+                                .filter(|v| !v.is_empty()),
                             folder: o
                                 .attr("editor_folder")
                                 .map(|v| v.trim().trim_matches('/').to_string())
@@ -480,7 +489,7 @@ mod tests {
     fn monsters_and_generators() {
         let mut arches = BTreeMap::new();
         add_arches(
-            "Object orc\nmonster 1\nexp 40\nlevel 3\nend\nObject guard\nunaggressive 1\nend\nObject boulder\ncan_roll 1\nend\nObject orc_gen\ngenerator 1\nother_arch orc\nexp 10\nend\nObject rock\nend\n",
+            "Object orc\nmonster 1\nexp 40\nlevel 3\nend\nObject guard\nunaggressive 1\nend\nObject boulder\ncan_roll 1\nend\nObject altar\nslaying food\nend\nObject orc_gen\ngenerator 1\nother_arch orc\nexp 10\nend\nObject rock\nend\n",
             &mut arches,
         );
         assert!(arches["orc"].monster && !arches["orc"].generator);
@@ -488,6 +497,8 @@ mod tests {
         assert_eq!(arches["orc"].level, Some(3));
         assert!(!arches["orc"].peaceful && arches["guard"].peaceful);
         assert!(arches["boulder"].rolls && !arches["orc"].rolls);
+        assert_eq!(arches["altar"].slaying.as_deref(), Some("food"));
+        assert_eq!(arches["orc"].slaying, None);
         assert!(arches["orc_gen"].generator);
         assert_eq!(arches["orc_gen"].other_arch.as_deref(), Some("orc"));
         assert_eq!(arches["rock"], ArchInfo::default());

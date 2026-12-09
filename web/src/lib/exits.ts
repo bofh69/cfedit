@@ -79,7 +79,8 @@ export function exitOf(
 ): Exit | null {
   const type = objectType(o, index);
   if (type !== EXIT && type !== TELEPORTER) return null;
-  const slaying = attr(o, "slaying");
+  // An object that sets no slaying has its arch's.
+  const slaying = attr(o, "slaying") ?? index?.arches[o.arch]?.slaying;
   // Unset coordinates come from the arch; most exit arches say -1 -1.
   const dest = index?.arches[o.arch]?.dest;
   const hp = intAttr(o, "hp") ?? dest?.[0];

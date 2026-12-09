@@ -563,3 +563,48 @@ describe("turning checks off", () => {
     for (const c of CHECKS) expect(c.hint.length).toBeGreaterThan(20);
   });
 });
+
+describe("slaying taken from the arch", () => {
+  const more: ArchIndex = {
+    ...index,
+    arches: {
+      ...index.arches,
+      altar_trigger: { type: 31, slaying: "food" },
+      slotmachine: { type: 31, slaying: "goldcoin" },
+      key2: { type: 21, slaying: "set_individual_value_key" },
+      portal: { type: 66, slaying: "/a/there" },
+    },
+  };
+  const run = (objects: ObjectView[], off?: ReadonlySet<string>) =>
+    messages(check(objects, [], { index: more, faces: null, off }));
+
+  it("leaves the common altar arches to checks that are off at first", () => {
+    const altar = [o("altar_trigger", 1, 1)];
+    expect(run(altar)).toEqual([]);
+    expect(run(altar, new Set())).toEqual([
+      "1,1 warning: altar_trigger: slaying is not set, so it takes “food”, from its arch.",
+    ]);
+    expect(
+      check(altar, [], { index: more, off: new Set() }).problems[0]!.check,
+    ).toBe("inherited-altar_trigger");
+  });
+
+  it("says what other arches give", () => {
+    expect(run([o("slotmachine", 1, 1)])).toEqual([
+      "1,1 warning: slotmachine: slaying is not set, so it takes “goldcoin”, from its arch.",
+    ]);
+    expect(run([o("key2", 1, 1)])).toEqual([
+      "1,1 warning: key2: slaying is not set, so it is its arch's “set_individual_value_key”; set a key string of its own.",
+    ]);
+    expect(
+      run([o("key2", 1, 1, [["slaying", "set_individual_value_key"]])]),
+    ).toEqual([
+      "1,1 warning: key2: slaying is still “set_individual_value_key”; set a key string of its own.",
+    ]);
+    // An exit leads where its arch says.
+    expect(run([o("portal", 1, 1)])).toEqual([
+      "1,1 warning: portal: slaying is not set, so it leads to “/a/there”, from its arch.",
+    ]);
+    expect(run([o("portal", 1, 1, [["slaying", "/a/there"]])])).toEqual([]);
+  });
+});

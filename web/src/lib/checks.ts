@@ -90,8 +90,22 @@ const NEEDS_SLAYING: Record<number, string> = {
   [T.ALTAR_TRIGGER]: "the item to be sacrificed",
 };
 
-/** The key string the arches come with, meant to be replaced. */
+/**
+ * How the key strings the arches come with start (`set_individual_value`,
+ * `set_individual_value_key`, …): meant to be replaced.
+ */
 const DEFAULT_KEY = "set_individual_value";
+
+/**
+ * Arches that map objects often use without a `slaying` of their own, on
+ * purpose, taking what the arch sets (counted over crossfire-maps: in 37
+ * to 52 maps each). Each has a check of its own, off unless turned on.
+ */
+export const COMMON_INHERITED = [
+  "altar",
+  "altar_trigger",
+  "goldfloor",
+] as const;
 
 /**
  * The kinds of checks, each of which can be turned off: a short label, and
@@ -111,7 +125,7 @@ export const CHECKS = [
   {
     id: "exits",
     label: "Exits to maps that do not exist, random map settings",
-    hint: "An exit with no destination (no slaying); a path that leads out of the maps or to a map that does not exist; for random maps (slaying /!), no settings, unknown or repeated settings, numbers that are not numbers, styles that do not exist, and final_map or final_exit_archetype that do not exist.",
+    hint: "An exit with no destination (no slaying); one that sets no slaying and leads where its arch says; a path that leads out of the maps or to a map that does not exist; for random maps (slaying /!), no settings, unknown or repeated settings, numbers that are not numbers, styles that do not exist, and final_map or final_exit_archetype that do not exist.",
   },
   {
     id: "relative-exits",
@@ -141,7 +155,7 @@ export const CHECKS = [
   {
     id: "keys",
     label: "Keys, locked doors and altars without a key string",
-    hint: "A special key, locked door or altar whose slaying is not set, or is still set_individual_value.",
+    hint: "A special key, locked door or altar whose slaying is not set, or is still set_individual_value…; one that sets no slaying and takes its arch's, said with what it takes (the common altar arches have checks of their own).",
   },
   {
     id: "connections",
@@ -159,6 +173,24 @@ export const CHECKS = [
     hint: "An attribute whose value is not the kind the type schema says: not a whole number, not a number, not 0 or 1, unknown bits, or a movement type that does not exist; carrying set on an object with an inventory.",
   },
   {
+    id: "inherited-altar",
+    label: "altar without a slaying of its own",
+    hint: "An altar that sets no slaying takes what its arch sets (food). Many maps rely on that, so this is off unless turned on.",
+    off: true,
+  },
+  {
+    id: "inherited-altar_trigger",
+    label: "altar_trigger without a slaying of its own",
+    hint: "An altar_trigger that sets no slaying takes what its arch sets (food), such as food made by a creator to work a machine. Many maps rely on that, so this is off unless turned on.",
+    off: true,
+  },
+  {
+    id: "inherited-goldfloor",
+    label: "goldfloor without a slaying of its own",
+    hint: "A goldfloor (an altar) that sets no slaying takes what its arch sets (gold coins). Many maps rely on that, so this is off unless turned on.",
+    off: true,
+  },
+  {
     id: "dialogue",
     label: "NPC @match dialogue syntax",
     hint: "In an NPC's or magic ear's message: @match with nothing to match or an empty choice, @reply or @question before any @match or without a word and text, an unknown @ keyword, and text before the first @match, which is never said.",
@@ -166,6 +198,11 @@ export const CHECKS = [
 ] as const;
 
 export type CheckId = (typeof CHECKS)[number]["id"];
+
+/** The checks that are off unless turned on. */
+export const DEFAULT_OFF: ReadonlySet<string> = new Set(
+  CHECKS.filter((c) => "off" in c).map((c) => c.id),
+);
 
 export interface Problem {
   /** Which check found it. */
@@ -204,7 +241,10 @@ export interface CheckContext {
    * finding areas no one can reach; that check is left out without them.
    */
   entrances?: readonly Tile[] | null;
-  /** Checks turned off: their problems are left out. */
+  /**
+   * Checks turned off: their problems are left out. Without it, those off
+   * unless turned on (DEFAULT_OFF).
+   */
   off?: ReadonlySet<string>;
 }
 
@@ -580,7 +620,11 @@ export function checkMap(
         );
     }
     const type = objectType(o, ctx.index);
-    const slaying = attr(o, "slaying");
+    // Its own slaying, or else its arch's.
+    const own = attr(o, "slaying");
+    const inherited =
+      own === undefined ? ctx.index?.arches[o.arch]?.slaying : undefined;
+    const slaying = own ?? inherited;
 
     // Where it is: on the map, or inside another object.
     if (where.item === undefined && INSIDE_ONLY[type])
@@ -614,6 +658,12 @@ export function checkMap(
       for (const d of dialogueProblems(o.msg))
         say("dialogue", "warning", `${name}: in its dialogue, ${d}.`);
 
+    if (type === EXIT && inherited !== undefined)
+      say(
+        "exits",
+        "warning",
+        `${name}: slaying is not set, so it leads to “${inherited}”, from its arch.`,
+      );
     if (type === EXIT || type === TELEPORTER) {
       if (!slaying) {
         if (type === EXIT)
@@ -654,12 +704,25 @@ export function checkMap(
         "warning",
         `${name}: slaying is not set; it should be ${why}.`,
       );
-    else if (why && slaying === DEFAULT_KEY)
+    else if (why && slaying?.startsWith(DEFAULT_KEY))
       say(
         "keys",
         "warning",
-        `${name}: slaying is still “${DEFAULT_KEY}”; set a key string of its own.`,
+        inherited !== undefined
+          ? `${name}: slaying is not set, so it is its arch's “${slaying}”; set a key string of its own.`
+          : `${name}: slaying is still “${slaying}”; set a key string of its own.`,
       );
+    else if (why && inherited !== undefined) {
+      const common = (COMMON_INHERITED as readonly string[]).includes(o.arch);
+      const altar = type === T.ALTAR || type === T.ALTAR_TRIGGER;
+      say(
+        common ? (`inherited-${o.arch}` as CheckId) : "keys",
+        "warning",
+        altar
+          ? `${name}: slaying is not set, so it takes “${inherited}”, from its arch.`
+          : `${name}: slaying is not set, so its key string is “${inherited}”, from its arch.`,
+      );
+    }
 
     if ((o.inventory?.length ?? 0) > 0 && attr(o, "carrying") !== undefined)
       say(
@@ -774,7 +837,7 @@ export function checkMap(
   });
 
   // Where players can walk, when the exits into the map are known.
-  const off = ctx.off ?? new Set<string>();
+  const off = ctx.off ?? DEFAULT_OFF;
   const reach =
     ctx.entrances && !(off.has("unreachable") && off.has("levels"))
       ? reachable(map, ctx.index, ctx.path, entryTiles(map, ctx.entrances))
