@@ -138,17 +138,21 @@ In this order, cheapest first:
 
 ## Code quality
 
-- [ ] Split `MapEditor.svelte` (about 2,900 lines). Good candidates are
-      the content-type overlay and Generate, the inventory panel, and the
-      shrink dialog.
-- [ ] Share the undo stack and its Ctrl+Z/Ctrl+Y handling (a `History`
-      class) between the map editor, the copy editor's forms and the
-      group dialog.
+- [ ] Split `MapEditor.svelte` further (about 3,200 lines; the content-type
+      bar, inventory box and shrink dialog are already components of their
+      own).
+- [ ] Use `UndoHistory` (`history.svelte.ts`, so far only in the map
+      editor) for the copy editor's form undo and the group dialog, which
+      each keep their own undo and redo lists, and share their
+      Ctrl+Z/Ctrl+Y handling.
 - [ ] Share the "parse unless this is the text we just produced" logic
-      between the map, arch and face editors.
-- [ ] Use `Splitter.svelte` for the file panel in `App.svelte` too.
-- [ ] Add `parseKey`/`tileKey` helpers for the `"x,y"` tile keys that are
-      repeated about 11 times.
+      (`lastEmitted`) between the map, arch, face, treasure, dialogue,
+      quest, scene and licence editors.
+- [ ] Use `Splitter.svelte` for the file panel in `App.svelte` too (it
+      already shares `resize.ts` with it).
+- [ ] Add helpers for the `"x,y"` tile keys, which are built about 25
+      times and parsed about 9 times across 9 files (`contentfill.ts`
+      already has a `tileKey` for something else).
 
 ## Accessibility
 
