@@ -33,8 +33,12 @@
   let open = $state(false);
   let root: HTMLElement | undefined = $state();
   let panel: HTMLElement | undefined = $state();
-  /** Where the panel sits in the window (it is `position: fixed`). */
-  let place = $state({ top: 0, left: 0 });
+  /**
+   * Where the panel sits in the window (it is `position: fixed`), and how
+   * tall it may be: the room left on screen, so a long panel scrolls
+   * inside instead of running off the bottom of the window.
+   */
+  let place = $state({ top: 0, left: 0, max: 0 });
 
   /**
    * Puts the panel under the button, kept inside the window. Fixed positioning keeps it out of the scrolling areas that
@@ -44,17 +48,32 @@
     if (!root || !panel) return;
     const b = root.getBoundingClientRect();
     const w = panel.offsetWidth;
-    const h = panel.offsetHeight;
     const margin = 8;
     // Open rightwards from the button when there is room, so the panel
     // stays over the map; otherwise leftwards from its right edge.
     let left = b.left + w <= window.innerWidth - margin ? b.left : b.right - w;
     left = Math.max(margin, Math.min(left, window.innerWidth - w - margin));
-    let top = b.bottom + 4;
-    // No room below: open upwards.
-    if (top + h > window.innerHeight - margin && b.top - 4 - h >= margin)
-      top = b.top - 4 - h;
-    place = { top, left };
+    // Its whole height, even while it is limited and scrolls.
+    const h = panel.scrollHeight;
+    const below = window.innerHeight - margin - (b.bottom + 4);
+    const above = b.top - 4 - margin;
+    let top: number;
+    let max: number;
+    // Below the button when it fits there, or there is more room there;
+    // otherwise upwards.
+    if (h <= below || below >= above) {
+      top = b.bottom + 4;
+      max = below;
+    } else {
+      max = above;
+      top = b.top - 4 - Math.min(h, above);
+    }
+    // A window too short for either: from the top, as tall as it is.
+    if (max < 120) {
+      top = margin;
+      max = window.innerHeight - 2 * margin;
+    }
+    place = { top, left, max };
   }
 
   $effect(() => {
@@ -140,6 +159,7 @@
       bind:this={panel}
       style:top="{place.top}px"
       style:left="{place.left}px"
+      style:max-height={place.max ? `${place.max}px` : undefined}
     >
       <label title="Ctrl+wheel over the map also zooms">
         <span>Zoom</span>
@@ -193,12 +213,13 @@
           </label>
         {/each}
       </fieldset>
-      <fieldset title="Kept for your account, in every browser">
+      <fieldset>
         <legend>Checks</legend>
         {#each CHECKS as c (c.id)}
-          <label>
+          <label title={c.hint}>
             <input
               type="checkbox"
+              title={c.hint}
               checked={!checksOff().has(c.id)}
               onchange={(e) => setCheck(c.id, e.currentTarget.checked)}
             />
@@ -222,8 +243,10 @@
     flex-direction: column;
     gap: 8px;
     min-width: 220px;
-    max-height: calc(100vh - 16px);
+    /* max-height is the room on screen, padding and border included. */
+    box-sizing: border-box;
     overflow-y: auto;
+    overscroll-behavior: contain;
     padding: 10px 12px;
     border: 1px solid var(--border);
     border-radius: 6px;

@@ -35,7 +35,7 @@ test("checks turned off stay off for the user", async ({ page, browser }) => {
   await page.getByRole("button", { name: "View" }).first().click();
   const exits = page
     .getByRole("group", { name: "View settings" })
-    .getByRole("checkbox", { name: /^Exits to maps that do not exist/ });
+    .getByRole("checkbox", { name: "Exit paths that are not absolute" });
   await expect(exits).toBeChecked();
   const saved = page.waitForResponse(
     (r) =>
@@ -45,7 +45,7 @@ test("checks turned off stay off for the user", async ({ page, browser }) => {
   await exits.uncheck();
   expect((await saved).status()).toBe(204);
   await page.keyboard.press("Escape");
-  // Both of the map's problems are exit checks: none are left.
+  // Both of the map's warnings are exit paths that are not absolute.
   await expect(page.locator("details.problems")).toHaveCount(0);
 
   // After a reload...
@@ -59,7 +59,7 @@ test("checks turned off stay off for the user", async ({ page, browser }) => {
   await expect(
     page
       .getByRole("group", { name: "View settings" })
-      .getByRole("checkbox", { name: /^Exits to maps that do not exist/ }),
+      .getByRole("checkbox", { name: "Exit paths that are not absolute" }),
   ).not.toBeChecked();
   await page.keyboard.press("Escape");
   await expect(page.locator("details.problems")).toHaveCount(0);
@@ -76,7 +76,49 @@ test("checks turned off stay off for the user", async ({ page, browser }) => {
   await expect(
     page2
       .getByRole("group", { name: "View settings" })
-      .getByRole("checkbox", { name: /^Exits to maps that do not exist/ }),
+      .getByRole("checkbox", { name: "Exit paths that are not absolute" }),
   ).not.toBeChecked();
   await other.close();
+});
+
+test("a View menu taller than the window scrolls, by keyboard and wheel", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1000, height: 420 });
+  await page.goto(`/#file=${encodeURIComponent("maps/test/start")}`);
+  await expect(
+    page.getByRole("heading", { name: "maps/test/start" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "View", exact: true }).click();
+  const panel = page.getByRole("group", { name: "View settings" });
+  // It fits in the window, and scrolls inside.
+  const box = (await panel.boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(420);
+  expect(await panel.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(
+    true,
+  );
+
+  // Each check says more about itself as its tooltip.
+  const last = panel.getByRole("checkbox", {
+    name: "NPC @match dialogue syntax",
+  });
+  await expect(last).toHaveAttribute("title", /@reply or @question/);
+
+  // Tab reaches the last check, and shows it.
+  for (let i = 0; i < 40; i++) {
+    if (await last.evaluate((el) => el === document.activeElement)) break;
+    await page.keyboard.press("Tab");
+  }
+  await expect(last).toBeFocused();
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await expect(panel).toBeVisible();
+
+  // The wheel goes back to the top, and down to the end again.
+  await panel.hover();
+  await page.mouse.wheel(0, -5000);
+  await expect.poll(() => panel.evaluate((el) => el.scrollTop)).toBe(0);
+  await expect(last).not.toBeInViewport({ ratio: 1 });
+  await page.mouse.wheel(0, 5000);
+  await expect(last).toBeInViewport({ ratio: 1 });
 });

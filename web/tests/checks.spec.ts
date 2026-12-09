@@ -543,13 +543,23 @@ describe("turning checks off", () => {
       o("locked_door", 2, 2),
     ];
     const all = check(objects).problems.map((p) => p.check);
-    expect(all).toEqual(expect.arrayContaining(["exits", "keys"]));
-    const some = check(objects, [], { off: new Set(["exits"]) }).problems;
+    expect(all).toEqual(
+      expect.arrayContaining(["exits", "relative-exits", "keys"]),
+    );
+    const some = check(objects, [], {
+      off: new Set(["exits", "relative-exits"]),
+    }).problems;
     expect(some.map((p) => p.check)).toEqual(["keys"]);
+    // The relative path has a check of its own.
+    const rel = check(objects, [], { off: new Set(["exits"]) }).problems;
+    expect(rel.map((p) => p.message)).toContain(
+      "door: the exit path “nowhere” is not absolute (start it with /).",
+    );
   });
 
-  it("names every check once", () => {
+  it("names every check once, each with a hint", () => {
     const ids = CHECKS.map((c) => c.id);
     expect(new Set(ids).size).toBe(ids.length);
+    for (const c of CHECKS) expect(c.hint.length).toBeGreaterThan(20);
   });
 });

@@ -93,26 +93,76 @@ const NEEDS_SLAYING: Record<number, string> = {
 /** The key string the arches come with, meant to be replaced. */
 const DEFAULT_KEY = "set_individual_value";
 
-/** The kinds of checks, each of which can be turned off. */
+/**
+ * The kinds of checks, each of which can be turned off: a short label, and
+ * a hint saying what each finds (shown as the label's tooltip).
+ */
 export const CHECKS = [
-  { id: "arches", label: "Arches, faces and animations that do not exist" },
-  { id: "header", label: "Map header: difficulty, entry point, tile paths" },
+  {
+    id: "arches",
+    label: "Arches, faces and animations that do not exist",
+    hint: "An object whose arch is not in the arch repository, or whose face or animation is not there.",
+  },
+  {
+    id: "header",
+    label: "Map header: difficulty, entry point, tile paths",
+    hint: "A difficulty that is not a whole number; an entry point off the map or blocked by a wall; a tile_path that leads out of the maps or to a map that does not exist.",
+  },
   {
     id: "exits",
     label: "Exits to maps that do not exist, random map settings",
+    hint: "An exit with no destination (no slaying); a path that leads out of the maps or to a map that does not exist; for random maps (slaying /!), no settings, unknown or repeated settings, numbers that are not numbers, styles that do not exist, and final_map or final_exit_archetype that do not exist.",
+  },
+  {
+    id: "relative-exits",
+    label: "Exit paths that are not absolute",
+    hint: "An exit path that does not start with /. The server reads it from the map's own folder, which breaks when the map is moved or copied.",
   },
   {
     id: "blocked-exits",
     label: "Exits no one can step on or that lead onto walls",
+    hint: "An exit that blocks walking itself, or shares its tile with a wall; an exit or teleporter that leads to a tile of the same map that is off the map or has a wall on it.",
   },
-  { id: "unreachable", label: "Areas no one can reach" },
-  { id: "levels", label: "Monsters far above the map's difficulty" },
-  { id: "monsters", label: "More than one monster on a tile" },
-  { id: "keys", label: "Keys, locked doors and altars without a key string" },
-  { id: "connections", label: "Connections that set off or work nothing" },
-  { id: "placement", label: "Objects where they do nothing" },
-  { id: "values", label: "Values of the wrong kind" },
-  { id: "dialogue", label: "NPC @match dialogue syntax" },
+  {
+    id: "unreachable",
+    label: "Areas no one can reach",
+    hint: "Tiles with a monster, an item, an exit or a chest that no one can walk to from the entry point, an exit into the map from another map, an edge the map is tiled on, or an exit on the map. Doors, gates, boulders and monsters do not wall anything in; areas with connected machinery are left out.",
+  },
+  {
+    id: "levels",
+    label: "Monsters far above the map's difficulty",
+    hint: "A monster, or a generator making monsters, of more than twice the map's difficulty and five levels more. Friendly and unaggressive monsters, and those no one can reach, are left out.",
+  },
+  {
+    id: "monsters",
+    label: "More than one monster on a tile",
+    hint: "A monster on a tile that already has one.",
+  },
+  {
+    id: "keys",
+    label: "Keys, locked doors and altars without a key string",
+    hint: "A special key, locked door or altar whose slaying is not set, or is still set_individual_value.",
+  },
+  {
+    id: "connections",
+    label: "Connections that set off or work nothing",
+    hint: "A connection with nothing that sets it off (no button, lever, altar or checker), or that works nothing (no gate, creator, pit or the like); connected on an item that can be picked up, or on an object inside another one.",
+  },
+  {
+    id: "placement",
+    label: "Objects where they do nothing",
+    hint: "A spell, event connector or disease on the map, where it only works inside another object; an exit, gate, button, lever, pit, floor, shop floor or the like inside another object, where it does nothing (except in a creator).",
+  },
+  {
+    id: "values",
+    label: "Values of the wrong kind",
+    hint: "An attribute whose value is not the kind the type schema says: not a whole number, not a number, not 0 or 1, unknown bits, or a movement type that does not exist; carrying set on an object with an inventory.",
+  },
+  {
+    id: "dialogue",
+    label: "NPC @match dialogue syntax",
+    hint: "In an NPC's or magic ear's message: @match with nothing to match or an empty choice, @reply or @question before any @match or without a word and text, an unknown @ keyword, and text before the first @match, which is never said.",
+  },
 ] as const;
 
 export type CheckId = (typeof CHECKS)[number]["id"];
@@ -581,7 +631,7 @@ export function checkMap(
       } else if (!slaying.startsWith("/random/") && !slaying.startsWith("~")) {
         if (!slaying.startsWith("/"))
           say(
-            "exits",
+            "relative-exits",
             "warning",
             `${name}: the exit path “${slaying}” is not absolute (start it with /).`,
           );
