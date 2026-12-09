@@ -303,6 +303,24 @@ describe("selections", () => {
     expect(out.header()!.view.attrs).toContainEqual(["enter_x", "2"]);
   });
 
+  it("grows the map at the left, and shifts what is on it", () => {
+    let doc = paint(blank(3, 1), "grass", 0, 0, index);
+    doc = paint(doc, "chest", 2, 0, index);
+    doc = doc.withHeaderAttr("enter_x", "1");
+    // Two columns more at the left: everything moves right by two.
+    const grown = cropMap(doc, -2, 0, 5, 1, index);
+    expect(grown.removed).toBe(0);
+    expect(grown.doc.view().width).toBe(5);
+    expect(archesAt(grown.doc, 2, 0)).toEqual(["grass"]);
+    expect(archesAt(grown.doc, 4, 0)).toEqual(["chest"]);
+    expect(grown.doc.header()!.view.attrs).toContainEqual(["enter_x", "3"]);
+    // One tile right, the size kept: the chest goes past the edge.
+    const shifted = cropMap(doc, -1, 0, 3, 1, index);
+    expect(shifted.removed).toBe(1);
+    expect(archesAt(shifted.doc, 1, 0)).toEqual(["grass"]);
+    expect(shifted.doc.header()!.view.attrs).toContainEqual(["enter_x", "2"]);
+  });
+
   it("finds big objects on every tile they cover", () => {
     let doc = paint(blank(3, 3), "grass", 0, 0, index);
     doc = paint(doc, "tower", 1, 1, index);

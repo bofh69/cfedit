@@ -131,8 +131,12 @@ These should be done last:
         `/exits-into`, `exitfix.ts`, `ExitFixDialog.svelte`); exits on the
         map itself follow at once. Not done: renaming or moving a map file,
         which cfedit cannot do yet.
-- [ ] Map properties: shift the map, and extend it at the left or top;
-      suggest a difficulty from the monsters on the map.
+- [x] Map properties: shift the map, and extend it at the left or top
+      ("Shift or grow the map", `MapShape.svelte`; what goes past an edge
+      is removed, and exits into the map are offered a fix as for a
+      shrink); suggest a difficulty from the monsters on the map, worked
+      out as the server does when a map has none (`difficulty.ts`; the
+      arch index now has `monster`, `generator`, `exp` and `other_arch`).
 - [ ] Palettes: arch categories, multi-part footprints, favourites.
 - [ ] Checking:
   - [ ] unreachable areas;

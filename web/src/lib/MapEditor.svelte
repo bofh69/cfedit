@@ -35,6 +35,8 @@
   import { typedTile } from "./palette";
   import ViewMenu from "./ViewMenu.svelte";
   import ExitFixDialog from "./ExitFixDialog.svelte";
+  import MapShape from "./MapShape.svelte";
+  import { suggestedDifficulty } from "./difficulty";
   import {
     fixesByFile,
     fixExitsInto,
@@ -2300,24 +2302,43 @@
   );
 
   function crop(axis: "x" | "y", size: number, start: number) {
+    if (!doc) return;
+    const old = doc.view();
+    reshape(
+      {
+        x0: axis === "x" ? start : 0,
+        y0: axis === "y" ? start : 0,
+        width: axis === "x" ? size : old.width,
+        height: axis === "y" ? size : old.height,
+      },
+      start
+        ? `Took away ${start} empty ${axis === "x" ? "column" : "row"}${start === 1 ? "" : "s"} at the ${axis === "x" ? "left" : "top"} too.`
+        : "",
+    );
+  }
+
+  /**
+   * Moves the map's tiles: tile (x0, y0) becomes 0, 0 of a map of the
+   * new size (a crop, a shift, or growing at the left or top). Objects
+   * past the edges go; the entry point and the exits on the map that lead
+   * within it follow their tiles, and exits on other maps into it are
+   * offered a fix. `what` says what was done.
+   */
+  function reshape(move: TileMove, what: string) {
     if (!doc || readonly) return;
     const old = doc.view();
-    const move: TileMove = {
-      x0: axis === "x" ? start : 0,
-      y0: axis === "y" ? start : 0,
-      width: axis === "x" ? size : old.width,
-      height: axis === "y" ? size : old.height,
-    };
     let own: ExitFix[] = [];
+    let removed = 0;
     edit((d) => {
-      let next = cropMap(
+      let next: MapDocument;
+      ({ doc: next, removed } = cropMap(
         d,
         move.x0,
         move.y0,
         move.width,
         move.height,
         index,
-      ).doc;
+      ));
       // Exits on the map that lead within it follow their tiles.
       if (path)
         ({ doc: next, fixed: own } = fixExitsInto(
@@ -2331,16 +2352,18 @@
     });
     selection = null;
     select(null);
-    const said: string[] = [];
-    if (start)
-      said.push(
-        `Took away ${start} empty ${axis === "x" ? "column" : "row"}${start === 1 ? "" : "s"} at the ${axis === "x" ? "left" : "top"} too.`,
-      );
+    const said = what ? [what] : [];
     if (own.length)
       said.push(
         `${own.length} exit${own.length === 1 ? "" : "s"} on the map now lead${own.length === 1 ? "s" : ""} where ${own.length === 1 ? "its tile" : "their tiles"} went.`,
       );
-    if (said.length) flash(said.join(" "));
+    if (removed) {
+      // Worth more than a moment's look.
+      said.push(
+        `${removed} object${removed === 1 ? "" : "s"} went past the edge and ${removed === 1 ? "was" : "were"} removed; Undo brings ${removed === 1 ? "it" : "them"} back.`,
+      );
+      notice = said.join(" ");
+    } else if (said.length) flash(said.join(" "));
     if (path && copyId !== undefined && movesTiles(move, old))
       void offerExitFixes(path, move);
   }
@@ -4024,6 +4047,35 @@
             {/key}
           </tbody>
         </table>
+        {#if view}
+          {@const hint = suggestedDifficulty(doc, index)}
+          {@const given = Number(header("difficulty") ?? 0) || 0}
+          <p class="diffhint">
+            {#if hint.exp === 0}
+              No monsters to suggest a difficulty from.
+            {:else}
+              From its monsters ({hint.exp} exp), the game would make it difficulty
+              {hint.difficulty}{given ? "" : ", as it has none set"}.
+              {#if given !== hint.difficulty && !readonly}
+                <button
+                  class="link"
+                  onclick={() => {
+                    setHeader("difficulty", String(hint.difficulty));
+                    headerKey++;
+                  }}
+                >
+                  Use {hint.difficulty}
+                </button>
+              {/if}
+            {/if}
+          </p>
+          <MapShape
+            width={view.width}
+            height={view.height}
+            {readonly}
+            onmove={reshape}
+          />
+        {/if}
         {#if doc.header()}
           {@render blockEditor(
             doc.header()!,
@@ -4309,6 +4361,11 @@
     justify-content: flex-end;
     gap: 8px;
     margin-top: 12px;
+  }
+  .diffhint {
+    margin: 4px 0;
+    font-size: 12px;
+    color: var(--muted);
   }
   .stackfoot {
     display: flex;

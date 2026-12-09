@@ -188,6 +188,14 @@ export interface ArchInfo {
   weight?: number;
   /** The treasure list objects of this arch get. */
   randomitems?: string;
+  /** A monster (`monster 1`): its `exp` counts towards the difficulty. */
+  monster?: boolean;
+  /** Makes monsters (`generator 1`), of arch `other_arch`. */
+  generator?: boolean;
+  /** The experience for killing it, when not 0. */
+  exp?: number;
+  /** What a generator makes. */
+  other_arch?: string;
 }
 
 /** A treasure list in the arch repository. */

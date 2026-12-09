@@ -68,6 +68,19 @@ pub struct ArchInfo {
     /// The treasure list objects of this arch get (`randomitems`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub randomitems: Option<String>,
+    /// A monster (`monster 1`), which the server counts, with its `exp`,
+    /// when it works out a map's difficulty.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub monster: bool,
+    /// Makes monsters (`generator 1`): counted with what it makes.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub generator: bool,
+    /// The experience for killing it, when not 0.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub exp: Option<i64>,
+    /// What a generator makes (and what other objects turn into).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub other_arch: Option<String>,
 }
 
 /// A treasure list from a `.trs` file.
@@ -99,7 +112,7 @@ fn blocks_walking(v: &str) -> bool {
 
 /// Bump when the serialised index changes shape, so clients holding an
 /// index for the same commit fetch the new one.
-pub const INDEX_FORMAT: u32 = 9;
+pub const INDEX_FORMAT: u32 = 10;
 
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct ArchIndex {
@@ -276,6 +289,13 @@ pub fn add_arches(text: &str, arches: &mut BTreeMap<String, ArchInfo>) -> Vec<St
                                 .attr("randomitems")
                                 .map(|v| v.trim().to_string())
                                 .filter(|v| !v.is_empty()),
+                            monster: o.attr("monster").is_some_and(|v| v.trim() == "1"),
+                            generator: o.attr("generator").is_some_and(|v| v.trim() == "1"),
+                            exp: Some(o.int_attr("exp", 0)).filter(|e| *e != 0),
+                            other_arch: o
+                                .attr("other_arch")
+                                .map(|v| v.trim().to_string())
+                                .filter(|v| !v.is_empty()),
                         },
                     );
                     head = Some(o.name.clone());
@@ -397,6 +417,20 @@ mod tests {
             }
         );
         assert!(!t["weapons"].one && t["weapons"].lists.is_empty());
+    }
+
+    #[test]
+    fn monsters_and_generators() {
+        let mut arches = BTreeMap::new();
+        add_arches(
+            "Object orc\nmonster 1\nexp 40\nend\nObject orc_gen\ngenerator 1\nother_arch orc\nexp 10\nend\nObject rock\nend\n",
+            &mut arches,
+        );
+        assert!(arches["orc"].monster && !arches["orc"].generator);
+        assert_eq!(arches["orc"].exp, Some(40));
+        assert!(arches["orc_gen"].generator);
+        assert_eq!(arches["orc_gen"].other_arch.as_deref(), Some("orc"));
+        assert_eq!(arches["rock"], ArchInfo::default());
     }
 
     #[test]
