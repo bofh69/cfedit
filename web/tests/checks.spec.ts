@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ArchIndex, FaceIndex, MapView, ObjectView } from "../src/lib/api";
 import {
+  CHECKS,
   checkMap,
   dialogueProblems,
   type CheckContext,
@@ -532,5 +533,23 @@ describe("reachability, exits and monster levels", () => {
     expect(run(grid(rows), [["difficulty", "1"]])).toEqual([
       "3,0 warning: No one can reach these 12 tiles from (3, 0): not from the entry point, an exit into the map or an edge it is tiled on.",
     ]);
+  });
+});
+
+describe("turning checks off", () => {
+  it("leaves out the problems of checks turned off", () => {
+    const objects = [
+      o("door", 1, 1, [["slaying", "nowhere"]]),
+      o("locked_door", 2, 2),
+    ];
+    const all = check(objects).problems.map((p) => p.check);
+    expect(all).toEqual(expect.arrayContaining(["exits", "keys"]));
+    const some = check(objects, [], { off: new Set(["exits"]) }).problems;
+    expect(some.map((p) => p.check)).toEqual(["keys"]);
+  });
+
+  it("names every check once", () => {
+    const ids = CHECKS.map((c) => c.id);
+    expect(new Set(ids).size).toBe(ids.length);
   });
 });

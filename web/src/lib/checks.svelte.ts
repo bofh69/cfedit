@@ -12,6 +12,7 @@ import {
 } from "./api";
 import { checkMap, type Problem } from "./checks";
 import type { Tile } from "./reach";
+import { checksOff } from "./usersettings.svelte";
 import { fileExists } from "./neighbours";
 import { loadSchema, type TypeSchema } from "./typeschema";
 
@@ -123,6 +124,7 @@ export function useChecks(
     // Areas no one can reach are looked for once these are in.
     askEntrances(it.path);
     const e = entrances[it.path] ?? null;
+    const off = checksOff();
     const timer = setTimeout(() => {
       const r = checkMap(it.map, {
         index: it.index,
@@ -132,6 +134,7 @@ export function useChecks(
         path: it.path,
         exists: (p) => k[p],
         entrances: e,
+        off,
       });
       problems = r.problems;
       for (const p of r.wanted)

@@ -162,6 +162,8 @@ These should be done last:
         five levels more), and generators that make them; not those no
         one can reach, nor friendly or unaggressive ones (the arch index
         now has `level`, `peaceful` and `rolls`);
+  - [x] each kind of check can be turned off in the View menu, kept for
+        the user on the server (`/me/settings`, `usersettings.svelte.ts`);
   - [ ] a diff overlay against the copy's starting commit.
 - [ ] Workflow:
   - [ ] a history panel for undo;

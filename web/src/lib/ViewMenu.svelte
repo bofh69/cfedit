@@ -1,9 +1,13 @@
 <script lang="ts">
   // A button that opens the map view's settings: zoom, floor smoothing,
-  // exits, neighbouring maps, the minimap and the layers shown. While
-  // layers are hidden, a note beside it says so.
+  // exits, neighbouring maps, the minimap, the layers shown and the map
+  // checks that run. While layers are hidden, a note beside it says so.
+  // The checks are the user's, kept on the server, the same in the viewer
+  // and the editor.
   import IconButton from "./IconButton.svelte";
+  import { CHECKS } from "./checks";
   import { LAYER_NAMES, LAYERS, type Layer } from "./faces";
+  import { checksOff, setCheck } from "./usersettings.svelte";
   import {
     viewSettings,
     ZOOM_MAX,
@@ -116,7 +120,7 @@
   <IconButton
     icon="view"
     label="View"
-    hint="Zoom, floor smoothing, exits, neighbouring maps, minimap and layers"
+    hint="Zoom, floor smoothing, exits, neighbouring maps, minimap, layers and checks"
     expanded={open}
     onclick={() => (open = !open)}
   />
@@ -189,6 +193,19 @@
           </label>
         {/each}
       </fieldset>
+      <fieldset title="Kept for your account, in every browser">
+        <legend>Checks</legend>
+        {#each CHECKS as c (c.id)}
+          <label>
+            <input
+              type="checkbox"
+              checked={!checksOff().has(c.id)}
+              onchange={(e) => setCheck(c.id, e.currentTarget.checked)}
+            />
+            {c.label}
+          </label>
+        {/each}
+      </fieldset>
     </div>
   {/if}
 </span>
@@ -205,6 +222,8 @@
     flex-direction: column;
     gap: 8px;
     min-width: 220px;
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
     padding: 10px 12px;
     border: 1px solid var(--border);
     border-radius: 6px;

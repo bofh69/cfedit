@@ -362,7 +362,7 @@ test.describe("map viewer", () => {
     await openMap(page, "maps/test/start");
     await page.getByRole("button", { name: "View", exact: true }).click();
     const panel = page.getByRole("group", { name: "View settings" });
-    const box = panel.getByRole("checkbox", { name: "Monsters" });
+    const box = panel.getByRole("checkbox", { name: "Monsters", exact: true });
     await expect(box).toBeChecked();
     // On the words, well clear of the box itself.
     await panel.getByText("Monsters", { exact: true }).click({

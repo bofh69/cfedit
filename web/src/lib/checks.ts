@@ -93,7 +93,33 @@ const NEEDS_SLAYING: Record<number, string> = {
 /** The key string the arches come with, meant to be replaced. */
 const DEFAULT_KEY = "set_individual_value";
 
+/** The kinds of checks, each of which can be turned off. */
+export const CHECKS = [
+  { id: "arches", label: "Arches, faces and animations that do not exist" },
+  { id: "header", label: "Map header: difficulty, entry point, tile paths" },
+  {
+    id: "exits",
+    label: "Exits to maps that do not exist, random map settings",
+  },
+  {
+    id: "blocked-exits",
+    label: "Exits no one can step on or that lead onto walls",
+  },
+  { id: "unreachable", label: "Areas no one can reach" },
+  { id: "levels", label: "Monsters far above the map's difficulty" },
+  { id: "monsters", label: "More than one monster on a tile" },
+  { id: "keys", label: "Keys, locked doors and altars without a key string" },
+  { id: "connections", label: "Connections that set off or work nothing" },
+  { id: "placement", label: "Objects where they do nothing" },
+  { id: "values", label: "Values of the wrong kind" },
+  { id: "dialogue", label: "NPC @match dialogue syntax" },
+] as const;
+
+export type CheckId = (typeof CHECKS)[number]["id"];
+
 export interface Problem {
+  /** Which check found it. */
+  check: CheckId;
   /** Where: the map tile, and the object (its index in `map.objects`). */
   x: number;
   y: number;
@@ -128,6 +154,8 @@ export interface CheckContext {
    * finding areas no one can reach; that check is left out without them.
    */
   entrances?: readonly Tile[] | null;
+  /** Checks turned off: their problems are left out. */
+  off?: ReadonlySet<string>;
 }
 
 /**
@@ -412,6 +440,7 @@ export function checkMap(
   if (difficulty !== undefined && !/^\d+$/.test(difficulty.trim()))
     problems.push({
       ...at0,
+      check: "header",
       level: "error",
       message: `The difficulty is not a whole number of 0 or more: “${difficulty}”.`,
     });
@@ -430,6 +459,7 @@ export function checkMap(
     )
       problems.push({
         ...at0,
+        check: "header",
         level: "error",
         message: `The entry point (${ex ?? 0}, ${ey ?? 0}) is off the map.`,
       });
@@ -442,6 +472,7 @@ export function checkMap(
           x,
           y,
           object: map.objects.indexOf(wall),
+          check: "header",
           level: "warning",
           message: `The entry point (${x}, ${y}) is blocked by ${wall.arch}.`,
         });
@@ -454,12 +485,14 @@ export function checkMap(
     if (!p)
       problems.push({
         ...at0,
+        check: "header",
         level: "error",
         message: `tile_path_${n} “${t}” leads out of the maps.`,
       });
     else if (exists(p) === false)
       problems.push({
         ...at0,
+        check: "header",
         level: "error",
         message: `tile_path_${n}: there is no map ${p}.`,
       });
@@ -474,23 +507,27 @@ export function checkMap(
 
   const visit = (
     o: ObjectView,
-    where: Omit<Problem, "level" | "message">,
+    where: Omit<Problem, "check" | "level" | "message">,
     parentType?: number,
   ) => {
-    const say = (level: Problem["level"], message: string) =>
-      problems.push({ ...where, level, message });
+    const say = (check: CheckId, level: Problem["level"], message: string) =>
+      problems.push({ ...where, check, level, message });
     const name = o.arch;
     if (ctx.index && !ctx.index.arches[o.arch]) {
-      say("error", `There is no arch called “${o.arch}”.`);
+      say("arches", "error", `There is no arch called “${o.arch}”.`);
       return;
     }
     if (ctx.faces) {
       const face = attr(o, "face");
       if (face && !(face in ctx.faces.faces))
-        say("error", `${name}: there is no face called “${face}”.`);
+        say("arches", "error", `${name}: there is no face called “${face}”.`);
       const anim = attr(o, "animation");
       if (anim && anim !== "NONE" && !(anim in ctx.faces.animations))
-        say("error", `${name}: there is no animation called “${anim}”.`);
+        say(
+          "arches",
+          "error",
+          `${name}: there is no animation called “${anim}”.`,
+        );
     }
     const type = objectType(o, ctx.index);
     const slaying = attr(o, "slaying");
@@ -498,6 +535,7 @@ export function checkMap(
     // Where it is: on the map, or inside another object.
     if (where.item === undefined && INSIDE_ONLY[type])
       say(
+        "placement",
         "error",
         `${name} is ${INSIDE_ONLY[type]}, which only works inside another object.`,
       );
@@ -507,6 +545,7 @@ export function checkMap(
         (ctx.index?.arches[o.arch]?.is_floor ? "a floor" : undefined);
       if (what)
         say(
+          "placement",
           "warning",
           `${name} is ${what}, which does nothing inside another object.`,
         );
@@ -518,32 +557,40 @@ export function checkMap(
       for (const [k, v] of o.attrs) {
         const f = fields[k] ?? fields[k.toLowerCase()];
         const why = f && badValue(f.kind, v, f.bits);
-        if (why) say("warning", `${name}: ${k} “${v}” ${why}.`);
+        if (why) say("values", "warning", `${name}: ${k} “${v}” ${why}.`);
       }
 
     if (o.msg !== undefined && !slaying?.startsWith("/!"))
       for (const d of dialogueProblems(o.msg))
-        say("warning", `${name}: in its dialogue, ${d}.`);
+        say("dialogue", "warning", `${name}: in its dialogue, ${d}.`);
 
     if (type === EXIT || type === TELEPORTER) {
       if (!slaying) {
         if (type === EXIT)
-          say("warning", `${name}: the exit leads nowhere (no slaying).`);
+          say(
+            "exits",
+            "warning",
+            `${name}: the exit leads nowhere (no slaying).`,
+          );
       } else if (slaying.startsWith("/!")) {
         // A random map, made from the settings in its message.
         const r = randomMapProblems(o.msg, ctx);
-        for (const [level, m] of r.problems) say(level, `${name}: ${m}.`);
+        for (const [level, m] of r.problems)
+          say("exits", level, `${name}: ${m}.`);
         for (const p of r.wanted) wanted.add(p);
       } else if (!slaying.startsWith("/random/") && !slaying.startsWith("~")) {
         if (!slaying.startsWith("/"))
           say(
+            "exits",
             "warning",
             `${name}: the exit path “${slaying}” is not absolute (start it with /).`,
           );
         const p = resolveMapPath(ctx.path, slaying);
-        if (!p) say("error", `${name}: “${slaying}” leads out of the maps.`);
+        if (!p)
+          say("exits", "error", `${name}: “${slaying}” leads out of the maps.`);
         else if (exists(p) === false)
           say(
+            "exits",
             "error",
             `${name}: the exit leads to ${p}, which does not exist.`,
           );
@@ -552,15 +599,21 @@ export function checkMap(
 
     const why = NEEDS_SLAYING[type];
     if (why && !slaying)
-      say("warning", `${name}: slaying is not set; it should be ${why}.`);
+      say(
+        "keys",
+        "warning",
+        `${name}: slaying is not set; it should be ${why}.`,
+      );
     else if (why && slaying === DEFAULT_KEY)
       say(
+        "keys",
         "warning",
         `${name}: slaying is still “${DEFAULT_KEY}”; set a key string of its own.`,
       );
 
     if ((o.inventory?.length ?? 0) > 0 && attr(o, "carrying") !== undefined)
       say(
+        "values",
         "warning",
         `${name}: carrying is set, but the server works it out from the inventory.`,
       );
@@ -568,9 +621,15 @@ export function checkMap(
     const c = attr(o, "connected");
     if (c && where.item === undefined) {
       const w = wires.get(c) ?? { sources: [], sinks: [], others: [] };
-      const p: Problem = { ...where, level: "warning", message: "" };
+      const p: Problem = {
+        ...where,
+        check: "connections",
+        level: "warning",
+        message: "",
+      };
       if (isPickable(o, ctx.index))
         say(
+          "connections",
           "warning",
           `${name}: connected ${c} on an item that can be picked up; it stops working once taken.`,
         );
@@ -580,6 +639,7 @@ export function checkMap(
       wires.set(c, w);
     } else if (c && where.item !== undefined)
       say(
+        "connections",
         "warning",
         `${name}: connected ${c} inside another object does nothing.`,
       );
@@ -605,6 +665,7 @@ export function checkMap(
         x: o.x,
         y: o.y,
         object: i,
+        check: "monsters",
         level: "warning",
         message: `${o.arch}: another monster (${map.objects[ids[0]!]!.arch}) is on this tile already.`,
       });
@@ -621,7 +682,14 @@ export function checkMap(
     const type = objectType(o, ctx.index);
     if (type !== EXIT && type !== TELEPORTER) return;
     const say = (level: Problem["level"], message: string) =>
-      problems.push({ x: o.x, y: o.y, object: i, level, message });
+      problems.push({
+        x: o.x,
+        y: o.y,
+        object: i,
+        check: "blocked-exits",
+        level,
+        message,
+      });
     // A big exit, such as a building, is entered by its parts that do not
     // block; which those are, the arch index does not say. Teleporters
     // often move things other than players, out of sight.
@@ -656,22 +724,31 @@ export function checkMap(
   });
 
   // Where players can walk, when the exits into the map are known.
-  const reach = ctx.entrances
-    ? reachable(map, ctx.index, ctx.path, entryTiles(map, ctx.entrances))
-    : null;
+  const off = ctx.off ?? new Set<string>();
+  const reach =
+    ctx.entrances && !(off.has("unreachable") && off.has("levels"))
+      ? reachable(map, ctx.index, ctx.path, entryTiles(map, ctx.entrances))
+      : null;
 
   // ── Monsters far above the map's difficulty ───────────────────────
   // Those no one can get to, such as in a zoo's cages, are left out. The
   // same monster at the same level is named once, with how many there are.
   const level = Number(difficulty?.trim());
-  if (Number.isInteger(level) && level > 0) {
+  if (Number.isInteger(level) && level > 0 && !off.has("levels")) {
     const strong = new Map<string, { at: Problem; count: number }>();
     const note = (o: ObjectView, i: number, key: string, message: string) => {
       const s = strong.get(key);
       if (s) s.count++;
       else
         strong.set(key, {
-          at: { x: o.x, y: o.y, object: i, level: "warning", message },
+          at: {
+            x: o.x,
+            y: o.y,
+            object: i,
+            check: "levels",
+            level: "warning",
+            message,
+          },
           count: 1,
         });
     };
@@ -716,11 +793,12 @@ export function checkMap(
   }
 
   // ── Areas no one can reach ────────────────────────────────────────
-  if (reach)
+  if (reach && !off.has("unreachable"))
     for (const area of unreachableAreas(map, ctx.index, reach)) {
       const first = area[0]!;
       problems.push({
         ...first,
+        check: "unreachable",
         level: "warning",
         message:
           area.length === 1
@@ -745,5 +823,8 @@ export function checkMap(
         });
   }
 
-  return { problems, wanted: [...wanted] };
+  return {
+    problems: off.size ? problems.filter((p) => !off.has(p.check)) : problems,
+    wanted: [...wanted],
+  };
 }
