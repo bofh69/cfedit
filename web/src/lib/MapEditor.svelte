@@ -128,7 +128,13 @@
   } from "./transform";
   import { lineTiles } from "./tiles";
   import { isFloor, LAYERS, LAYER_NAMES, objectFace } from "./faces";
-  import { presetObject, type Brush } from "./brush";
+  import {
+    BRUSH_TYPE,
+    brushOf,
+    presetObject,
+    type Brush,
+    type PaletteEdit,
+  } from "./brush";
   import {
     builtinShapes,
     drawShape,
@@ -145,6 +151,7 @@
     loadLibrary,
     randomGroup,
     saveObject,
+    setPaletteItems,
   } from "./library.svelte";
   import { ATTR_NAME, MapDocument, MapObject } from "./mapdoc";
   import type { TileEvent } from "./tiles";
@@ -530,12 +537,18 @@
   });
   let recent = $state<string[]>(loadRecent());
   /** A state to go back to: the map and the content types painted on it. */
-  interface Step {
+  interface MapStep {
     doc: MapDocument;
     overlay: Overlay;
     /** The selection then, so undoing a move puts it back too. */
     selection: Rect | null;
   }
+  /**
+   * An item added to or taken from a palette in the brush panel, undone
+   * and redone with the map's edits.
+   */
+  type Step = MapStep | PaletteEdit;
+  const isPalette = (s: Step): s is PaletteEdit => "palette" in s;
   let undo = $state.raw<Step[]>([]);
   let redo = $state.raw<Step[]>([]);
   let selection = $state<Rect | null>(null);
@@ -1304,8 +1317,24 @@
     if (doc !== before) emit();
   }
 
+  /** Records a palette change for undo (it is already saved). */
+  function paletteEdited(e: PaletteEdit) {
+    lastRoll = null;
+    pendingRoll = null;
+    undo = [...undo.slice(-199), e];
+    redo = [];
+  }
+
+  /** Puts a palette's items back as they were before or after `e`. */
+  function redoPalette(e: PaletteEdit, back: boolean) {
+    setPaletteItems(e.palette, back ? e.before : e.after).then(
+      () => flash(back ? `Undone: ${e.what}` : `Redone: ${e.what}`),
+      (err: Error) => flash(`The palette could not be changed: ${err.message}`),
+    );
+  }
+
   /** Goes to a state from the undo or redo list. */
-  function restore(step: Step) {
+  function restore(step: MapStep) {
     const changed = step.doc !== doc;
     doc = step.doc;
     if (step.selection !== selection) {
@@ -1327,8 +1356,13 @@
     lastRoll = null;
     const prev = undo.at(-1);
     if (!prev || !doc) return;
-    redo = [...redo, { doc, overlay, selection }];
     undo = undo.slice(0, -1);
+    if (isPalette(prev)) {
+      redo = [...redo, prev];
+      redoPalette(prev, true);
+      return;
+    }
+    redo = [...redo, { doc, overlay, selection }];
     restore(prev);
   }
 
@@ -1336,8 +1370,13 @@
     lastRoll = null;
     const next = redo.at(-1);
     if (!next || !doc) return;
-    undo = [...undo, { doc, overlay, selection }];
     redo = redo.slice(0, -1);
+    if (isPalette(next)) {
+      undo = [...undo, next];
+      redoPalette(next, false);
+      return;
+    }
+    undo = [...undo, { doc, overlay, selection }];
     restore(next);
   }
 
@@ -1631,7 +1670,7 @@
   function reroll() {
     const again = lastRoll;
     const before = undo.at(-1);
-    if (!again || !before) return;
+    if (!again || !before || isPalette(before)) return;
     doc = before.doc;
     strokeRandom = rng((Math.random() * 2 ** 32) >>> 0);
     again();
@@ -1954,7 +1993,10 @@
   function dragStart(e: DragEvent, slot: Slot) {
     if (!e.dataTransfer) return;
     e.dataTransfer.setData(SLOT_TYPE, JSON.stringify(slot));
-    e.dataTransfer.effectAllowed = "move";
+    // A brush too, to drop on a palette in the brush panel.
+    const o = doc?.object(slot.id)?.at(slot.path);
+    if (o) e.dataTransfer.setData(BRUSH_TYPE, JSON.stringify(brushOf(o)));
+    e.dataTransfer.effectAllowed = "copyMove";
   }
 
   function dragOver(e: DragEvent) {
@@ -3683,7 +3725,13 @@
       {/if}
       {#if !readonly}
         <section class="brushes">
-          <BrushPanel {index} {brush} {recent} onchoose={chooseBrush} />
+          <BrushPanel
+            {index}
+            {brush}
+            {recent}
+            onchoose={chooseBrush}
+            onpaletteedit={paletteEdited}
+          />
         </section>
       {/if}
 
@@ -3821,7 +3869,7 @@
                   ondrop={(e) => dropInto(e, { id: o.id, path: [] })}
                   title={readonly
                     ? undefined
-                    : "Drag onto another object here to put it inside"}
+                    : "Drag onto another object here to put it inside, or onto a palette to add it"}
                 >
                   {#if src}<img {src} alt="" />{/if}
                   {o.arch}

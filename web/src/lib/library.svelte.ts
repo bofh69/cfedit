@@ -81,6 +81,23 @@ export async function saveObject(o: {
   return saved;
 }
 
+/** Sets the items of the palette `id`, as it is in the library now. */
+export async function setPaletteItems(
+  id: number,
+  items: unknown[],
+): Promise<void> {
+  const o = library.objects.find((x) => x.id === id && x.kind === "palette");
+  if (!o) throw new Error("The palette is gone.");
+  await saveObject({
+    id,
+    kind: "palette",
+    name: o.name,
+    shared: o.shared,
+    data: { items },
+    version: o.version,
+  });
+}
+
 export async function removeObject(id: number): Promise<void> {
   await deleteEditorObject(id);
   library.objects = library.objects.filter((o) => o.id !== id);

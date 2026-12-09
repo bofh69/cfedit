@@ -56,6 +56,37 @@ export function presetObject(b: { lines: string[] }): MapObject {
   return new MapObject(b.lines);
 }
 
+/** A change to a palette's items, for the map editor's undo list. */
+export interface PaletteEdit {
+  palette: number;
+  before: Brush[];
+  after: Brush[];
+  /** What changed, such as "Added grass to Walls". */
+  what: string;
+}
+
+/** The drag-and-drop type of a brush (its JSON), to drop on a palette. */
+export const BRUSH_TYPE = "application/x-cfedit-brush";
+
+/**
+ * A brush that draws `o`: its arch when it is plain, or a preset of it
+ * when it has attributes, a message or an inventory of its own.
+ */
+export function brushOf(o: MapObject): Brush {
+  const plain =
+    o.view.attrs.length === 0 &&
+    o.view.msg === undefined &&
+    !o.view.inventory?.length;
+  return plain
+    ? { kind: "arch", arch: o.arch }
+    : {
+        kind: "object",
+        lines: o
+          .movedTo(0, 0, "\n")
+          .lines.map((l) => l.replace(/\r?\n$/, "\n")),
+      };
+}
+
 /**
  * A palette from a pickmap: its objects in reading order (top row first),
  * each once. Objects with their own attributes become presets; plain ones
@@ -72,18 +103,7 @@ export function paletteFromMap(text: string): Brush[] {
   const seen = new Set<string>();
   const out: Brush[] = [];
   for (const { o } of objects) {
-    const plain =
-      o.view.attrs.length === 0 &&
-      o.view.msg === undefined &&
-      !o.view.inventory?.length;
-    const b: Brush = plain
-      ? { kind: "arch", arch: o.arch }
-      : {
-          kind: "object",
-          lines: o
-            .movedTo(0, 0, "\n")
-            .lines.map((l) => l.replace(/\r?\n$/, "\n")),
-        };
+    const b = brushOf(o);
     const k = JSON.stringify(b);
     if (seen.has(k)) continue;
     seen.add(k);

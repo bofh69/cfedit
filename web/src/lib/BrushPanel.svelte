@@ -7,11 +7,13 @@
   import { faceUrl, type ArchIndex, type EditorObject } from "./api";
   import {
     archThumb,
+    BRUSH_TYPE,
     presetObject,
     sameBrush,
     type Brush,
     type Editing,
     type Palette,
+    type PaletteEdit,
   } from "./brush";
   import { objectFace } from "./faces";
   import { loadPickmaps, type BuiltinPalette } from "./pickmaps";
@@ -23,6 +25,7 @@
     randomGroup,
     restoreObject,
     saveObject,
+    setPaletteItems,
   } from "./library.svelte";
 
   let {
@@ -30,11 +33,14 @@
     brush,
     recent,
     onchoose,
+    onpaletteedit,
   }: {
     index: ArchIndex | null;
     brush: Brush | null;
     recent: string[];
     onchoose: (b: Brush) => void;
+    /** Called after a palette's items were changed and saved. */
+    onpaletteedit?: (e: PaletteEdit) => void;
   } = $props();
 
   void loadLibrary();
@@ -88,12 +94,8 @@
   let removing = $state(false);
   let busy = $state(false);
   let paletteError = $state<string | null>(null);
-  /** The palette as it was before an item was removed, to undo that. */
-  let removedItem = $state<{
-    palette: number;
-    items: Brush[];
-    title: string;
-  } | null>(null);
+  /** Where a brush dragged over the palette would go, while it is. */
+  let dropAt = $state<number | null>(null);
   const palettes = $derived(
     library.objects.filter((o) => o.kind === "palette"),
   );
@@ -192,25 +194,65 @@
     return `${o.name} (${kind})`;
   }
 
-  async function setItems(items: Brush[]) {
+  /** Saves the palette's new items, as one step to undo. */
+  async function setItems(items: Brush[], what: string) {
     const own = current?.own;
-    if (!own) return;
+    if (!own || !current) return;
+    const before = [...current.items];
     busy = true;
     paletteError = null;
     try {
-      await saveObject({
-        id: own.id,
-        kind: "palette",
-        name: own.name,
-        shared: own.shared,
-        data: { items },
-        version: own.version,
+      await setPaletteItems(own.id, items);
+      onpaletteedit?.({
+        palette: own.id,
+        before,
+        after: items,
+        what: `${what} ${own.name}`,
       });
     } catch (e) {
       paletteError = (e as Error).message;
     } finally {
       busy = false;
     }
+  }
+
+  // ── Dropping objects from the tile list ─────────────────────────────
+  /** Takes a dragged brush over the palette, before item `at` or last. */
+  function dragOver(e: DragEvent, at: number | null) {
+    if (!current?.own?.mine || busy) return;
+    if (!e.dataTransfer?.types.includes(BRUSH_TYPE)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = "copy";
+    dropAt = at ?? current.items.length;
+  }
+
+  /**
+   * Adds the dropped brush before item `before` (or last), or moves it
+   * there when the palette has it already.
+   */
+  function drop(e: DragEvent, before: number | null) {
+    dropAt = null;
+    if (!current?.own?.mine || busy) return;
+    e.stopPropagation();
+    const at = before ?? current.items.length;
+    let b: Brush;
+    try {
+      b = JSON.parse(e.dataTransfer?.getData(BRUSH_TYPE) ?? "") as Brush;
+    } catch {
+      return;
+    }
+    e.preventDefault();
+    const was = current.items.findIndex((i) => sameBrush(i, b));
+    const items = current.items.filter((_, j) => j !== was);
+    // Moving one further on: the gap it leaves shifts the place.
+    const to = was >= 0 && was < at ? at - 1 : at;
+    if (was === to) return;
+    items.splice(to, 0, was >= 0 ? current.items[was]! : b);
+    void setItems(
+      items,
+      was >= 0 ? `Moved ${itemTitle(b)} in` : `Added ${itemTitle(b)} to`,
+    );
   }
 
   async function newPalette(items: Brush[], suggested = "") {
@@ -627,7 +669,10 @@
           !brush ||
           current.items.some((i) => sameBrush(i, brush))}
         title="Add what you draw with now"
-        onclick={() => brush && current && setItems([...current.items, brush])}
+        onclick={() =>
+          brush &&
+          current &&
+          setItems([...current.items, brush], `Added ${itemTitle(brush)} to`)}
       >
         Add the brush
       </button>
@@ -638,45 +683,35 @@
   </div>
   {#if pickmapError}<p class="error">Pickmaps: {pickmapError}</p>{/if}
   {#if paletteError}<p class="error">{paletteError}</p>{/if}
-  {#if removedItem && removedItem.palette === current?.own?.id}
-    <p class="undone" role="status">
-      Removed {removedItem.title}.
-      <button
-        class="link"
-        disabled={busy}
-        onclick={() => {
-          const r = removedItem;
-          removedItem = null;
-          if (r) void setItems(r.items);
-        }}
-      >
-        Undo
-      </button>
-      <button
-        class="link"
-        title="Dismiss"
-        aria-label="Dismiss"
-        onclick={() => (removedItem = null)}
-      >
-        ✕
-      </button>
-    </p>
-  {/if}
   {#if current}
     {#if current.items.length === 0}
       <p class="muted small">
-        Empty. Choose something to draw with, then “Add the brush”.
+        Empty. Choose something to draw with, then “Add the brush”{current.own
+          ?.mine
+          ? ", or drag objects here from the tile list"
+          : ""}.
       </p>
     {/if}
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
       class="grid"
+      class:dropping={dropAt !== null}
       use:keepFocus={".cell"}
       use:listKeys={{ items: ".cell", grid: true }}
+      ondragover={(e) => dragOver(e, null)}
+      ondragleave={(e) => {
+        if (!(e.currentTarget as Node).contains(e.relatedTarget as Node))
+          dropAt = null;
+      }}
+      ondrop={(e) => drop(e, null)}
     >
       {#each current.items as item, i (i)}
         {@const src = itemThumb(item)}
         <button
           class="cell"
+          class:drop-before={dropAt === i}
+          ondragover={(e) => dragOver(e, i)}
+          ondrop={(e) => drop(e, i)}
           class:selected={sameBrush(brush, item)}
           class:removing={removing && current.own?.mine}
           title={removing && current.own?.mine
@@ -686,14 +721,12 @@
             ? `Remove ${itemTitle(item)}`
             : itemTitle(item)}
           onclick={() => {
-            if (removing && current?.own?.mine) {
-              removedItem = {
-                palette: current.own.id,
-                items: [...current.items],
-                title: itemTitle(item),
-              };
-              void setItems(current.items.filter((_, j) => j !== i));
-            } else onchoose(item);
+            if (removing && current?.own?.mine)
+              void setItems(
+                current.items.filter((_, j) => j !== i),
+                `Removed ${itemTitle(item)} from`,
+              );
+            else onchoose(item);
           }}
         >
           {#if src}<img {src} alt="" loading="lazy" />{:else}<span
@@ -933,6 +966,7 @@
     color: inherit;
   }
   .grid {
+    min-height: 36px;
     display: grid;
     grid-template-columns: repeat(auto-fill, 36px);
     gap: 2px;
@@ -957,6 +991,14 @@
   .cell.selected {
     border-color: var(--accent);
     background: color-mix(in srgb, var(--accent) 25%, transparent);
+  }
+  .grid.dropping {
+    outline: 2px dashed var(--accent);
+    outline-offset: 2px;
+    min-height: 36px;
+  }
+  .cell.drop-before {
+    box-shadow: -3px 0 0 var(--accent);
   }
   .cell.removing:hover {
     border-color: #c0392b;
