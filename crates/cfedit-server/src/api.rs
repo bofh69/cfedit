@@ -75,6 +75,7 @@ pub fn router(state: SharedState) -> Router {
         .merge(crate::admin::router())
         .merge(crate::audit::router())
         .merge(crate::copies::router())
+        .merge(crate::requests::router())
         .merge(crate::objects::router())
         // Unknown API paths answer here, not with the web client's pages.
         .fallback(|| async { ApiError::not_found("no such API endpoint") })
@@ -377,6 +378,14 @@ pub struct Hunk {
 struct DiffReply {
     from: Option<String>,
     to: String,
+    #[serde(flatten)]
+    changes: Changes,
+}
+
+/// What changed between two versions of a file: the text diff and, for
+/// maps and arch files, what changed object by object.
+#[derive(Serialize)]
+pub struct Changes {
     /// Git found the file binary: no hunks.
     binary: bool,
     hunks: Vec<Hunk>,
@@ -488,8 +497,24 @@ async fn diff(
     if old.is_none() && new.is_none() {
         return Err(ApiError::not_found("not found"));
     }
-    let (mut hunks, binary, added, removed) = match &from {
-        Some(f) => parse_diff(&String::from_utf8_lossy(&repo.diff(rel, f, &to).await?)),
+    let git_diff = match &from {
+        Some(f) => Some(repo.diff(rel, f, &to).await?),
+        None => None,
+    };
+    let changes = changes(old, new, git_diff).await?;
+    Ok(Json(DiffReply { from, to, changes }).into_response())
+}
+
+/// The changes from `old` to `new` (`None`: the file is not there).
+/// `git_diff` is git's diff of the two when there is one; without it every
+/// line of `new` is new.
+pub async fn changes(
+    old: Option<Vec<u8>>,
+    new: Option<Vec<u8>>,
+    git_diff: Option<Vec<u8>>,
+) -> ApiResult<Changes> {
+    let (mut hunks, binary, added, removed) = match git_diff {
+        Some(out) => parse_diff(&String::from_utf8_lossy(&out)),
         None => {
             // Added in `to`: every line is new.
             let bytes = new.as_deref().unwrap_or_default();
@@ -542,9 +567,7 @@ async fn diff(
     })
     .await
     .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
-    Ok(Json(DiffReply {
-        from,
-        to,
+    Ok(Changes {
         binary,
         hunks,
         added,
@@ -553,7 +576,6 @@ async fn diff(
         structure,
         structure_truncated,
     })
-    .into_response())
 }
 
 async fn map(

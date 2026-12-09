@@ -8,6 +8,8 @@
   import CopyList from "./lib/CopyList.svelte";
   import FileList from "./lib/FileList.svelte";
   import FileView from "./lib/FileView.svelte";
+  import RequestList from "./lib/RequestList.svelte";
+  import RequestView from "./lib/RequestView.svelte";
   import { takeOidcResult } from "./lib/oidc";
   import ShortcutsDialog from "./lib/ShortcutsDialog.svelte";
   import NewFileDialog from "./lib/NewFileDialog.svelte";
@@ -64,12 +66,21 @@
   tabs.show(parseHash(location.hash));
   /** What is on screen: the tab in front, else the route (admin, none). */
   const shownRoute = $derived<Route>(tabs.current?.route ?? route);
-  let tab = $state<"files" | "copies">(
-    parseHash(location.hash).kind === "copy" ? "copies" : "files",
+  function panelFor(r: Route): "files" | "copies" | "requests" {
+    return r.kind === "copy"
+      ? "copies"
+      : r.kind === "request"
+        ? "requests"
+        : "files";
+  }
+  let tab = $state<"files" | "copies" | "requests">(
+    panelFor(parseHash(location.hash)),
   );
   let index = $state<ArchIndex | null>(null);
   /** Bumped when copies change, so the list reloads. */
   let copiesChanged = $state(0);
+  /** Bumped when review requests change, so their list reloads. */
+  let requestsChanged = $state(0);
 
   // The file panel's width, which the user can drag; kept in the browser.
   const NAV_DEFAULT = 320;
@@ -165,6 +176,11 @@
         group: app,
         run: () => (tab = "copies"),
       },
+      {
+        label: "Show the review requests",
+        group: app,
+        run: () => (tab = "requests"),
+      },
     ];
     if (me.is_admin || me.can_grant)
       out.push({
@@ -216,6 +232,9 @@
         tab = "copies";
         // A copy just started: the list may be on screen already.
         copiesChanged++;
+      } else if (route.kind === "request") {
+        tab = "requests";
+        requestsChanged++;
       }
     };
     window.addEventListener("hashchange", onhash);
@@ -298,6 +317,12 @@
         >
           My copies
         </button>
+        <button
+          aria-pressed={tab === "requests"}
+          onclick={() => (tab = "requests")}
+        >
+          Requests
+        </button>
       </div>
       <div class="panel">
         {#if tab === "files"}
@@ -305,10 +330,15 @@
             selected={shownRoute.kind === "file" ? shownRoute.path : null}
             onselect={(path) => go({ kind: "file", path })}
           />
-        {:else}
+        {:else if tab === "copies"}
           <CopyList
             selected={shownRoute.kind === "copy" ? shownRoute.id : null}
             refresh={copiesChanged}
+          />
+        {:else}
+          <RequestList
+            selected={shownRoute.kind === "request" ? shownRoute.id : null}
+            refresh={requestsChanged}
           />
         {/if}
       </div>
@@ -347,13 +377,27 @@
                 diff={t.route.diff}
                 {index}
               />
-            {:else}
+            {:else if t.route.kind === "copy"}
               {@const id = t.route.id}
               <CopyEditor
                 {id}
                 tile={t.route.tile}
                 {index}
-                onchange={() => copiesChanged++}
+                onchange={() => {
+                  copiesChanged++;
+                  requestsChanged++;
+                }}
+              />
+            {:else}
+              {@const id = t.route.id}
+              <RequestView
+                {id}
+                tile={t.route.tile}
+                {index}
+                onchange={() => {
+                  requestsChanged++;
+                  copiesChanged++;
+                }}
               />
             {/if}
           </TabPage>

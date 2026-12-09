@@ -1,0 +1,116 @@
+// Review requests in a real browser, against the e2e server with accounts:
+// a builder submits their copy from its page, and a reviewer finds the
+// request, sees the changed tile, comments on it and approves.
+
+import { expect, test, type Browser, type Page } from "@playwright/test";
+import { ACCOUNTS, adminApi, invite } from "./accounts";
+
+/** A page signed in as a newly invited user, and their CSRF token. */
+async function userPage(
+  browser: Browser,
+  token: string,
+): Promise<{ page: Page; csrf: string }> {
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  const res = await page.request.post(`${ACCOUNTS}/api/v1/auth/setup`, {
+    data: { token, password: "review test password" },
+  });
+  expect(res.ok(), await res.text()).toBe(true);
+  const { csrf } = (await res.json()) as { csrf: string };
+  return { page, csrf };
+}
+
+test("a copy is submitted, commented on and approved", async ({ browser }) => {
+  const admin = await adminApi();
+  const author = await invite(admin, "author");
+  const reviewer = await invite(admin, "reviewer");
+  const grant = await admin.send("POST", "/api/v1/grants", {
+    user_id: reviewer.id,
+    pattern: "maps/**",
+    permissions: ["read", "review"],
+  });
+  expect(grant.status(), await grant.text()).toBe(201);
+
+  // Tests in other browsers run on the same server: a title of its own.
+  const title = `A chest from ${author.name}`;
+
+  // The author's copy, with a chest added at 2, 2.
+  const a = await userPage(browser, author.token);
+  const started = await a.page.request.post(`${ACCOUNTS}/api/v1/copies`, {
+    data: { path: "maps/test/east" },
+    headers: { "X-CSRF-Token": a.csrf },
+  });
+  expect(started.status(), await started.text()).toBe(201);
+  const copy = ((await started.json()) as { id: number }).id;
+  const text = await (
+    await a.page.request.get(`${ACCOUNTS}/api/v1/copies/${copy}/content`)
+  ).text();
+  const saved = await a.page.request.post(
+    `${ACCOUNTS}/api/v1/copies/${copy}/versions?message=Chest`,
+    {
+      data: `${text}arch chest\nx 2\ny 2\nend\n`,
+      headers: {
+        "X-CSRF-Token": a.csrf,
+        "content-type": "text/plain",
+        "if-match": "1",
+      },
+    },
+  );
+  expect(saved.status(), await saved.text()).toBe(201);
+
+  // Submitted from the copy's page.
+  await a.page.goto(`${ACCOUNTS}/#copy=${copy}`);
+  await a.page.getByRole("button", { name: "Submit for review…" }).click();
+  await a.page.getByLabel("Title").fill(title);
+  await a.page.getByLabel("What changed, and why").fill("Loot for the hall.");
+  await a.page
+    .getByRole("button", { name: "Submit version 2 for review" })
+    .click();
+  await expect(a.page.getByRole("heading", { name: title })).toBeVisible();
+  await expect(a.page.getByText("waiting for review").first()).toBeVisible();
+  // The author cannot review it, only withdraw it.
+  await expect(
+    a.page.getByRole("button", { name: "Approve", exact: true }),
+  ).toHaveCount(0);
+  await expect(a.page.getByRole("button", { name: "Withdraw" })).toBeVisible();
+
+  // The reviewer finds it among the requests.
+  const r = await userPage(browser, reviewer.token);
+  await r.page.goto(ACCOUNTS);
+  await r.page.getByRole("button", { name: "Requests" }).click();
+  await r.page.getByRole("button", { name: new RegExp(title) }).click();
+  await expect(r.page.getByText("Loot for the hall.")).toBeVisible();
+  await expect(r.page.getByText("1 tile changed")).toBeVisible();
+  await expect(r.page.getByText("added chest")).toBeVisible();
+
+  // A comment on the changed tile.
+  await r.page.getByRole("button", { name: "Show tile 2, 2" }).click();
+  await r.page.getByLabel("Comment", { exact: true }).fill("Is it locked?");
+  await expect(r.page.getByLabel("tile 2, 2")).toBeChecked();
+  await r.page.getByRole("button", { name: "Comment", exact: true }).click();
+  const thread = r.page.locator(".timeline > li", { hasText: "Is it locked?" });
+  await expect(thread).toContainText("on tile 2, 2");
+
+  // The author answers.
+  await a.page.reload();
+  const theirs = a.page.locator(".timeline > li", {
+    hasText: "Is it locked?",
+  });
+  await theirs.getByRole("button", { name: "Reply" }).click();
+  await theirs.getByLabel("Reply").fill("No, it is a gift.");
+  await theirs.getByRole("button", { name: "Reply" }).click();
+  await expect(theirs).toContainText("No, it is a gift.");
+
+  // Approved.
+  await r.page.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(r.page.getByText("approved", { exact: true })).toBeVisible();
+  await expect(
+    r.page.getByRole("button", { name: "Approve", exact: true }),
+  ).toHaveCount(0);
+
+  // The author's copy is read-only now.
+  await a.page.goto(`${ACCOUNTS}/#copy=${copy}`);
+  await expect(
+    a.page.getByText("The review request for this copy has been approved"),
+  ).toBeVisible();
+});

@@ -15,6 +15,8 @@ describe("routes", () => {
       { kind: "file", path: "maps/x", at: "abc1234", diff: { to: "abc1234" } },
       { kind: "copy", id: 12 },
       { kind: "copy", id: 3, tile: { x: 0, y: 49 } },
+      { kind: "request", id: 7 },
+      { kind: "request", id: 7, tile: { x: 2, y: 2 } },
       { kind: "admin", tab: "users" },
       { kind: "admin", tab: "log" },
     ] as const) {
@@ -55,6 +57,7 @@ describe("routes", () => {
   it("reject bad copy ids and empty hashes", () => {
     expect(parseHash("#copy=abc")).toEqual({ kind: "none" });
     expect(parseHash("#copy=0")).toEqual({ kind: "none" });
+    expect(parseHash("#request=x")).toEqual({ kind: "none" });
     expect(parseHash("")).toEqual({ kind: "none" });
   });
 });

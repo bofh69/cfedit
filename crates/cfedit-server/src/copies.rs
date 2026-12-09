@@ -183,7 +183,10 @@ struct CopyRow {
     copy: CopyInfo,
 }
 
-async fn current_version(state: &SharedState, id: i64) -> ApiResult<Option<VersionInfo>> {
+pub(crate) async fn current_version(
+    state: &SharedState,
+    id: i64,
+) -> ApiResult<Option<VersionInfo>> {
     Ok(sqlx::query_as(
         "SELECT number, size, message, created_at, blob_sha256 FROM copy_version
          WHERE copy_id = ? ORDER BY number DESC LIMIT 1",
@@ -401,6 +404,14 @@ struct CopyDetail {
     /// Whether the file in git differs from the copy's starting point (it
     /// changed, was deleted, or a new file now exists).
     changed_in_git: bool,
+    /// The copy's open review request, if it has one.
+    request: Option<OpenRequest>,
+}
+
+#[derive(Serialize)]
+struct OpenRequest {
+    id: i64,
+    state: String,
 }
 
 async fn show(
@@ -428,11 +439,15 @@ async fn show(
         Some(c) => repo.blob_id(c, rel).await?,
         None => None,
     };
+    let request = crate::requests::open_for_copy(&state.store.pool, id)
+        .await?
+        .map(|(id, state)| OpenRequest { id, state });
     Ok(Json(CopyDetail {
         copy,
         versions,
         latest_commit,
         changed_in_git: now != then,
+        request,
     }))
 }
 
@@ -442,6 +457,14 @@ async fn discard(
     Path(id): Path<i64>,
 ) -> ApiResult<StatusCode> {
     let copy = load_copy(&state, &user, id, Use::Discard).await?;
+    if crate::requests::open_for_copy(&state.store.pool, id)
+        .await?
+        .is_some()
+    {
+        return Err(ApiError::conflict(
+            "the copy has an open review request; withdraw it first",
+        ));
+    }
     let done = sqlx::query("DELETE FROM copy WHERE id = ? AND owner_id = ? AND state = 'open'")
         .bind(id)
         .bind(user.id)
@@ -469,7 +492,7 @@ fn require_open(copy: &CopyInfo) -> ApiResult<()> {
     Ok(())
 }
 
-fn bytes_response(bytes: Vec<u8>, path: &str) -> Response {
+pub(crate) fn bytes_response(bytes: Vec<u8>, path: &str) -> Response {
     (
         [
             (header::CONTENT_TYPE, crate::api::content_type(path, &bytes)),

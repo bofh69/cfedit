@@ -3,7 +3,8 @@
 // A file route can add `&at=<commit>` for an old version and `&x=..&y=..`
 // for a tile to point out, such as where an exit leads, and
 // `&from=<commit>&to=<commit>` for the changes between two versions (no
-// `from`: from before the file existed). `#admin=<tab>` is
+// `from`: from before the file existed). `#request=<id>` is a review
+// request, with `&x=..&y=..` for a tile. `#admin=<tab>` is
 // the administration screen. (`#setup=<token>`, an invitation link, is
 // read by the sign-in screen before any route.)
 
@@ -20,6 +21,7 @@ export type Route =
       diff?: Diff;
     }
   | { kind: "copy"; id: number; tile?: { x: number; y: number } }
+  | { kind: "request"; id: number; tile?: { x: number; y: number } }
   | { kind: "admin"; tab: AdminTab };
 
 /** The changes from commit `from` (missing: no file yet) to `to`. */
@@ -67,11 +69,12 @@ export function parseHash(hash: string): Route {
     return { kind: "admin", tab: tab ?? "users" };
   }
   if (h.startsWith("setup=")) return { kind: "none" };
-  if (h.startsWith("copy=")) {
-    const [first, ...rest] = h.slice(5).split("&");
+  for (const kind of ["copy", "request"] as const) {
+    if (!h.startsWith(`${kind}=`)) continue;
+    const [first, ...rest] = h.slice(kind.length + 1).split("&");
     const id = Number.parseInt(first ?? "", 10);
     if (!Number.isInteger(id) || id <= 0) return { kind: "none" };
-    const r: Route = { kind: "copy", id };
+    const r: Extract<Route, { kind: "copy" | "request" }> = { kind, id };
     const tile = tileOf(params(rest));
     if (tile) r.tile = tile;
     return r;
@@ -116,7 +119,10 @@ export function formatRoute(r: Route): string {
       return s;
     }
     case "copy":
-      return `#copy=${r.id}` + (r.tile ? `&x=${r.tile.x}&y=${r.tile.y}` : "");
+    case "request":
+      return (
+        `#${r.kind}=${r.id}` + (r.tile ? `&x=${r.tile.x}&y=${r.tile.y}` : "")
+      );
     case "admin":
       return `#admin=${r.tab}`;
   }

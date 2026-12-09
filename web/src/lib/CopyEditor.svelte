@@ -3,7 +3,7 @@
   import { useCommands, type Command } from "./commands.svelte";
   import type { Problem } from "./checks";
   import { summaryOf } from "./checks.svelte";
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import ArchEditor from "./ArchEditor.svelte";
   import FaceEditor from "./FaceEditor.svelte";
   import TreasureEditor from "./TreasureEditor.svelte";
@@ -26,6 +26,7 @@
     rebaseCopy,
     restoreVersion,
     startCopy,
+    submitRequest,
     type RebaseConflict,
     saveCopy,
     type ArchIndex,
@@ -33,6 +34,7 @@
     type MapInfo,
   } from "./api";
   import { go } from "./route";
+  import { STATE_NAMES } from "./requests";
   import { tabContext } from "./tabs.svelte";
   import { isPng, pngSize } from "./newfile";
   import { inDialog, inField, listKeys, shownElement, tableKeys } from "./keys";
@@ -128,10 +130,30 @@
     });
   }
   /**
-   * You may no longer change this copy (you lost `edit` on its path): it
-   * is shown read-only, and only Discard is left.
+   * You may no longer change this copy (you lost `edit` on its path), or
+   * it waits to be committed after its review request was approved: it is
+   * shown read-only.
    */
-  const locked = $derived(detail !== null && !detail.can_edit);
+  const locked = $derived(
+    detail !== null && (!detail.can_edit || detail.state !== "open"),
+  );
+  /** The form to submit the copy for review is open. */
+  let submitting = $state(false);
+  let requestTitle = $state("");
+  let requestDescription = $state("");
+
+  function submitForReview() {
+    if (!detail || dirty) return;
+    return run(async () => {
+      const r = await submitRequest(id, requestTitle, requestDescription);
+      submitting = false;
+      requestTitle = "";
+      requestDescription = "";
+      detail = await copyDetail(id);
+      onchange();
+      go({ kind: "request", id: r.id });
+    });
+  }
 
   /**
    * The copy `detail` belongs to. The old copy stays in place until the
@@ -192,6 +214,33 @@
     return () => {
       current = false;
     };
+  });
+
+  /**
+   * Reads the copy's state again (its review request may have been
+   * reviewed meanwhile), keeping the editor as it is: only when the copy
+   * has not been saved elsewhere since.
+   */
+  async function refreshDetail() {
+    const want = id;
+    const number = detail?.current?.number;
+    if (loadedId !== want || number === undefined) return;
+    try {
+      const d = await copyDetail(want);
+      if (want === id && d.current?.number === detail?.current?.number)
+        detail = d;
+    } catch {
+      // Not now; the next time the tab comes to the front.
+    }
+  }
+
+  // ... when its tab comes to the front, and when the window does.
+  $effect(() => {
+    if (!tab.active()) return;
+    untrack(() => void refreshDetail());
+    const onfocus = () => void refreshDetail();
+    window.addEventListener("focus", onfocus);
+    return () => window.removeEventListener("focus", onfocus);
   });
 
   /** What the window title names: the map's or the arch's name. */
@@ -559,11 +608,29 @@
     </p>
   {/if}
 
+  {#if detail.request}
+    <p class="in-review">
+      This copy is in
+      <a href={`#request=${detail.request.id}`}>
+        review request #{detail.request.id}
+      </a>
+      ({STATE_NAMES[detail.request.state]}).
+      {#if detail.request.state !== "approved"}
+        Saving a version updates the request.
+      {/if}
+    </p>
+  {/if}
   {#if locked}
     <div class="warn-box" role="status">
       <p>
-        You no longer have edit access to {detail.path}, so this copy is
-        read-only. You can still look at it and discard it.
+        {#if detail.state !== "open"}
+          The review request for this copy has been approved, so it is read-only
+          while it waits to be committed. Withdraw the request to change it
+          again.
+        {:else}
+          You no longer have edit access to {detail.path}, so this copy is
+          read-only. You can still look at it and discard it.
+        {/if}
       </p>
     </div>
     {#if isMap && mapProblems.length}
@@ -841,14 +908,106 @@
     </tbody>
   </table>
 
+  {#if !detail.request && !locked}
+    <h3>Review</h3>
+    {#if submitting}
+      <form
+        class="submit"
+        onsubmit={(e) => {
+          e.preventDefault();
+          void submitForReview();
+        }}
+      >
+        <label>
+          Title
+          <input
+            type="text"
+            bind:value={requestTitle}
+            maxlength="200"
+            placeholder={`${detail.origin_commit ? "Change" : "Add"} ${detail.path}`}
+          />
+        </label>
+        <label>
+          What changed, and why
+          <textarea bind:value={requestDescription} rows="3"></textarea>
+        </label>
+        {#if report?.problems.some((p) => p.level === "error")}
+          <p class="muted">
+            The checks found errors in this version: it can be reviewed, but not
+            approved until they are fixed.
+          </p>
+        {/if}
+        {#if changedUpstream}
+          <p class="muted">
+            The file has changed in git: bring in those changes before it can be
+            approved.
+          </p>
+        {/if}
+        <div class="buttons">
+          <button class="primary" type="submit" disabled={busy || dirty}>
+            Submit version {detail.current?.number} for review
+          </button>
+          <button type="button" onclick={() => (submitting = false)}>
+            Cancel
+          </button>
+          {#if dirty}<span class="muted">Save your changes first.</span>{/if}
+        </div>
+      </form>
+    {:else}
+      <p>
+        <button onclick={() => (submitting = true)} disabled={busy}>
+          Submit for review…
+        </button>
+        <span class="muted">
+          A reviewer looks at the changes; once approved they go into git.
+        </span>
+      </p>
+    {/if}
+  {/if}
+
   <p>
-    <button class="danger" onclick={discard} disabled={busy}>
+    <button
+      class="danger"
+      onclick={discard}
+      disabled={busy || detail.request !== null}
+      title={detail.request ? "Withdraw its review request first" : undefined}
+    >
       Discard this copy
     </button>
   </p>
 {/if}
 
 <style>
+  .in-review {
+    padding: 4px 10px;
+    border-left: 3px solid var(--accent);
+    background: var(--panel);
+  }
+  .submit {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-width: 640px;
+  }
+  .submit label {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .submit input,
+  .submit textarea {
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    color: inherit;
+    font: inherit;
+  }
+  .submit .buttons {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
   .title {
     display: flex;
     align-items: baseline;

@@ -8,7 +8,8 @@
 //   next file opened replaces, so looking through files does not pile up
 //   tabs. Double-click the tab, or "Keep this tab open", to keep it;
 // - a copy always gets a tab of its own, which stays until closed. One
-//   started from the file in the preview tab takes that tab's place.
+//   started from the file in the preview tab takes that tab's place;
+// - so does a review request.
 //
 // Each tab's view reads `tabContext()`: hidden tabs answer no keys and
 // list no commands or shortcuts, and a tab with unsaved edits asks before
@@ -18,10 +19,13 @@ import { getContext, setContext } from "svelte";
 import { formatRoute, type Route } from "./route";
 
 /** A route a tab can hold. */
-export type TabRoute = Extract<Route, { kind: "file" } | { kind: "copy" }>;
+export type TabRoute = Extract<
+  Route,
+  { kind: "file" } | { kind: "copy" } | { kind: "request" }
+>;
 
 export interface Tab {
-  /** One tab per file (whatever its version) and per copy. */
+  /** One tab per file (whatever its version), per copy and per request. */
   key: string;
   route: TabRoute;
   /** Not the preview tab: opening another file does not replace it. */
@@ -35,7 +39,7 @@ export interface Tab {
 }
 
 export function tabKey(r: TabRoute): string {
-  return r.kind === "file" ? `file:${r.path}` : `copy:${r.id}`;
+  return r.kind === "file" ? `file:${r.path}` : `${r.kind}:${r.id}`;
 }
 
 function baseName(path: string): string {
@@ -43,7 +47,11 @@ function baseName(path: string): string {
 }
 
 function titleOf(r: TabRoute): string {
-  return r.kind === "file" ? baseName(r.path) : `Copy ${r.id}`;
+  return r.kind === "file"
+    ? baseName(r.path)
+    : r.kind === "copy"
+      ? `Copy ${r.id}`
+      : `Request ${r.id}`;
 }
 
 const STORE = "cfedit.tabs";
@@ -84,7 +92,7 @@ class Tabs {
 
   /** Shows the tab for `r`, opening it, or another page (admin, none). */
   show(r: Route) {
-    if (r.kind !== "file" && r.kind !== "copy") {
+    if (r.kind !== "file" && r.kind !== "copy" && r.kind !== "request") {
       this.active = null;
       return;
     }
@@ -98,7 +106,7 @@ class Tabs {
       const tab: Tab = {
         key,
         route: r,
-        kept: r.kind === "copy",
+        kept: r.kind !== "file",
         title: titleOf(r),
         path: r.kind === "file" ? r.path : undefined,
         dirty: false,

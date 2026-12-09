@@ -16,9 +16,11 @@
     const where =
       t.route.kind === "copy"
         ? "your copy"
-        : t.route.at
-          ? `at ${t.route.at.slice(0, 7)}`
-          : "in git";
+        : t.route.kind === "request"
+          ? "review request"
+          : t.route.at
+            ? `at ${t.route.at.slice(0, 7)}`
+            : "in git";
     return `${t.title} (${where}${t.dirty ? ", unsaved" : ""})`;
   }
 
@@ -176,6 +178,12 @@
               title="Your copy"
             >
               ✎
+            </span>{:else if t.route.kind === "request"}<span
+              class="badge"
+              aria-hidden="true"
+              title="Review request"
+            >
+              ✓
             </span>{/if}
           <span class="name">{t.title}</span>
           {#if t.dirty}<span class="dirty" aria-hidden="true">•</span>{/if}

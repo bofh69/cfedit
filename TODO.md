@@ -4,11 +4,19 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
 ## Review and commit
 
-- [ ] Requests, with a visual and structural diff, comments and a single
-      approval. The checks of each saved version should block here.
 - [ ] The arch impact check.
 - [ ] Commit to the checked-out branch, with optional push.
 - [ ] Clean up copies after the commit.
+- [ ] Requests with several files (a new map with the `.arc` and `.png`
+      files it needs, even across repositories), committed together.
+- [ ] Notifications of new requests, reviews and comments: in the app,
+      and by e-mail.
+- [ ] A three-way diff on a request whose file changed in git since the
+      copy's origin (approval is blocked until the author brings the
+      changes in, but the reviewer cannot see them side by side).
+- [ ] Comments on an object, not just a tile or a line.
+- [ ] Review required or optional per path pattern for arch, treasure,
+      image and text files, with a direct commit for users with `commit`.
 
 ## Sync
 
@@ -17,6 +25,7 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 - [ ] API tokens scoped to sync profiles.
 - [ ] Export.
 - [ ] Push a copy to a test server.
+- [ ] "Try it" on a request: add it to the reviewer's own sync profile.
 
 ## Users and rights
 

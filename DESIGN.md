@@ -178,6 +178,8 @@ As soon as cfedit's commit for a copy is made, the copy and all its versions are
 | `file_history` | repository\_id, path, commit, parent\_commit, author, date, message, git\_blob\_id (derived index, rebuildable from git) |
 | `copy` | id, owner\_id, path, kind, origin\_commit (null for new files), rebased\_onto\_commit, current\_version\_id, state (`open` / `in_review` / `committed`) |
 | `copy_version` | id, copy\_id, number, parent\_version\_id, blob\_sha256, size, created\_at, message |
+| `review_request` | id, copy\_id (null once the copy is gone), author\_id, path, origin\_commit, title, description, state, version and blob\_sha256 (as of its last change; what an approval commits), reviewer\_id, commit\_hash |
+| `review_comment` | id, request\_id, parent\_id (a reply), author\_id, kind (`comment`, or what happened: `submit`, `approve`, `request_changes`, …), body, x and y or line, version, resolved |
 | `event` | id, at, actor\_id, type, path, payload (JSON) — audit log and notification feed |
 | `arch_usage` | arch\_name, path, commit or copy\_id, count, tiles (derived index for the impact check) |
 | `editor_object` | id, owner\_id, kind (shape\_group / random\_group / prefab / palette / content\_type / example), name, shared, copied\_from\_id, definition (JSON), updated\_at |
@@ -260,7 +262,7 @@ A map reaches git only through a review request; one approval from someone other
 - **Draft** → the author is still working in their private copy.
 - **Submitted** → reviewers for the path are notified. The request shows the copy's current version; if the author saves again, the request follows and any pending review starts over.
 - **Changes requested** → back to the author, who revises and resubmits.
-- **Approved** → one reviewer with `review` on the path approves. The author can never approve their own request. cfedit immediately commits to the checked-out branch, and pushes if that is enabled.
+- **Approved** → one reviewer with `review` on the path approves the version they looked at (a save in between makes the approval fail). The author can never approve their own request. The copy is locked from then on. cfedit immediately commits to the checked-out branch, and pushes if that is enabled.
 - **Committed** → the commit is made; the request records the commit hash, and the private copy is deleted (see After the commit).
 - **Rejected / Withdrawn** → closed without a commit; the private copy stays until its owner discards it.
 

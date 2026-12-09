@@ -126,10 +126,14 @@ export type StructureDiff =
     }
   | { kind: "arch"; arches: ObjectChange[] };
 
-export interface FileDiff {
+export interface FileDiff extends Changes {
   /** Full commit ids; no `from` when the file is new in `to`. */
   from: string | null;
   to: string;
+}
+
+/** What changed between two versions of a file. */
+export interface Changes {
   binary: boolean;
   /** Each line starts with " ", "-" or "+". */
   hunks: { old_start: number; new_start: number; lines: string[] }[];
@@ -278,6 +282,8 @@ export interface CopyDetail extends CopyInfo {
   latest_commit: string | null;
   /** Whether the file in git differs from the copy's starting point. */
   changed_in_git: boolean;
+  /** The copy's open review request, if it has one. */
+  request: { id: number; state: RequestState } | null;
 }
 
 /**
@@ -676,4 +682,189 @@ export async function exitsInto(path: string): Promise<ExitInto[]> {
   return (
     await request(`${BASE}/exits-into/${encodePath(path)}`)
   ).json() as Promise<ExitInto[]>;
+}
+
+export type RequestState =
+  | "submitted"
+  | "changes_requested"
+  | "approved"
+  | "committed"
+  | "rejected"
+  | "withdrawn";
+
+/** A proposal to commit a private copy's version to its path. */
+export interface ReviewRequest {
+  id: number;
+  /** Gone once the copy is (after the commit, or discarded). */
+  copy_id: number | null;
+  author_id: number | null;
+  author: string;
+  path: string;
+  title: string;
+  description: string;
+  state: RequestState;
+  /** The copy version the request shows. */
+  version: number | null;
+  /** Who approved, asked for changes or rejected last. */
+  reviewer: string | null;
+  commit_hash: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RequestListEntry extends ReviewRequest {
+  mine: boolean;
+  /** You may review it now. */
+  can_review: boolean;
+  /** Comments, not counting what happened to the request. */
+  comments: number;
+}
+
+export interface ReviewComment {
+  id: number;
+  /** The thread's first comment, for a reply. */
+  parent_id: number | null;
+  author: string;
+  /** A comment, or what happened to the request. */
+  kind:
+    | "comment"
+    | "submit"
+    | "resubmit"
+    | "approve"
+    | "request_changes"
+    | "reject"
+    | "withdraw";
+  body: string;
+  x: number | null;
+  y: number | null;
+  line: number | null;
+  version: number | null;
+  resolved: boolean;
+  created_at: string;
+  can_resolve: boolean;
+}
+
+export interface RequestDetail extends ReviewRequest {
+  origin: { commit: string; last_change: HistoryEntry | null } | null;
+  /** Commits to the file since the origin, newest first. */
+  newer_commits: HistoryEntry[];
+  /** The file in git differs from the copy's origin. */
+  stale: boolean;
+  /** The checks of the version shown. */
+  problems: SavedProblem[];
+  mine: boolean;
+  /** You may approve, ask for changes and reject. */
+  can_review: boolean;
+  /** Why it cannot be approved now. */
+  blockers: string[];
+  comments: ReviewComment[];
+}
+
+function postJson(url: string, body: unknown): Promise<Response> {
+  return request(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+export async function submitRequest(
+  copy: number,
+  title: string,
+  description: string,
+): Promise<RequestDetail> {
+  return (
+    await postJson(`${BASE}/requests`, { copy_id: copy, title, description })
+  ).json() as Promise<RequestDetail>;
+}
+
+export async function listRequests(
+  state: "open" | "closed" = "open",
+): Promise<RequestListEntry[]> {
+  return (await request(`${BASE}/requests?state=${state}`)).json() as Promise<
+    RequestListEntry[]
+  >;
+}
+
+export async function requestDetail(id: number): Promise<RequestDetail> {
+  return (
+    await request(`${BASE}/requests/${id}`)
+  ).json() as Promise<RequestDetail>;
+}
+
+/** The changes a request proposes, against its copy's origin. */
+export async function requestDiff(
+  id: number,
+): Promise<{ from: string | null; version: number | null; changes: Changes }> {
+  return (await request(`${BASE}/requests/${id}/diff`)).json() as Promise<{
+    from: string | null;
+    version: number | null;
+    changes: Changes;
+  }>;
+}
+
+/** A side of a request: `old` (the origin) or `new` (the proposal). */
+export async function requestMap(
+  id: number,
+  side: "old" | "new",
+): Promise<MapView> {
+  return (
+    await request(`${BASE}/requests/${id}/map?side=${side}`)
+  ).json() as Promise<MapView>;
+}
+
+export function requestContentUrl(id: number, side: "old" | "new"): string {
+  return `${BASE}/requests/${id}/content?side=${side}`;
+}
+
+export async function addComment(
+  id: number,
+  c: {
+    body: string;
+    parent_id?: number;
+    x?: number;
+    y?: number;
+    line?: number;
+  },
+): Promise<void> {
+  await postJson(`${BASE}/requests/${id}/comments`, c);
+}
+
+export async function resolveComment(
+  id: number,
+  comment: number,
+  resolved: boolean,
+): Promise<void> {
+  await postJson(`${BASE}/requests/${id}/comments/${comment}/resolve`, {
+    resolved,
+  });
+}
+
+export async function reviewRequest(
+  id: number,
+  action: "approve" | "request_changes" | "reject",
+  body: string,
+  version: number | null,
+): Promise<RequestDetail> {
+  return (
+    await postJson(`${BASE}/requests/${id}/review`, { action, body, version })
+  ).json() as Promise<RequestDetail>;
+}
+
+export async function withdrawRequest(
+  id: number,
+  body = "",
+): Promise<RequestDetail> {
+  return (
+    await postJson(`${BASE}/requests/${id}/withdraw`, { body })
+  ).json() as Promise<RequestDetail>;
+}
+
+export async function resubmitRequest(
+  id: number,
+  body = "",
+): Promise<RequestDetail> {
+  return (
+    await postJson(`${BASE}/requests/${id}/resubmit`, { body })
+  ).json() as Promise<RequestDetail>;
 }

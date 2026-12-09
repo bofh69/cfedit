@@ -17,6 +17,7 @@ pub mod passkey;
 pub mod paths;
 pub mod quests;
 pub mod repo;
+pub mod requests;
 pub mod settings;
 pub mod store;
 pub mod tokens;

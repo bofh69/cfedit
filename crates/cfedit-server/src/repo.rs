@@ -237,6 +237,38 @@ impl Repository {
         }
     }
 
+    /// `git diff` output between two versions of a file that are not both
+    /// in git (such as a copy's saved version against its origin), in the
+    /// same form as [`Repository::diff`].
+    pub async fn diff_bytes(old: &[u8], new: &[u8]) -> Result<Vec<u8>, GitError> {
+        let failed = |e: std::io::Error| GitError::Failed(format!("git diff: {e}"));
+        let dir = tempfile::tempdir().map_err(failed)?;
+        let (a, b) = (dir.path().join("a"), dir.path().join("b"));
+        tokio::fs::write(&a, old).await.map_err(failed)?;
+        tokio::fs::write(&b, new).await.map_err(failed)?;
+        let out = git_command()
+            .args([
+                "diff",
+                "--no-index",
+                "--no-color",
+                "--no-ext-diff",
+                "--no-textconv",
+                "-U3",
+            ])
+            .arg(&a)
+            .arg(&b)
+            .output()
+            .await
+            .map_err(failed)?;
+        // 1 means the files differ, 0 that they do not.
+        match out.status.code() {
+            Some(0 | 1) => Ok(out.stdout),
+            _ => Err(GitError::Failed(
+                String::from_utf8_lossy(&out.stderr).into_owned(),
+            )),
+        }
+    }
+
     /// The commit id the checked-out branch points at.
     pub async fn head(&self) -> Result<String, GitError> {
         let out = self.git(&["rev-parse", "--verify", "HEAD"]).await?;
@@ -376,18 +408,41 @@ impl Repository {
 
     /// Commits that changed `path`, newest first.
     pub async fn history(&self, path: &str, limit: usize) -> Result<Vec<HistoryEntry>, GitError> {
+        self.log(&["HEAD"], path, limit).await
+    }
+
+    /// The newest commit at or before `commit` that changed `path`.
+    pub async fn last_change(
+        &self,
+        commit: &str,
+        path: &str,
+    ) -> Result<Option<HistoryEntry>, GitError> {
+        Ok(self.log(&[commit], path, 1).await?.into_iter().next())
+    }
+
+    /// Commits on the branch after `commit` that changed `path`, newest
+    /// first.
+    pub async fn changes_since(
+        &self,
+        commit: &str,
+        path: &str,
+        limit: usize,
+    ) -> Result<Vec<HistoryEntry>, GitError> {
+        let range = format!("{commit}..HEAD");
+        self.log(&[&range], path, limit).await
+    }
+
+    async fn log(
+        &self,
+        revs: &[&str],
+        path: &str,
+        limit: usize,
+    ) -> Result<Vec<HistoryEntry>, GitError> {
         let limit = format!("-n{limit}");
-        let out = self
-            .git(&[
-                "log",
-                &limit,
-                "-z",
-                "--format=%H%x1f%an%x1f%aI%x1f%s",
-                "HEAD",
-                "--",
-                path,
-            ])
-            .await?;
+        let mut args = vec!["log", &limit, "-z", "--format=%H%x1f%an%x1f%aI%x1f%s"];
+        args.extend_from_slice(revs);
+        args.extend_from_slice(&["--", path]);
+        let out = self.git(&args).await?;
         Ok(String::from_utf8_lossy(&out)
             .split('\0')
             .filter_map(|rec| {
