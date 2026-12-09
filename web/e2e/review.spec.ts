@@ -165,3 +165,66 @@ test("side by side, the maps before and after share a row", async ({
   expect(Math.abs(x!.y - y!.y)).toBeLessThan(2);
   expect(x!.x + x!.width).toBeLessThanOrEqual(y!.x);
 });
+
+test("renaming an arch shows what it breaks, and approving needs a reason", async ({
+  browser,
+}) => {
+  const admin = await adminApi();
+  const author = await invite(admin, "author");
+  const reviewer = await invite(admin, "reviewer");
+  for (const pattern of ["maps/**", "arch/**"]) {
+    const grant = await admin.send("POST", "/api/v1/grants", {
+      user_id: reviewer.id,
+      pattern,
+      permissions: ["read", "review"],
+    });
+    expect(grant.status(), await grant.text()).toBe(201);
+  }
+
+  // The chest renamed: the treasure list that names it breaks.
+  const a = await userPage(browser, author.token);
+  const headers = { "X-CSRF-Token": a.csrf };
+  const started = await a.page.request.post(`${ACCOUNTS}/api/v1/copies`, {
+    data: { path: "arch/misc/chest.arc" },
+    headers,
+  });
+  expect(started.status(), await started.text()).toBe(201);
+  const copy = ((await started.json()) as { id: number }).id;
+  const saved = await a.page.request.post(
+    `${ACCOUNTS}/api/v1/copies/${copy}/versions?message=rename`,
+    {
+      data: "Object strongbox\nface chest.111\ntype 122\nend\n",
+      headers: { ...headers, "If-Match": '"1"', "Content-Type": "text/plain" },
+    },
+  );
+  expect(saved.ok(), await saved.text()).toBe(true);
+  const submitted = await a.page.request.post(`${ACCOUNTS}/api/v1/requests`, {
+    data: { copy_id: copy, title: `Strongbox from ${author.name}` },
+    headers,
+  });
+  expect(submitted.status(), await submitted.text()).toBe(201);
+  const request = ((await submitted.json()) as { id: number }).id;
+
+  const r = await userPage(browser, reviewer.token);
+  await r.page.goto(`${ACCOUNTS}/#request=${request}`);
+  const impact = r.page.getByRole("region", { name: "Arch impact" });
+  await expect(impact.getByText("removed or renamed")).toBeVisible();
+  const row = impact.getByRole("row", { name: /arch\/misc\/chest\.trs/ });
+  await expect(row).toContainText("breaks");
+  await expect(row).toContainText("line 3");
+  await expect(impact.getByText(/use arches it removes/)).toBeVisible();
+
+  // Approving asks why first; nothing is approved (or committed) here.
+  await expect(
+    r.page.getByLabel(/Why approve it although it breaks/),
+  ).toBeVisible();
+  await r.page.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(r.page.getByRole("alert")).toContainText("Say why");
+  await expect(r.page.getByText("waiting for review").first()).toBeVisible();
+
+  const withdrawn = await a.page.request.post(
+    `${ACCOUNTS}/api/v1/requests/${request}/withdraw`,
+    { data: {}, headers },
+  );
+  expect(withdrawn.ok(), await withdrawn.text()).toBe(true);
+});

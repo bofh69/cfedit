@@ -663,3 +663,86 @@ async fn a_file_changed_in_git_before_the_commit_goes_back_to_the_author() {
         .json();
     assert_eq!(c["state"], "open");
 }
+
+#[tokio::test]
+async fn the_impact_check_lists_uses_and_gates_breaks() {
+    const ARCS: &str = "Object sword\nface sword.111\ndam 4\nend\n\
+Object dagger\nface dagger.111\nend\n\
+Object axe\nface axe.111\nend\n";
+    const ARMOURY: &str = "arch map\nname Armoury\nwidth 4\nheight 2\nend\n\
+arch dagger\nx 1\ny 1\nend\n\
+arch chest\nx 3\ny 0\narch sword\nend\nend\n";
+    let w = setup().await;
+    make_reviewer(&w).await;
+    commit_file(&w.repo(), "arch/weapons.arc", ARCS, "Weapons");
+    commit_file(&w.repo(), "test/armoury", ARMOURY, "Armoury");
+    commit_file(
+        &w.repo(),
+        "treasure/weapons.trs",
+        "treasure w\narch axe\nend\n",
+        "Loot",
+    );
+
+    // Alice drops the dagger and sharpens the sword; the axe stays.
+    let r = w
+        .alice
+        .post(
+            &w.app,
+            "/api/v1/copies",
+            json!({ "path": "maps/arch/weapons.arc" }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let copy = r.json()["id"].as_i64().unwrap();
+    let new = ARCS
+        .replace("Object dagger\nface dagger.111\nend\n", "")
+        .replace("dam 4", "dam 6");
+    let r = save(&w, &w.alice, copy, 1, &new).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let id = submit(&w, copy).await["id"].as_i64().unwrap();
+
+    let r = w
+        .bob
+        .get(&w.app, &format!("/api/v1/requests/{id}/impact"))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let i = r.json();
+    assert_eq!(
+        i["affected"],
+        json!([
+            { "name": "dagger", "removed": true },
+            { "name": "sword", "removed": false, "attributes": ["dam"] },
+        ])
+    );
+    assert_eq!(
+        i["rows"],
+        json!([{
+            "file": "maps/test/armoury",
+            "breaks": true,
+            "arches": ["dagger", "sword"],
+            "count": 2,
+            "tiles": [[1, 1], [3, 0]],
+        }])
+    );
+    assert_eq!(i["breaking"], 1);
+    assert!(i.get("next").is_none(), "{i}");
+
+    // Not approved without a reason, then with one, which the commit says.
+    let r = review(&w, &w.bob, id, json!({ "action": "approve", "version": 2 })).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    assert!(r.body.contains("1 file still uses"), "{}", r.body);
+    let r = review(
+        &w,
+        &w.bob,
+        id,
+        json!({ "action": "approve", "version": 2, "breaks_reason": "The armoury is next." }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.json()["state"], "committed");
+    let message = git(&w.repo(), &["log", "-1", "--format=%B"]);
+    assert!(
+        message.contains("It removes arches that other files still use: The armoury is next."),
+        "{message}"
+    );
+}

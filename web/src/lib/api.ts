@@ -849,10 +849,75 @@ export async function reviewRequest(
   action: "approve" | "request_changes" | "reject",
   body: string,
   version: number | null,
+  /** Why to approve a change that removes arches files still use. */
+  breaksReason = "",
 ): Promise<RequestDetail> {
   return (
-    await postJson(`${BASE}/requests/${id}/review`, { action, body, version })
+    await postJson(`${BASE}/requests/${id}/review`, {
+      action,
+      body,
+      version,
+      ...(breaksReason ? { breaks_reason: breaksReason } : {}),
+    })
   ).json() as Promise<RequestDetail>;
+}
+
+/** An arch that a change to an `.arc` file removes or alters. */
+export interface AffectedArch {
+  name: string;
+  /** Gone (removed or renamed): its uses break. */
+  removed: boolean;
+  /** The attributes whose values changed. */
+  attributes?: string[];
+}
+
+/** A file that uses affected arches. */
+export interface ImpactRow {
+  file: string;
+  /** It uses a removed arch. */
+  breaks: boolean;
+  arches: string[];
+  count: number;
+  /** On a map: the tiles, `[x, y]`. */
+  tiles?: [number, number][];
+  /** Elsewhere: line numbers, from 1. */
+  lines?: number[];
+}
+
+/** Uses counted but not named: files you cannot read, or copies. */
+export interface Unnamed {
+  breaks: number;
+  changes: number;
+}
+
+/** One batch of the arch impact check of a request. */
+export interface Impact {
+  affected: AffectedArch[];
+  rows: ImpactRow[];
+  hidden: Unnamed;
+  /** Files checked so far, of `total` that mention an affected name. */
+  scanned: number;
+  total: number;
+  /** Where the next batch starts, when there is more. */
+  next?: number;
+  /** With the first batch: uses in open copies. */
+  copies?: Unnamed;
+  /** With the first batch: files and copies that break, in all. */
+  breaking?: number;
+}
+
+/** The next batch of the arch impact check, from `cursor`; `all` checks
+ * every file left. */
+export async function requestImpact(
+  id: number,
+  cursor = 0,
+  all = false,
+): Promise<Impact> {
+  const q = new URLSearchParams({ cursor: String(cursor) });
+  if (all) q.set("all", "true");
+  return (
+    await request(`${BASE}/requests/${id}/impact?${q}`)
+  ).json() as Promise<Impact>;
 }
 
 /** Tries the commit of an approved request again. */

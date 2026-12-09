@@ -20,11 +20,16 @@
 //! approved and says why in its thread, and a reviewer or an administrator
 //! can try again; when the file changed in git meanwhile it goes back to
 //! the author.
+//!
+//! A request that changes an `.arc` file has the arch impact check
+//! ([`crate::impact`]): approving one that removes arches still used needs
+//! the reviewer's reason, which goes into the commit message.
 
 use crate::access::{Access, Permission};
 use crate::api::{ApiError, ApiResult, SharedState, resolve};
 use crate::audit;
 use crate::auth::CurrentUser;
+use crate::impact::{self, Affected, Batch, Limits, Own, Unnamed};
 use crate::repo::{CommitError, GitError, HistoryEntry};
 use axum::{
     Json, Router,
@@ -52,6 +57,7 @@ pub fn router() -> Router<SharedState> {
         .route("/requests/{id}/withdraw", post(withdraw))
         .route("/requests/{id}/resubmit", post(resubmit))
         .route("/requests/{id}/commit", post(commit))
+        .route("/requests/{id}/impact", get(impact))
 }
 
 /// The states in which a request is still open.
@@ -60,6 +66,9 @@ const OPEN: [&str; 3] = ["submitted", "changes_requested", "approved"];
 /// Longest title and comment.
 const MAX_TITLE: usize = 200;
 const MAX_TEXT: usize = 20_000;
+
+/// Files that use affected arches, listed per batch of the impact check.
+const IMPACT_BATCH: usize = 50;
 
 /// Newer commits to the file listed on a request.
 const MAX_NEWER: usize = 20;
@@ -238,6 +247,128 @@ async fn problems(state: &SharedState, r: &RequestRow, bytes: &[u8]) -> Vec<Prob
         bytes,
     )
     .await
+}
+
+/// For a request that changes an `.arc` file: the arches it removes or
+/// changes, and the proposed text. `None` for other files, and for a new
+/// file (nothing can use its arches yet).
+async fn arch_change(
+    state: &SharedState,
+    r: &RequestRow,
+    s: &Shown,
+) -> ApiResult<Option<(Vec<Affected>, String)>> {
+    if !r.path.ends_with(".arc") {
+        return Ok(None);
+    }
+    let Some(old) = old_bytes(state, &r.path, s.origin_commit.as_deref()).await? else {
+        return Ok(None);
+    };
+    let new = String::from_utf8_lossy(&new_bytes(state, s).await?).into_owned();
+    let affected = impact::affected(&String::from_utf8_lossy(&old), &new);
+    Ok(Some((affected, new)))
+}
+
+/// How many files and copies use arches the change removes, named or not.
+async fn breaking(
+    state: &SharedState,
+    access: &Access,
+    r: &RequestRow,
+    affected: &[Affected],
+    text: &str,
+) -> ApiResult<usize> {
+    let removed: Vec<Affected> = affected.iter().filter(|a| a.removed).cloned().collect();
+    if removed.is_empty() {
+        return Ok(0);
+    }
+    let own = Own {
+        path: &r.path,
+        text,
+    };
+    let all = impact::scan(state, access, &removed, &own, 0, None).await?;
+    let copies = impact::in_copies(state, &removed, r.copy_id).await?;
+    Ok(all.rows.len() + all.hidden.breaks + copies.breaks)
+}
+
+#[derive(Deserialize)]
+struct ImpactQuery {
+    #[serde(default)]
+    cursor: usize,
+    /// Check every file that is left, not just the next batch.
+    #[serde(default)]
+    all: bool,
+}
+
+#[derive(Serialize)]
+struct Impact {
+    /// The arches the change removes or alters (empty for other files).
+    affected: Vec<Affected>,
+    #[serde(flatten)]
+    batch: Batch,
+    /// With the first batch: uses in open copies, and how many files and
+    /// copies break in all (an approval then needs a reason).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    copies: Option<Unnamed>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    breaking: Option<usize>,
+}
+
+/// The arch impact check: the next batch of files that use arches the
+/// request removes or changes.
+async fn impact(
+    State(state): State<SharedState>,
+    user: CurrentUser,
+    Path(id): Path<i64>,
+    Query(q): Query<ImpactQuery>,
+) -> ApiResult<Json<Impact>> {
+    let (r, _) = load(&state, &user, id).await?;
+    let s = shown(&state, &r).await?;
+    let Some((affected, text)) = arch_change(&state, &r, &s).await? else {
+        return Ok(Json(Impact {
+            affected: Vec::new(),
+            batch: Batch::default(),
+            copies: None,
+            breaking: None,
+        }));
+    };
+    if affected.is_empty() {
+        return Ok(Json(Impact {
+            affected,
+            batch: Batch::default(),
+            copies: Some(Unnamed::default()),
+            breaking: Some(0),
+        }));
+    }
+    let access = user.access(&state).await?;
+    let own = Own {
+        path: &r.path,
+        text: &text,
+    };
+    let limits = if q.all {
+        Limits {
+            rows: usize::MAX,
+            time: std::time::Duration::from_secs(60),
+        }
+    } else {
+        Limits {
+            rows: IMPACT_BATCH,
+            time: std::time::Duration::from_secs(3),
+        }
+    };
+    let batch = impact::scan(&state, &access, &affected, &own, q.cursor, Some(limits)).await?;
+    let (copies, breaking) = if q.cursor == 0 {
+        (
+            Some(impact::in_copies(&state, &affected, r.copy_id).await?),
+            Some(breaking(&state, &access, &r, &affected, &text).await?),
+        )
+    } else {
+        (None, None)
+    };
+    Ok(Json(Impact {
+        affected,
+        batch,
+        copies,
+        breaking,
+    }))
 }
 
 /// Why the request cannot be approved now, if anything stops it.
@@ -765,6 +896,9 @@ struct Review {
     /// The version the reviewer looked at; an approval is refused when
     /// the copy has been saved since.
     version: Option<i64>,
+    /// Why to approve a change that removes arches files still use.
+    #[serde(default)]
+    breaks_reason: Option<String>,
 }
 
 /// Approves, asks for changes, or rejects.
@@ -799,6 +933,8 @@ async fn review(
         return Err(ApiError::bad_request("say what should change"));
     }
     let s = shown(&state, &r).await?;
+    let mut breaks_reason: Option<String> = None;
+    let mut body = body;
     if req.action == Action::Approve {
         if req.version.is_none() || req.version != s.version {
             return Err(ApiError::conflict(
@@ -814,6 +950,34 @@ async fn review(
                 blockers.join(" "),
             ));
         }
+        if let Some((affected, text)) = arch_change(&state, &r, &s).await? {
+            let access = user.access(&state).await?;
+            let n = breaking(&state, &access, &r, &affected, &text).await?;
+            if n > 0 {
+                let reason = clean_text(req.breaks_reason, "reason")?;
+                if reason.is_empty() {
+                    return Err(ApiError::new(
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        format!(
+                            "It removes arches that {n} file{} still use{}: say why to approve it anyway.",
+                            if n == 1 { "" } else { "s" },
+                            if n == 1 { "s" } else { "" },
+                        ),
+                    ));
+                }
+                let note = format!(
+                    "Approved although it breaks {n} file{} that use{} arches it removes: {reason}",
+                    if n == 1 { "" } else { "s" },
+                    if n == 1 { "s" } else { "" },
+                );
+                body = if body.is_empty() {
+                    note
+                } else {
+                    format!("{body}\n\n{note}")
+                };
+                breaks_reason = Some(reason);
+            }
+        }
     }
     let (next, kind, event) = match req.action {
         Action::Approve => ("approved", "approve", "request_approved"),
@@ -828,7 +992,7 @@ async fn review(
     // The state is checked again here: two reviewers at once.
     let done = sqlx::query(
         "UPDATE review_request SET state = ?, version = ?, blob_sha256 = ?,
-             reviewer_id = ?, reviewer = ?,
+             reviewer_id = ?, reviewer = ?, breaks_reason = ?,
              updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
          WHERE id = ? AND state = ?",
     )
@@ -837,6 +1001,7 @@ async fn review(
     .bind(&s.blob)
     .bind(user.id)
     .bind(&user.display_name)
+    .bind(&breaks_reason)
     .bind(id)
     .bind(&r.state)
     .execute(&mut *tx)
@@ -1095,17 +1260,26 @@ async fn commit_request(state: &SharedState, user: &CurrentUser, id: i64) -> Api
         Some(c) => repo.blob_id(c, rel).await?,
         None => None,
     };
-    let reviewer_id: Option<i64> =
-        sqlx::query_scalar("SELECT reviewer_id FROM review_request WHERE id = ?")
+    let (reviewer_id, breaks_reason): (Option<i64>, Option<String>) =
+        sqlx::query_as("SELECT reviewer_id, breaks_reason FROM review_request WHERE id = ?")
             .bind(id)
             .fetch_one(&state.store.pool)
             .await?;
+    let mut description = r.description.trim().to_string();
+    if let Some(reason) = breaks_reason {
+        if !description.is_empty() {
+            description.push_str("\n\n");
+        }
+        description.push_str(&format!(
+            "It removes arches that other files still use: {reason}"
+        ));
+    }
     let author = trailer_identity(state, r.author_id, &r.author).await?;
     let reviewer =
         trailer_identity(state, reviewer_id, r.reviewer.as_deref().unwrap_or("")).await?;
     let message = commit_message(
         &r.title,
-        &r.description,
+        &description,
         &r.path,
         &format!("{}/#request={id}", state.base_url),
         trailer("Co-authored-by", &author),

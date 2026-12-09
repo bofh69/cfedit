@@ -4,7 +4,12 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
 ## Review and commit
 
-- [ ] The arch impact check.
+- [ ] The arch impact check, the rest of it: changes to `.face` files
+      (faces and animations) and `.trs` files (treasure lists) through the
+      arches that use them; extra read-only scan sources; the reverse index
+      *arch → (file, tiles)* for speed; the scan position saved with the
+      request; sorting and filtering by region; a map render with the
+      affected tiles highlighted.
 - [ ] Users set their own git name and e-mail (for the commit trailers)
       in the account menu; only administrators can now.
 - [ ] Tell administrators about failed commits and pushes in the app,

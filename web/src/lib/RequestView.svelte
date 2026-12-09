@@ -6,6 +6,7 @@
   // resubmit it.
   import { untrack } from "svelte";
   import DiffBody from "./DiffBody.svelte";
+  import ImpactView from "./ImpactView.svelte";
   import MapCanvas from "./MapCanvas.svelte";
   import {
     addComment,
@@ -70,6 +71,9 @@
   let replyTo = $state<number | null>(null);
   let replyText = $state("");
   let reviewText = $state("");
+  /** Files and copies that break (from the arch impact check). */
+  let breaking = $state(0);
+  let breaksReason = $state("");
 
   $effect(() => {
     if (tile) {
@@ -205,6 +209,10 @@
       error = "Say what should change.";
       return;
     }
+    if (action === "approve" && breaking > 0 && !breaksReason.trim()) {
+      error = "Say why to approve it although it breaks files.";
+      return;
+    }
     if (
       action === "reject" &&
       !confirm("Reject this request? The author keeps their copy.")
@@ -212,8 +220,15 @@
       return;
     const version = detail.version;
     return run(async () => {
-      detail = await reviewRequest(id, action, reviewText, version);
+      detail = await reviewRequest(
+        id,
+        action,
+        reviewText,
+        version,
+        action === "approve" && breaking > 0 ? breaksReason : "",
+      );
       reviewText = "";
+      breaksReason = "";
       onchange();
     });
   }
@@ -463,6 +478,10 @@
       />
     {/if}
 
+    {#if d.path.endsWith(".arc") && d.origin}
+      <ImpactView {id} version={d.version} bind:breaking />
+    {/if}
+
     <h3>Conversation</h3>
     <ol class="timeline">
       {#each entries as e (e.comment.id)}
@@ -591,6 +610,16 @@
           placeholder={d.can_review
             ? "A note to the author (needed when asking for changes)"
             : "A note (optional)"}></textarea>
+        {#if d.can_review && breaking > 0 && d.state === "submitted"}
+          <label class="reason">
+            Why approve it although it breaks
+            {breaking === 1 ? "a file" : `${breaking} files`} (for the commit message)
+            <input
+              bind:value={breaksReason}
+              placeholder="For example: the maps are fixed in the next request"
+            />
+          </label>
+        {/if}
         <div class="row">
           {#if d.can_review}
             <button
@@ -693,6 +722,12 @@
     border-radius: 6px;
     padding: 4px 12px;
     margin: 8px 0;
+  }
+  .reason {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    margin: 6px 0;
   }
   .warn-box ul {
     margin: 0 0 6px;
