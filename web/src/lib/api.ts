@@ -196,6 +196,8 @@ export interface ArchInfo {
   exp?: number;
   /** What a generator makes. */
   other_arch?: string;
+  /** Its category: the folder of its `.arc` file, or its `editor_folder`. */
+  folder?: string;
 }
 
 /** A treasure list in the arch repository. */

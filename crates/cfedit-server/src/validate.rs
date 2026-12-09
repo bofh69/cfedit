@@ -286,9 +286,7 @@ mod tests {
                 continue;
             };
             if f.ends_with(".arc") {
-                for name in add_arches(&text, &mut index.arches) {
-                    index.sources.insert(name, f.clone());
-                }
+                crate::archindex::add_arch_file(f, &text, &mut index);
             } else if f.ends_with(".trs") {
                 crate::archindex::add_treasure_file(f, &text, &mut index.treasures);
             } else if f.ends_with(".face") {

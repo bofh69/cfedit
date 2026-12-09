@@ -137,7 +137,13 @@ These should be done last:
       shrink); suggest a difficulty from the monsters on the map, worked
       out as the server does when a map has none (`difficulty.ts`; the
       arch index now has `monster`, `generator`, `exp` and `other_arch`).
-- [ ] Palettes: arch categories, multi-part footprints, favourites.
+- [x] Palettes: arch categories, multi-part footprints, favourites. The
+      Arches tab browses the arches by folder (the folder of the `.arc`
+      file, or its `editor_folder`; the arch index now has `folder`), with
+      a trail of folders, Backspace to go up; multi-part arches show their
+      size and footprint there, and on the map while painting; a star (or
+      F) marks favourites, listed above the recently used arches
+      (`archbrowser.ts`).
 - [ ] Checking:
   - [ ] unreachable areas;
   - [ ] blocked exits;

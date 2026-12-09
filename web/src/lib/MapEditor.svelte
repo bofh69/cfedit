@@ -516,6 +516,18 @@
       y1: hoverTile.y + clip.height - 1,
     };
   });
+  /** The tiles a multi-part arch would cover, at the aimed tile. */
+  const partsGhost = $derived.by((): Rect | null => {
+    if (tool !== "paint" || !arch || !aim || readonly) return null;
+    const b = index?.arches[arch]?.bounds;
+    if (!b) return null;
+    return {
+      x0: aim.x + b[0],
+      y0: aim.y + b[1],
+      x1: aim.x + b[2],
+      y1: aim.y + b[3],
+    };
+  });
   let recent = $state<string[]>(loadRecent());
   /** A state to go back to: the map and the content types painted on it. */
   interface Step {
@@ -3489,7 +3501,7 @@
         {index}
         {onpointer}
         {selection}
-        ghost={ghost ?? shrinkRect ?? stampGhost ?? sizeGhost}
+        ghost={ghost ?? shrinkRect ?? stampGhost ?? sizeGhost ?? partsGhost}
         overlay={overlayTiles}
         marks={failed}
         problems={problemMarks}

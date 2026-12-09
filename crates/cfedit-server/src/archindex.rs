@@ -81,6 +81,10 @@ pub struct ArchInfo {
     /// What a generator makes (and what other objects turn into).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub other_arch: Option<String>,
+    /// The arch's category in the arch browser: the folder of its `.arc`
+    /// file (such as `floor/grass`), or its `editor_folder` when it sets one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<String>,
 }
 
 /// A treasure list from a `.trs` file.
@@ -112,7 +116,7 @@ fn blocks_walking(v: &str) -> bool {
 
 /// Bump when the serialised index changes shape, so clients holding an
 /// index for the same commit fetch the new one.
-pub const INDEX_FORMAT: u32 = 10;
+pub const INDEX_FORMAT: u32 = 11;
 
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct ArchIndex {
@@ -239,8 +243,22 @@ pub fn add_face_file(
     }
 }
 
-/// Adds the arches defined in one `.arc` file. Parse errors skip the file.
-/// Adds the arches defined in an `.arc` file; returns their names.
+/// Adds the arches defined in the `.arc` file at `path` to the index, with
+/// where each comes from and its folder.
+pub fn add_arch_file(path: &str, text: &str, index: &mut ArchIndex) {
+    let folder = path.rsplit_once('/').map(|(d, _)| d.to_string());
+    for name in add_arches(text, &mut index.arches) {
+        if let Some(info) = index.arches.get_mut(&name)
+            && info.folder.is_none()
+        {
+            info.folder = folder.clone();
+        }
+        index.sources.insert(name, path.to_string());
+    }
+}
+
+/// Adds the arches defined in an `.arc` file; returns their names. Parse
+/// errors skip the file.
 pub fn add_arches(text: &str, arches: &mut BTreeMap<String, ArchInfo>) -> Vec<String> {
     let mut names = Vec::new();
     let Ok(doc) = cf_formats::parse_as(text, FileKind::Arch) else {
@@ -295,6 +313,10 @@ pub fn add_arches(text: &str, arches: &mut BTreeMap<String, ArchInfo>) -> Vec<St
                             other_arch: o
                                 .attr("other_arch")
                                 .map(|v| v.trim().to_string())
+                                .filter(|v| !v.is_empty()),
+                            folder: o
+                                .attr("editor_folder")
+                                .map(|v| v.trim().trim_matches('/').to_string())
                                 .filter(|v| !v.is_empty()),
                         },
                     );
@@ -417,6 +439,24 @@ mod tests {
             }
         );
         assert!(!t["weapons"].one && t["weapons"].lists.is_empty());
+    }
+
+    #[test]
+    fn folders() {
+        let mut index = ArchIndex::default();
+        add_arch_file(
+            "floor/grass/grass.arc",
+            "Object grass\nend\nObject portal\neditor_folder exit/magic_portal\nend\n",
+            &mut index,
+        );
+        add_arch_file("top.arc", "Object top\nend\n", &mut index);
+        assert_eq!(index.arches["grass"].folder.as_deref(), Some("floor/grass"));
+        assert_eq!(
+            index.arches["portal"].folder.as_deref(),
+            Some("exit/magic_portal")
+        );
+        assert_eq!(index.arches["top"].folder, None);
+        assert_eq!(index.sources["grass"], "floor/grass/grass.arc");
     }
 
     #[test]

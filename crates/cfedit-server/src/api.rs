@@ -589,9 +589,7 @@ pub(crate) async fn arch_index(state: &AppState) -> ApiResult<Arc<ArchIndex>> {
                 continue;
             };
             if path.ends_with(".arc") {
-                for name in archindex::add_arches(&text, &mut index.arches) {
-                    index.sources.insert(name, path.clone());
-                }
+                archindex::add_arch_file(path, &text, &mut index);
             } else if path.ends_with(".trs") {
                 archindex::add_treasure_file(path, &text, &mut index.treasures);
             } else {
