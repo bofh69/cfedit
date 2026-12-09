@@ -147,7 +147,9 @@ These should be done last:
 - [ ] Checking:
   - [x] unreachable areas: walked to in eight directions from the entry
         point, the tiles exits on other maps lead to (`/exits-into`), the
-        edges the map is tiled on and the exits within the map; doors,
+        edges the map is tiled on, the exits within the map and the
+        transports on it (ships sail where boats are not blocked, and can
+        be left on any tile; ships from other maps are not counted); doors,
         gates, inventory checkers, boulders and living things (weak
         walls) do not wall anything in (`reach.ts`). Only areas holding a
         monster, an item, an exit or a chest are named, and not those

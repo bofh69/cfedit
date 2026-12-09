@@ -204,6 +204,10 @@ export interface ArchInfo {
   rolls?: boolean;
   /** The `slaying` it sets, which map objects inherit when they set none. */
   slaying?: string;
+  /** `move_type`, `move_block` and `move_allow`, as written, when set. */
+  move_type?: string;
+  move_block?: string;
+  move_allow?: string;
   /** Its category: the folder of its `.arc` file, or its `editor_folder`. */
   folder?: string;
 }

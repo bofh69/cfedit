@@ -398,6 +398,15 @@ describe("reachability, exits and monster levels", () => {
       keeper: { alive: true, level: 30, peaceful: true },
       orc_gen: { generator: true, other_arch: "orc" },
       ring: { weight: 10 },
+      sea: { blocks: true, move_block: "all -boat" },
+      shallow: { blocks: true, move_block: "all" },
+      ship: {
+        type: 2,
+        weight: 100000,
+        move_type: "boat",
+        move_block: "boat",
+        move_allow: "walk",
+      },
     },
   };
   /** A 6 by 4 map, from rows of `#` (wall), `.` (grass) and others. */
@@ -411,6 +420,9 @@ describe("reachability, exits and monster levels", () => {
         if (c === "r") out.push(o("ring", x, y));
         if (c === "o") out.push(o("orc", x, y));
         if (c === "B") out.push(o("button", x, y, [["connected", "1"]]));
+        if (c === "~" || c === "S") out.push(o("sea", x, y));
+        if (c === "s") out.push(o("shallow", x, y));
+        if (c === "S") out.push(o("ship", x, y));
       }),
     );
     return [...out, ...extra];
@@ -472,6 +484,32 @@ describe("reachability, exits and monster levels", () => {
     none(run(grid(["..b...", "..#.r.", "..#...", "..#..."])));
     // Diagonally between two walls.
     none(run(grid(["..#...", "..#.r.", "..#...", "...#.."])));
+  });
+
+  it("sails ships where boats go, and lands anywhere along the way", () => {
+    // The sea alone keeps the far shore apart.
+    expect(
+      unreachable(run(grid(["..~#..", "..~#r.", "..~#..", "..~~.."]))),
+    ).toEqual([
+      "4,0 warning: No one can reach these 8 tiles from (4, 0): not from the entry point, an exit into the map or an edge it is tiled on.",
+    ]);
+    // A ship at the shore takes players across.
+    expect(
+      unreachable(run(grid(["..S#..", "..~#r.", "..~#..", "..~~.."]))),
+    ).toEqual([]);
+    // Not over shallow sea, which stops boats too.
+    expect(
+      unreachable(run(grid(["..S#..", "..~#r.", "..~#..", "..~s.."]))),
+    ).toEqual([
+      "4,0 warning: No one can reach these 8 tiles from (4, 0): not from the entry point, an exit into the map or an edge it is tiled on.",
+    ]);
+  });
+
+  it("does not take a boat out at sea for an area of its own", () => {
+    // A ship no one can get to: its tile can be walked on, but is sea.
+    expect(
+      unreachable(run(grid(["......", "......", "...~~~", "...~S~"]))),
+    ).toEqual([]);
   });
 
   it("finds exits no one can step on, and destinations behind walls", () => {

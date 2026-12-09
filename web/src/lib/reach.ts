@@ -1,12 +1,34 @@
 // Which tiles of a map a player can walk to: from the entry point, the
 // edges the map is tiled on and the tiles exits on other maps lead to,
-// moving one tile at a time in eight directions, and through the exits
-// and teleporters on the map that lead to another tile of it. Used by the
-// checks (checks.ts) to find areas no one can reach.
+// moving one tile at a time in eight directions, through the exits and
+// teleporters on the map that lead to another tile of it, and aboard the
+// transports on the map (ships), which go where their movement type is not
+// blocked and can be left on any tile they reach. Used by the checks
+// (checks.ts) to find areas no one can reach.
 
 import type { ArchIndex, MapView, ObjectView } from "./api";
 import { EXIT, TELEPORTER, exitOf, objectType } from "./exits";
 import { blocksWalking, connectionRole, isAlive, isPickable } from "./checks";
+import { MOVES, parseMoves } from "./typeschema";
+
+/** Transports: ships and the like, which players board and steer. */
+const TRANSPORT = 2;
+const WALK = 1;
+const ALL_MOVES = (1 << MOVES.length) - 1;
+
+/** A `move_*` value of an object (its own, else its arch's), as bits. */
+function moveBits(
+  o: ObjectView,
+  index: ArchIndex | null,
+  key: "move_type" | "move_block" | "move_allow",
+): number {
+  const own = o.attrs.find(([k]) => k === key)?.[1];
+  const names = parseMoves(own ?? index?.arches[o.arch]?.[key]);
+  return MOVES.reduce(
+    (bits, m, i) => (names.has(m) ? bits | (1 << i) : bits),
+    0,
+  );
+}
 
 /** A tile, as the checks give one. */
 export interface Tile {
@@ -93,6 +115,12 @@ export interface Reach {
   reached: Uint8Array;
   /** 1 for each tile with a wall on it. */
   wall: Uint8Array;
+  /**
+   * 1 for each tile with a wall that something lets players walk onto
+   * anyway (`move_allow`), such as a ship or a boat on the sea: walked
+   * over, but not an area of its own.
+   */
+  deck: Uint8Array;
 }
 
 /** The tiles a player can reach from `starts`, where players arrive. */
@@ -104,22 +132,79 @@ export function reachable(
 ): Reach {
   const { width: w, height: h } = map;
   const wall = new Uint8Array(w * h);
+  /** The movement each tile stops, and lets through whatever else stops it. */
+  const block = new Uint8Array(w * h);
+  const allow = new Uint8Array(w * h);
   /** Tile → the tiles on this map its exits and teleporters lead to. */
   const jumps = new Map<number, number[]>();
+  /** Tile → how the transports on it move. */
+  const transports = new Map<number, number[]>();
   for (const o of map.objects) {
     if (o.x < 0 || o.y < 0 || o.x >= w || o.y >= h) continue;
     const at = o.y * w + o.x;
     if (isWall(o, index)) wall[at] = 1;
+    allow[at] = allow[at]! | moveBits(o, index, "move_allow");
+    if (objectType(o, index) === TRANSPORT) {
+      // A transport moves on, so it does not block where it goes.
+      const moves = moveBits(o, index, "move_type");
+      if (moves & ~WALK)
+        transports.set(at, [...(transports.get(at) ?? []), moves]);
+    } else {
+      // `no_pass` stops everything.
+      const own = moveBits(o, index, "move_block");
+      block[at] =
+        block[at]! |
+        (blocksWalking(o, index) && !(own & WALK) ? ALL_MOVES : own);
+    }
     const e = exitOf(o, index, path, map);
     if (e?.kind === "here" && e.x >= 0 && e.y >= 0 && e.x < w && e.y < h)
       jumps.set(at, [...(jumps.get(at) ?? []), e.y * w + e.x]);
   }
+  // What lets walking onto a tile, such as a ship on the sea, beats a wall.
+  const deck = new Uint8Array(w * h);
+  for (let at = 0; at < w * h; at++)
+    if (wall[at] && allow[at]! & WALK) {
+      wall[at] = 0;
+      deck[at] = 1;
+    }
   const reached = new Uint8Array(w * h);
   const queue: number[] = [];
   const visit = (at: number) => {
     if (reached[at]) return;
     reached[at] = 1;
     queue.push(at);
+  };
+  /** For each way of moving, the tiles a transport moving so has been on. */
+  const sailed = new Map<number, Uint8Array>();
+  /**
+   * Takes a transport that moves by `moves` from tile `start` everywhere
+   * it can go. A player can leave it on each of those tiles and walk on
+   * from there.
+   */
+  const sail = (start: number, moves: number) => {
+    let seen = sailed.get(moves);
+    if (!seen) sailed.set(moves, (seen = new Uint8Array(w * h)));
+    if (seen[start]) return;
+    seen[start] = 1;
+    const todo = [start];
+    while (todo.length) {
+      const at = todo.pop()!;
+      visit(at);
+      const x = at % w;
+      const y = (at - x) / w;
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (!(dx || dy) || nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+          const n = ny * w + nx;
+          // Blocked when every way it moves is stopped there.
+          if (!seen[n] && moves & ~(block[n]! & ~allow[n]!)) {
+            seen[n] = 1;
+            todo.push(n);
+          }
+        }
+    }
   };
   // A player arriving on a wall is put on a free tile next to it; the
   // walk from there is the same as from the wall's own tile.
@@ -139,8 +224,9 @@ export function reachable(
         }
       }
     for (const to of jumps.get(at) ?? []) visit(to);
+    for (const moves of transports.get(at) ?? []) sail(at, moves);
   }
-  return { reached, wall };
+  return { reached, wall, deck };
 }
 
 /**
@@ -153,7 +239,7 @@ export function reachable(
 export function unreachableAreas(
   map: MapView,
   index: ArchIndex | null,
-  { reached, wall }: Reach,
+  { reached, wall, deck }: Reach,
 ): Tile[][] {
   const { width: w, height: h } = map;
   /** 1: something a player would miss; 2: a machine. */
@@ -167,7 +253,7 @@ export function unreachableAreas(
   const seen = new Uint8Array(w * h);
   const areas: Tile[][] = [];
   for (let start = 0; start < w * h; start++) {
-    if (seen[start] || reached[start] || wall[start]) continue;
+    if (seen[start] || reached[start] || wall[start] || deck[start]) continue;
     const area: number[] = [];
     const queue = [start];
     seen[start] = 1;
@@ -182,7 +268,7 @@ export function unreachableAreas(
           const ny = y + dy;
           if ((dx || dy) && nx >= 0 && ny >= 0 && nx < w && ny < h) {
             const n = ny * w + nx;
-            if (!seen[n] && !wall[n] && !reached[n]) {
+            if (!seen[n] && !wall[n] && !deck[n] && !reached[n]) {
               seen[n] = 1;
               queue.push(n);
             }

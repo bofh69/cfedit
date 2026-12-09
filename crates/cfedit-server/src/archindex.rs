@@ -98,6 +98,17 @@ pub struct ArchInfo {
     /// an exit leads.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub slaying: Option<String>,
+    /// How it moves (`move_type`), as written: `boat` for ships.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub move_type: Option<String>,
+    /// What movement it stops (`move_block`), as written: sea has
+    /// `all -boat`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub move_block: Option<String>,
+    /// What movement it lets onto its tile whatever else is there
+    /// (`move_allow`): ships let players walk onto them on the sea.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub move_allow: Option<String>,
     /// The arch's category in the arch browser: the folder of its `.arc`
     /// file (such as `floor/grass`), or its `editor_folder` when it sets one.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -131,9 +142,16 @@ fn blocks_walking(v: &str) -> bool {
     walk
 }
 
+/// A `move_*` value as written, when set to anything but nothing (`0`).
+fn moves(v: Option<&str>) -> Option<String> {
+    v.map(str::trim)
+        .filter(|v| !v.is_empty() && *v != "0")
+        .map(str::to_string)
+}
+
 /// Bump when the serialised index changes shape, so clients holding an
 /// index for the same commit fetch the new one.
-pub const INDEX_FORMAT: u32 = 13;
+pub const INDEX_FORMAT: u32 = 14;
 
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct ArchIndex {
@@ -340,6 +358,9 @@ pub fn add_arches(text: &str, arches: &mut BTreeMap<String, ArchInfo>) -> Vec<St
                                 .attr("slaying")
                                 .map(|v| v.trim().to_string())
                                 .filter(|v| !v.is_empty()),
+                            move_type: moves(o.attr("move_type")),
+                            move_block: moves(o.attr("move_block")),
+                            move_allow: moves(o.attr("move_allow")),
                             folder: o
                                 .attr("editor_folder")
                                 .map(|v| v.trim().trim_matches('/').to_string())
@@ -489,7 +510,7 @@ mod tests {
     fn monsters_and_generators() {
         let mut arches = BTreeMap::new();
         add_arches(
-            "Object orc\nmonster 1\nexp 40\nlevel 3\nend\nObject guard\nunaggressive 1\nend\nObject boulder\ncan_roll 1\nend\nObject altar\nslaying food\nend\nObject orc_gen\ngenerator 1\nother_arch orc\nexp 10\nend\nObject rock\nend\n",
+            "Object orc\nmonster 1\nexp 40\nlevel 3\nend\nObject guard\nunaggressive 1\nend\nObject boulder\ncan_roll 1\nend\nObject altar\nslaying food\nend\nObject ship\ntype 2\nmove_type boat\nmove_block boat\nmove_allow walk\nend\nObject sea\nmove_block all -boat\nend\nObject orc_gen\ngenerator 1\nother_arch orc\nexp 10\nend\nObject rock\nend\n",
             &mut arches,
         );
         assert!(arches["orc"].monster && !arches["orc"].generator);
@@ -499,6 +520,10 @@ mod tests {
         assert!(arches["boulder"].rolls && !arches["orc"].rolls);
         assert_eq!(arches["altar"].slaying.as_deref(), Some("food"));
         assert_eq!(arches["orc"].slaying, None);
+        assert_eq!(arches["ship"].move_type.as_deref(), Some("boat"));
+        assert_eq!(arches["ship"].move_allow.as_deref(), Some("walk"));
+        assert_eq!(arches["sea"].move_block.as_deref(), Some("all -boat"));
+        assert!(arches["sea"].blocks && !arches["ship"].blocks);
         assert!(arches["orc_gen"].generator);
         assert_eq!(arches["orc_gen"].other_arch.as_deref(), Some("orc"));
         assert_eq!(arches["rock"], ArchInfo::default());

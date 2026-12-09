@@ -140,7 +140,7 @@ export const CHECKS = [
   {
     id: "unreachable",
     label: "Areas no one can reach",
-    hint: "Tiles with a monster, an item, an exit or a chest that no one can walk to from the entry point, an exit into the map from another map, an edge the map is tiled on, or an exit on the map. Doors, gates, boulders and monsters do not wall anything in; areas with connected machinery are left out.",
+    hint: "Tiles with a monster, an item, an exit or a chest that no one can walk to from the entry point, an exit into the map from another map, an edge the map is tiled on, an exit on the map, or a ship on the map (which can be left anywhere it sails). Doors, gates, boulders and monsters do not wall anything in; areas with connected machinery are left out.",
   },
   {
     id: "levels",
