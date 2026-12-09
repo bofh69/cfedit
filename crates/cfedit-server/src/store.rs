@@ -79,6 +79,51 @@ impl Store {
         anyhow::ensure!(valid_sha(sha), "invalid blob id");
         Ok(tokio::fs::read(self.blob_path(sha)).await?)
     }
+
+    /// Deletes the blobs no copy version or review request refers to any
+    /// more, such as those of committed and discarded copies. Blobs (and
+    /// unfinished writes) younger than `min_age` stay: a save writes its
+    /// blob before the row that refers to it. Returns how many went.
+    pub async fn collect_garbage(&self, min_age: std::time::Duration) -> anyhow::Result<usize> {
+        let used: std::collections::HashSet<String> = sqlx::query_scalar(
+            "SELECT blob_sha256 FROM copy_version
+             UNION SELECT blob_sha256 FROM review_request WHERE blob_sha256 IS NOT NULL",
+        )
+        .fetch_all(&self.pool)
+        .await?
+        .into_iter()
+        .collect();
+        let now = std::time::SystemTime::now();
+        let mut removed = 0;
+        let mut dirs = tokio::fs::read_dir(&self.blobs).await?;
+        while let Some(dir) = dirs.next_entry().await? {
+            let prefix = dir.file_name().to_string_lossy().into_owned();
+            if prefix.len() != 2 || !dir.file_type().await?.is_dir() {
+                continue;
+            }
+            let mut files = tokio::fs::read_dir(dir.path()).await?;
+            while let Some(f) = files.next_entry().await? {
+                let name = f.file_name().to_string_lossy().into_owned();
+                let sha = format!("{prefix}{name}");
+                let unfinished = name.starts_with('.');
+                if !unfinished && (!valid_sha(&sha) || used.contains(&sha)) {
+                    continue;
+                }
+                let age = f
+                    .metadata()
+                    .await?
+                    .modified()
+                    .ok()
+                    .and_then(|m| now.duration_since(m).ok())
+                    .unwrap_or_default();
+                if age >= min_age {
+                    tokio::fs::remove_file(f.path()).await?;
+                    removed += 1;
+                }
+            }
+        }
+        Ok(removed)
+    }
 }
 
 #[cfg(test)]
@@ -98,6 +143,38 @@ mod tests {
         );
         assert_eq!(store.get_blob(&a).await.unwrap(), b"hello");
         assert!(store.get_blob("../etc").await.is_err());
+    }
+
+    #[tokio::test]
+    async fn unused_blobs_are_collected() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).await.unwrap();
+        let kept = store.put_blob(b"kept").await.unwrap();
+        let gone = store.put_blob(b"gone").await.unwrap();
+        sqlx::query("INSERT INTO copy (owner_id, path) VALUES (1, 'maps/a')")
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO copy_version (copy_id, number, blob_sha256, size) VALUES (1, 1, ?, 4)",
+        )
+        .bind(&kept)
+        .execute(&store.pool)
+        .await
+        .unwrap();
+        // Too young to go.
+        let n = store
+            .collect_garbage(std::time::Duration::from_secs(3600))
+            .await
+            .unwrap();
+        assert_eq!(n, 0);
+        let n = store
+            .collect_garbage(std::time::Duration::ZERO)
+            .await
+            .unwrap();
+        assert_eq!(n, 1);
+        assert!(store.get_blob(&kept).await.is_ok());
+        assert!(store.get_blob(&gone).await.is_err());
     }
 
     #[tokio::test]

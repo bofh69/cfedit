@@ -23,6 +23,8 @@ export const EVENT_NAMES: Record<
   request_changes: "asked for changes",
   reject: "rejected it",
   withdraw: "withdrew it",
+  commit: "committed it to git",
+  commit_failed: "could not commit it",
 };
 
 /** A comment with its replies, or something that happened. */

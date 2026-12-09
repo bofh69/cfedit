@@ -38,6 +38,36 @@ pub struct Config {
     /// OpenID Connect providers (and GitHub) users can sign in with.
     #[serde(rename = "oidc", default)]
     pub oidc: Vec<OidcConfig>,
+    /// The author and committer of cfedit's commits.
+    #[serde(default)]
+    pub git: GitIdentity,
+}
+
+/// A name and e-mail address for git commits (`[git]`).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GitIdentity {
+    #[serde(default = "default_git_name")]
+    pub name: String,
+    #[serde(default = "default_git_email")]
+    pub email: String,
+}
+
+impl Default for GitIdentity {
+    fn default() -> Self {
+        GitIdentity {
+            name: default_git_name(),
+            email: default_git_email(),
+        }
+    }
+}
+
+fn default_git_name() -> String {
+    "cfedit".to_string()
+}
+
+fn default_git_email() -> String {
+    "cfedit@localhost".to_string()
 }
 
 /// One OpenID Connect provider, or GitHub (`[[oidc]]`).
@@ -159,6 +189,10 @@ pub struct RepositoryConfig {
     pub webhook_secret: Option<String>,
     /// The name of an environment variable holding `webhook_secret`.
     pub webhook_secret_env: Option<String>,
+    /// Push the checked-out branch to `remote` after each commit cfedit
+    /// makes. Without it, commits stay in the clone until someone pushes.
+    #[serde(default)]
+    pub push: bool,
 }
 
 fn default_remote() -> String {
@@ -240,6 +274,12 @@ impl Config {
             config.repositories.iter().filter(|r| r.arches).count() <= 1,
             "only one repository can have `arches = true`"
         );
+        for (what, v) in [("name", &config.git.name), ("email", &config.git.email)] {
+            anyhow::ensure!(
+                !v.trim().is_empty() && !v.contains(['<', '>', '\n']),
+                "git.{what} must not be empty or hold <, > or a newline"
+            );
+        }
         let mut ids = std::collections::HashSet::new();
         for p in &config.oidc {
             anyhow::ensure!(

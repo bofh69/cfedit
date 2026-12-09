@@ -9,6 +9,7 @@
   import MapCanvas from "./MapCanvas.svelte";
   import {
     addComment,
+    commitRequest,
     requestContentUrl,
     requestDetail,
     requestDiff,
@@ -217,6 +218,13 @@
     });
   }
 
+  function commitAgain() {
+    return run(async () => {
+      detail = await commitRequest(id);
+      onchange();
+    });
+  }
+
   function withdraw() {
     if (!confirm("Withdraw this request? Your copy stays.")) return;
     return run(async () => {
@@ -309,6 +317,26 @@
     </p>
     {#if d.reviewer && d.state !== "submitted"}
       <p class="muted">Last reviewed by {d.reviewer}.</p>
+    {/if}
+    {#if d.state === "committed" && d.commit_hash}
+      <p class="ok">
+        Committed to git as
+        <a href={commitLink(d.commit_hash)}>
+          <code>{d.commit_hash.slice(0, 9)}</code>
+        </a>; the copy is gone.
+      </p>
+    {:else if d.state === "approved"}
+      <div class="warn-box">
+        <p>
+          Approved, but not committed: the conversation below says why.
+          {d.can_commit ? "" : "A reviewer or an administrator can try again."}
+        </p>
+        {#if d.can_commit}
+          <button class="primary" onclick={commitAgain} disabled={busy}>
+            Commit again
+          </button>
+        {/if}
+      </div>
     {/if}
     {#if d.description}<p class="description">{d.description}</p>{/if}
 
@@ -588,11 +616,7 @@
             <button class="danger" onclick={withdraw} disabled={busy}>
               Withdraw
             </button>
-            {#if d.state === "approved"}
-              <span class="muted">
-                Approved: it waits to be committed to git.
-              </span>
-            {:else if d.copy_id !== null}
+            {#if d.state !== "approved" && d.copy_id !== null}
               <button
                 class="link"
                 onclick={() => go({ kind: "copy", id: d.copy_id! })}

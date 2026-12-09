@@ -733,7 +733,9 @@ export interface ReviewComment {
     | "approve"
     | "request_changes"
     | "reject"
-    | "withdraw";
+    | "withdraw"
+    | "commit"
+    | "commit_failed";
   body: string;
   x: number | null;
   y: number | null;
@@ -757,6 +759,8 @@ export interface RequestDetail extends ReviewRequest {
   can_review: boolean;
   /** Why it cannot be approved now. */
   blockers: string[];
+  /** It is approved but not committed (the commit failed), and you may try again. */
+  can_commit: boolean;
   comments: ReviewComment[];
 }
 
@@ -848,6 +852,13 @@ export async function reviewRequest(
 ): Promise<RequestDetail> {
   return (
     await postJson(`${BASE}/requests/${id}/review`, { action, body, version })
+  ).json() as Promise<RequestDetail>;
+}
+
+/** Tries the commit of an approved request again. */
+export async function commitRequest(id: number): Promise<RequestDetail> {
+  return (
+    await postJson(`${BASE}/requests/${id}/commit`, {})
   ).json() as Promise<RequestDetail>;
 }
 

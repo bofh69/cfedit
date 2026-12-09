@@ -35,7 +35,12 @@ pub struct Repository {
     pub remote: String,
     pub fetch_interval: Option<u64>,
     pub webhook_secret: Option<String>,
-    /// Serialises updates and remembers when the last one finished.
+    /// Push after each commit.
+    pub push: bool,
+    /// The author and committer of cfedit's commits: only commits by it
+    /// are rebased onto the upstream when the branch cannot fast-forward.
+    pub identity: Identity,
+    /// Serialises updates and commits, and remembers when the last update and remembers when the last one finished.
     update_lock: std::sync::Arc<tokio::sync::Mutex<Option<std::time::Instant>>>,
     fetches: std::sync::Arc<FetchCounters>,
     pub mount: String,
@@ -75,10 +80,61 @@ pub struct FetchStats {
     pub last_success: u64,
 }
 
+/// Who a commit is by.
+#[derive(Debug, Clone)]
+pub struct Identity {
+    pub name: String,
+    pub email: String,
+}
+
+impl Default for Identity {
+    fn default() -> Self {
+        let d = crate::config::GitIdentity::default();
+        Identity {
+            name: d.name,
+            email: d.email,
+        }
+    }
+}
+
+/// What became of a commit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Committed {
+    /// The commit, as the branch has it (a push may have rebased it).
+    pub commit: String,
+    /// `None` without push; else whether the push went through, or why not.
+    pub pushed: Option<Result<(), String>>,
+}
+
+/// Why nothing was committed.
+#[derive(Debug)]
+pub enum CommitError {
+    /// The file at the branch head is not the one expected.
+    Stale,
+    /// The working clone has changes to the file that are not committed.
+    LocalChanges,
+    Git(GitError),
+}
+
+impl From<GitError> for CommitError {
+    fn from(e: GitError) -> Self {
+        CommitError::Git(e)
+    }
+}
+
 #[derive(Debug)]
 pub enum GitError {
     NotFound,
     Failed(String),
+}
+
+impl std::fmt::Display for GitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            GitError::NotFound => f.write_str("not found"),
+            GitError::Failed(msg) => f.write_str(msg.trim()),
+        }
+    }
 }
 
 impl From<RepositoryConfig> for Repository {
@@ -89,6 +145,8 @@ impl From<RepositoryConfig> for Repository {
             remote: c.remote,
             fetch_interval: c.fetch_interval,
             webhook_secret: c.webhook_secret,
+            push: c.push,
+            identity: Identity::default(),
             update_lock: Default::default(),
             fetches: Default::default(),
             mount: c.mount,
@@ -123,8 +181,7 @@ impl Repository {
         }
         let result = async {
             self.git(&["fetch", "--quiet", "--", &self.remote]).await?;
-            self.git(&["merge", "--ff-only", "--quiet", "@{upstream}"])
-                .await?;
+            self.follow_upstream().await?;
             self.head().await
         }
         .await;
@@ -147,6 +204,151 @@ impl Repository {
             after,
             skipped: false,
         })
+    }
+
+    /// Moves the branch to its upstream: a fast-forward, or, when the only
+    /// commits not pushed yet are cfedit's own, a rebase of them onto it.
+    /// Anyone else's local commits are left alone, and a rebase that
+    /// conflicts is undone; both are reported.
+    async fn follow_upstream(&self) -> Result<(), GitError> {
+        let ff = self
+            .git(&["merge", "--ff-only", "--quiet", "@{upstream}"])
+            .await;
+        if ff.is_ok() {
+            return Ok(());
+        }
+        let ahead = self
+            .git(&["log", "--format=%ae%x1f%ce", "@{upstream}..HEAD"])
+            .await?;
+        let ahead = String::from_utf8_lossy(&ahead);
+        let ours = |e: &str| e.eq_ignore_ascii_case(&self.identity.email);
+        let all_ours = ahead.lines().all(|l| {
+            let (a, c) = l.split_once('\x1f').unwrap_or((l, ""));
+            ours(a) && ours(c)
+        });
+        if ahead.trim().is_empty() || !all_ours {
+            return ff.map(|_| ());
+        }
+        // The rebased commits are committed again, by cfedit.
+        let name = format!("user.name={}", self.identity.name);
+        let email = format!("user.email={}", self.identity.email);
+        let rebased = self
+            .git(&[
+                "-c",
+                &name,
+                "-c",
+                &email,
+                "-c",
+                "commit.gpgsign=false",
+                "rebase",
+                "--quiet",
+                "@{upstream}",
+            ])
+            .await;
+        if let Err(e) = rebased {
+            let _ = self.git(&["rebase", "--abort"]).await;
+            return Err(GitError::Failed(format!(
+                "the branch's unpushed commits do not rebase onto {}: {e}",
+                self.remote
+            )));
+        }
+        Ok(())
+    }
+
+    /// Commits `bytes` as the file at `rel`, alone: nothing else in the
+    /// working clone is staged or committed. `expected` is the file's blob
+    /// at the branch head the change was made against (`None`: there is no
+    /// file); anything else, or uncommitted changes to the file in the
+    /// clone, refuses the commit and changes nothing. The commit is by
+    /// cfedit's [`Repository::identity`]. With `push`, the
+    /// branch is pushed afterwards (see [`Committed::pushed`]).
+    pub async fn commit_file(
+        &self,
+        rel: &str,
+        expected: Option<&str>,
+        bytes: &[u8],
+        message: &str,
+    ) -> Result<Committed, CommitError> {
+        let _guard = self.update_lock.lock().await;
+        if self.blob_id("HEAD", rel).await?.as_deref() != expected {
+            return Err(CommitError::Stale);
+        }
+        let status = self
+            .git(&["status", "--porcelain", "--untracked-files=all", "--", rel])
+            .await?;
+        if !status.is_empty() {
+            return Err(CommitError::LocalChanges);
+        }
+        let file = self.path.join(rel);
+        let failed = |e: std::io::Error| GitError::Failed(format!("writing {rel}: {e}"));
+        if let Some(dir) = file.parent() {
+            tokio::fs::create_dir_all(dir).await.map_err(failed)?;
+        }
+        tokio::fs::write(&file, bytes).await.map_err(failed)?;
+        let name = format!("user.name={}", self.identity.name);
+        let email = format!("user.email={}", self.identity.email);
+        let done = async {
+            self.git(&["add", "--", rel]).await?;
+            self.git(&[
+                "-c",
+                &name,
+                "-c",
+                &email,
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "--quiet",
+                "--no-edit",
+                "-m",
+                message,
+                "--",
+                rel,
+            ])
+            .await
+        }
+        .await;
+        if let Err(e) = done {
+            // Put the file back as it was.
+            if expected.is_some() {
+                let _ = self.git(&["checkout", "HEAD", "--", rel]).await;
+            } else {
+                let _ = self
+                    .git(&["rm", "--cached", "--quiet", "--ignore-unmatch", "--", rel])
+                    .await;
+                let _ = tokio::fs::remove_file(&file).await;
+            }
+            return Err(e.into());
+        }
+        let pushed = if self.push {
+            Some(self.push_branch().await)
+        } else {
+            None
+        };
+        Ok(Committed {
+            commit: self.head().await?,
+            pushed,
+        })
+    }
+
+    /// Pushes the branch. When the remote has moved, fetches, rebases the
+    /// unpushed commits onto it and tries again, a few times.
+    async fn push_branch(&self) -> Result<(), String> {
+        let mut last = String::new();
+        for _ in 0..3 {
+            match self.git(&["push", "--quiet", &self.remote, "HEAD"]).await {
+                Ok(_) => return Ok(()),
+                Err(e) => last = e.to_string(),
+            }
+            let caught_up = async {
+                self.git(&["fetch", "--quiet", "--", &self.remote]).await?;
+                self.follow_upstream().await
+            }
+            .await;
+            if let Err(e) = caught_up {
+                return Err(e.to_string());
+            }
+        }
+        Err(last)
     }
 
     async fn git(&self, args: &[&str]) -> Result<Vec<u8>, GitError> {

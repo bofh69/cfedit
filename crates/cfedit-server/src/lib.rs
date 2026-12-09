@@ -39,6 +39,13 @@ pub async fn app(config: &config::Config) -> anyhow::Result<Router> {
         .iter()
         .cloned()
         .map(repo::Repository::from)
+        .map(|mut r| {
+            r.identity = repo::Identity {
+                name: config.git.name.clone(),
+                email: config.git.email.clone(),
+            };
+            r
+        })
         .collect();
     for r in &repositories {
         if let Some(secs) = r.fetch_interval {
@@ -54,9 +61,11 @@ pub async fn app(config: &config::Config) -> anyhow::Result<Router> {
             });
         }
     }
-    // Deleted editor objects can be restored for a day, then go for good.
+    // Deleted editor objects can be restored for a day, then go for good;
+    // blobs nothing refers to any more go too.
     {
         let pool = store.pool.clone();
+        let store_gc = store.clone();
         tokio::spawn(async move {
             let mut tick = tokio::time::interval(std::time::Duration::from_secs(3600));
             loop {
@@ -65,6 +74,15 @@ pub async fn app(config: &config::Config) -> anyhow::Result<Router> {
                     Ok(0) => {}
                     Ok(n) => tracing::info!("purged {n} deleted editor object(s)"),
                     Err(e) => tracing::warn!("purging deleted editor objects: {e}"),
+                }
+                // Blobs of committed and discarded copies.
+                match store_gc
+                    .collect_garbage(std::time::Duration::from_secs(3600))
+                    .await
+                {
+                    Ok(0) => {}
+                    Ok(n) => tracing::info!("removed {n} unused blob(s)"),
+                    Err(e) => tracing::warn!("removing unused blobs: {e}"),
                 }
             }
         });
@@ -85,6 +103,7 @@ pub async fn app(config: &config::Config) -> anyhow::Result<Router> {
         single_user: config.single_user,
         secure_cookies: config.secure_cookies,
         base_path: config.base_path(),
+        base_url: base.to_string(),
         login_failures: Default::default(),
         passkeys: passkey::Passkeys::new(base),
         oidc: oidc::Oidc::new(

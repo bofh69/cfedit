@@ -42,12 +42,23 @@ mount = "maps"
 # Or read the secret from an environment variable, to keep it out of this
 # file (every *_secret has a *_secret_env like this):
 # webhook_secret_env = "CFEDIT_MAPS_WEBHOOK_SECRET"
+# Push the branch to the remote after each commit cfedit makes (approved
+# review requests). A push the remote refuses because it moved is retried
+# after a fetch and a rebase. Without it, commits stay in the clone.
+# push = true
 
 [[repository]]
 name = "crossfire-arch"
 path = "/srv/cfedit/crossfire-arch"
 mount = "arch"
 arches = true
+
+# The author and committer of cfedit's commits. Each commit also names the
+# requester (Co-authored-by) and the approver (Reviewed-by), with the git
+# name and e-mail set for them under Administration > Users.
+# [git]
+# name = "cfedit"
+# email = "cfedit@example.org"
 
 # Sign-in with OpenID Connect providers (Keycloak, Authentik, GitLab, Google,
 # ...). Register cfedit at the provider with the redirect URI

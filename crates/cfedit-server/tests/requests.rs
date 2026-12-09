@@ -1,5 +1,6 @@
 //! Review requests: submit, see, comment, approve, ask for changes,
-//! reject and withdraw, and what blocks an approval.
+//! reject and withdraw, what blocks an approval, and the commit an
+//! approval makes (and its push).
 
 mod common;
 use axum::body::Body;
@@ -32,25 +33,55 @@ struct World {
     app: axum::Router,
     admin: Session,
     alice: Session,
+    alice_id: i64,
     bob: Session,
     bob_id: i64,
+    store: cfedit_server::store::Store,
 }
 
 impl World {
     fn repo(&self) -> std::path::PathBuf {
         self.dir.path().join("maps")
     }
+
+    /// The bare repository the clone pushes to, with `push`.
+    fn remote(&self) -> std::path::PathBuf {
+        self.dir.path().join("remote.git")
+    }
 }
 
 async fn setup() -> World {
+    setup_with(false).await
+}
+
+/// With `push`: the clone has a bare `origin` it pushes to.
+async fn setup_with(push: bool) -> World {
     let dir = tempfile::tempdir().unwrap();
     let maps = dir.path().join("maps");
     std::fs::create_dir(&maps).unwrap();
     git(&maps, &["init", "-q"]);
     commit_file(&maps, "test/small", MAP, "Add map");
+    if push {
+        let remote = dir.path().join("remote.git");
+        let (m, r) = (maps.to_str().unwrap(), remote.to_str().unwrap());
+        git(dir.path(), &["clone", "-q", "--bare", m, r]);
+        git(&maps, &["remote", "add", "origin", r]);
+        git(&maps, &["fetch", "-q", "origin"]);
+        let branch = git(&maps, &["rev-parse", "--abbrev-ref", "HEAD"]);
+        git(
+            &maps,
+            &[
+                "branch",
+                "-q",
+                "--set-upstream-to",
+                &format!("origin/{branch}"),
+            ],
+        );
+    }
     let data = dir.path().join("data");
     let repos = format!(
-        "[[repository]]\nname = \"crossfire-maps\"\npath = {:?}\nmount = \"maps\"\n",
+        "[git]\nname = \"cfedit\"\nemail = \"cfedit@example.invalid\"\n\
+         [[repository]]\nname = \"crossfire-maps\"\npath = {:?}\nmount = \"maps\"\npush = {push}\n",
         maps.display().to_string()
     );
     let app = app_with(&data, &repos).await;
@@ -61,15 +92,17 @@ async fn setup() -> World {
             .is_ok()
     );
     let admin = login(&app, "local", ADMIN_PW).await;
-    let (_, alice) = invite(&app, &admin, "alice").await;
+    let (alice_id, alice) = invite(&app, &admin, "alice").await;
     let (bob_id, bob) = invite(&app, &admin, "bob").await;
     World {
         dir,
         app,
         admin,
         alice,
+        alice_id,
         bob,
         bob_id,
+        store,
     }
 }
 
@@ -289,17 +322,141 @@ async fn a_request_is_reviewed_and_approved() {
     assert_eq!(r.status, StatusCode::CREATED);
     let r = review(&w, &w.bob, id, json!({ "action": "approve", "version": 2 })).await;
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    sqlx::query(
+        "UPDATE user SET git_name = 'Alice A', git_email = 'alice@example.invalid' WHERE id = ?",
+    )
+    .bind(w.alice_id)
+    .execute(&w.store.pool)
+    .await
+    .unwrap();
     let r = review(&w, &w.bob, id, json!({ "action": "approve", "version": 3 })).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let d = r.json();
-    assert_eq!(d["state"], "approved");
+
+    // Approved, and committed at once.
+    assert_eq!(d["state"], "committed", "{d}");
     assert_eq!(d["reviewer"], "bob");
     assert_eq!(d["version"], 3);
     assert_eq!(d["can_review"], false);
+    assert!(d["copy_id"].is_null());
+    let repo = w.repo();
+    let head = git(&repo, &["rev-parse", "HEAD"]);
+    assert_eq!(d["commit_hash"], head);
+    let kinds: Vec<&str> = d["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["kind"] != "comment")
+        .map(|c| c["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["submit", "approve", "commit"]);
+    assert_eq!(
+        std::fs::read_to_string(repo.join("test/small")).unwrap(),
+        MAP.replace("grass", "marble")
+    );
+    let message = git(&repo, &["log", "-1", "--format=%an <%ae>%n%B"]);
+    assert!(
+        message.starts_with(
+            "cfedit <cfedit@example.invalid>\nChange maps/test/small\n\nStone floor\n"
+        ),
+        "{message}"
+    );
+    assert!(
+        message.contains(&format!("Review: http://127.0.0.1:8080/#request={id}")),
+        "{message}"
+    );
+    assert!(
+        message.contains("Co-authored-by: Alice A <alice@example.invalid>"),
+        "{message}"
+    );
+    assert!(message.ends_with("Reviewed-by: bob"), "{message}");
+    // Only the file was committed.
+    assert_eq!(
+        git(&repo, &["show", "--name-only", "--format=", "HEAD"]),
+        "test/small"
+    );
+    // The copy is gone; the request still shows what it committed.
+    let r = w.alice.get(&w.app, &format!("/api/v1/copies/{copy}")).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+    let new = w.alice.get(&w.app, &format!("{uri}/content")).await;
+    assert_eq!(new.body, MAP.replace("grass", "marble"));
+    // Closed requests are listed apart.
+    let open = w.alice.get(&w.app, "/api/v1/requests").await.json();
+    assert_eq!(open, json!([]));
+    let closed = w
+        .alice
+        .get(&w.app, "/api/v1/requests?state=closed")
+        .await
+        .json();
+    assert_eq!(closed[0]["id"], id);
+    // A new copy of the file starts from the commit.
+    let r = w
+        .alice
+        .post(
+            &w.app,
+            "/api/v1/copies",
+            json!({ "path": "maps/test/small" }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    assert_eq!(r.json()["origin_commit"], head);
+}
 
-    // The copy is locked until the commit, or until Alice withdraws.
-    let r = save(&w, &w.alice, copy, 3, MAP).await;
+#[tokio::test]
+async fn a_failed_commit_keeps_the_request_approved() {
+    let w = setup().await;
+    make_reviewer(&w).await;
+    let copy = changed_copy(&w).await;
+    let id = submit(&w, copy).await["id"].as_i64().unwrap();
+    let uri = format!("/api/v1/requests/{id}");
+    // Someone edited the file in the clone without committing.
+    let file = w.repo().join("test/small");
+    std::fs::write(&file, "local edit\n").unwrap();
+    let r = review(&w, &w.bob, id, json!({ "action": "approve", "version": 2 })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let d = r.json();
+    assert_eq!(d["state"], "approved");
+    assert_eq!(d["can_commit"], true);
+    let last = d["comments"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(last["kind"], "commit_failed");
+    assert!(
+        last["body"].as_str().unwrap().contains("not committed"),
+        "{last}"
+    );
+    // Nothing of it in git, and the edit is left alone.
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "local edit\n");
+    assert_eq!(git(&w.repo(), &["rev-list", "--count", "HEAD"]), "1");
+
+    // The copy is locked meanwhile; the author cannot commit it.
+    let r = save(&w, &w.alice, copy, 2, MAP).await;
     assert_eq!(r.status, StatusCode::CONFLICT);
+    let r = w
+        .alice
+        .post(&w.app, &format!("{uri}/commit"), json!({}))
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+
+    // Cleaned up: the reviewer tries again.
+    git(&w.repo(), &["checkout", "--", "test/small"]);
+    let r = w
+        .bob
+        .post(&w.app, &format!("{uri}/commit"), json!({}))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.json()["state"], "committed");
+    assert_eq!(git(&w.repo(), &["rev-list", "--count", "HEAD"]), "2");
+}
+
+#[tokio::test]
+async fn an_approved_request_can_be_withdrawn_before_its_commit() {
+    let w = setup().await;
+    make_reviewer(&w).await;
+    let copy = changed_copy(&w).await;
+    let id = submit(&w, copy).await["id"].as_i64().unwrap();
+    let uri = format!("/api/v1/requests/{id}");
+    std::fs::write(w.repo().join("test/small"), "local edit\n").unwrap();
+    let r = review(&w, &w.bob, id, json!({ "action": "approve", "version": 2 })).await;
+    assert_eq!(r.json()["state"], "approved");
     let r = w
         .alice
         .post(&w.app, &format!("{uri}/withdraw"), json!({}))
@@ -313,15 +470,6 @@ async fn a_request_is_reviewed_and_approved() {
         .json();
     assert_eq!(c["state"], "open");
     assert!(c["request"].is_null());
-    // Closed requests are listed apart.
-    let open = w.alice.get(&w.app, "/api/v1/requests").await.json();
-    assert_eq!(open, json!([]));
-    let closed = w
-        .alice
-        .get(&w.app, "/api/v1/requests?state=closed")
-        .await
-        .json();
-    assert_eq!(closed[0]["id"], id);
     // The withdrawn request still shows what it proposed after a discard.
     let r = w
         .alice
@@ -334,7 +482,41 @@ async fn a_request_is_reviewed_and_approved() {
         .await;
     assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
     let new = w.alice.get(&w.app, &format!("{uri}/content")).await;
-    assert_eq!(new.body, MAP.replace("grass", "marble"));
+    assert_eq!(new.body, MAP.replace("grass", "stone"));
+}
+
+#[tokio::test]
+async fn commits_are_pushed_and_rebased_when_the_remote_moved() {
+    let w = setup_with(true).await;
+    make_reviewer(&w).await;
+    let copy = changed_copy(&w).await;
+    let id = submit(&w, copy).await["id"].as_i64().unwrap();
+    // Someone pushes another file meanwhile.
+    let other = w.dir.path().join("other");
+    git(
+        w.dir.path(),
+        &[
+            "clone",
+            "-q",
+            w.remote().to_str().unwrap(),
+            other.to_str().unwrap(),
+        ],
+    );
+    commit_file(&other, "test/other", "x\n", "Other file");
+    git(&other, &["push", "-q", "origin", "HEAD"]);
+
+    let r = review(&w, &w.bob, id, json!({ "action": "approve", "version": 2 })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let d = r.json();
+    assert_eq!(d["state"], "committed", "{d}");
+    let pushed = git(&w.remote(), &["rev-parse", "HEAD"]);
+    assert_eq!(d["commit_hash"], pushed);
+    // On top of the other commit.
+    assert_eq!(
+        git(&w.remote(), &["log", "--format=%s", "-2"]),
+        "Change maps/test/small\nOther file"
+    );
+    assert_eq!(git(&w.repo(), &["rev-parse", "HEAD"]), pushed);
 }
 
 #[tokio::test]
@@ -447,4 +629,37 @@ async fn errors_and_newer_commits_block_approval() {
     assert_eq!(d["blockers"], json!([]));
     let r = review(&w, &w.bob, id, json!({ "action": "approve", "version": 5 })).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+}
+
+#[tokio::test]
+async fn a_file_changed_in_git_before_the_commit_goes_back_to_the_author() {
+    let w = setup().await;
+    make_reviewer(&w).await;
+    let copy = changed_copy(&w).await;
+    let id = submit(&w, copy).await["id"].as_i64().unwrap();
+    let uri = format!("/api/v1/requests/{id}");
+    let file = w.repo().join("test/small");
+    std::fs::write(&file, "local edit\n").unwrap();
+    let r = review(&w, &w.bob, id, json!({ "action": "approve", "version": 2 })).await;
+    assert_eq!(r.json()["state"], "approved");
+    // The local edit is committed by hand: the file changed in git.
+    git(&w.repo(), &["commit", "-q", "-am", "By hand"]);
+    let r = w
+        .bob
+        .post(&w.app, &format!("{uri}/commit"), json!({}))
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let d = r.json();
+    assert_eq!(d["state"], "changes_requested");
+    assert_eq!(d["stale"], true);
+    let last = d["comments"].as_array().unwrap().last().unwrap().clone();
+    assert_eq!(last["kind"], "commit_failed");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "local edit\n");
+    // The copy is open again, to bring the change in.
+    let c = w
+        .alice
+        .get(&w.app, &format!("/api/v1/copies/{copy}"))
+        .await
+        .json();
+    assert_eq!(c["state"], "open");
 }

@@ -34,29 +34,21 @@ test("a copy is submitted, commented on and approved", async ({ browser }) => {
   // Tests in other browsers run on the same server: a title of its own.
   const title = `A chest from ${author.name}`;
 
-  // The author's copy, with a chest added at 2, 2.
+  // The author's new map, with a chest at 2, 2: a file of its own, as
+  // approving commits it to the shared fixture repository.
+  const path = `maps/test/review-${author.name}`;
   const a = await userPage(browser, author.token);
   const started = await a.page.request.post(`${ACCOUNTS}/api/v1/copies`, {
-    data: { path: "maps/test/east" },
+    data: {
+      path,
+      new: true,
+      content:
+        "arch map\nname Review\nwidth 3\nheight 3\nend\narch chest\nx 2\ny 2\nend\n",
+    },
     headers: { "X-CSRF-Token": a.csrf },
   });
   expect(started.status(), await started.text()).toBe(201);
   const copy = ((await started.json()) as { id: number }).id;
-  const text = await (
-    await a.page.request.get(`${ACCOUNTS}/api/v1/copies/${copy}/content`)
-  ).text();
-  const saved = await a.page.request.post(
-    `${ACCOUNTS}/api/v1/copies/${copy}/versions?message=Chest`,
-    {
-      data: `${text}arch chest\nx 2\ny 2\nend\n`,
-      headers: {
-        "X-CSRF-Token": a.csrf,
-        "content-type": "text/plain",
-        "if-match": "1",
-      },
-    },
-  );
-  expect(saved.status(), await saved.text()).toBe(201);
 
   // Submitted from the copy's page.
   await a.page.goto(`${ACCOUNTS}/#copy=${copy}`);
@@ -64,7 +56,7 @@ test("a copy is submitted, commented on and approved", async ({ browser }) => {
   await a.page.getByLabel("Title").fill(title);
   await a.page.getByLabel("What changed, and why").fill("Loot for the hall.");
   await a.page
-    .getByRole("button", { name: "Submit version 2 for review" })
+    .getByRole("button", { name: "Submit version 1 for review" })
     .click();
   await expect(a.page.getByRole("heading", { name: title })).toBeVisible();
   await expect(a.page.getByText("waiting for review").first()).toBeVisible();
@@ -101,16 +93,19 @@ test("a copy is submitted, commented on and approved", async ({ browser }) => {
   await theirs.getByRole("button", { name: "Reply" }).click();
   await expect(theirs).toContainText("No, it is a gift.");
 
-  // Approved.
+  // Approved, and so committed to git.
   await r.page.getByRole("button", { name: "Approve", exact: true }).click();
-  await expect(r.page.getByText("approved", { exact: true })).toBeVisible();
+  await expect(r.page.getByText("committed", { exact: true })).toBeVisible();
+  await expect(r.page.getByText("Committed to git as")).toBeVisible();
   await expect(
     r.page.getByRole("button", { name: "Approve", exact: true }),
   ).toHaveCount(0);
+  const inGit = await r.page.request.get(`${ACCOUNTS}/api/v1/content/${path}`);
+  expect(await inGit.text()).toContain("arch chest");
 
-  // The author's copy is read-only now.
+  // The author's copy is gone: its tab shows the file in git.
   await a.page.goto(`${ACCOUNTS}/#copy=${copy}`);
-  await expect(
-    a.page.getByText("The review request for this copy has been approved"),
-  ).toBeVisible();
+  await expect(a.page).toHaveURL(
+    new RegExp(`#file=${encodeURIComponent(path)}$`),
+  );
 });

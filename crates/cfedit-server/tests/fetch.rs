@@ -139,3 +139,38 @@ async fn diverged_clone_is_left_alone() {
     assert_eq!(r.status, StatusCode::BAD_GATEWAY, "{}", r.body);
     assert_eq!(head(&work(&dir)), local);
 }
+
+#[tokio::test]
+async fn cfedits_own_unpushed_commits_are_rebased() {
+    let (dir, app) = setup().await;
+    let upstream_head = commit_file(&upstream(&dir), "a", "upstream\n", "Upstream change");
+    // A commit by cfedit (its default identity), not pushed.
+    let work = work(&dir);
+    std::fs::write(work.join("b"), "ours\n").unwrap();
+    git(&work, &["add", "b"]);
+    git(
+        &work,
+        &[
+            "-c",
+            "user.name=cfedit",
+            "-c",
+            "user.email=cfedit@localhost",
+            "commit",
+            "-q",
+            "-m",
+            "From cfedit",
+        ],
+    );
+
+    let r = send(
+        &app,
+        "POST",
+        "/api/v1/repositories/crossfire-maps/fetch",
+        &[],
+        Body::empty(),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(git(&work, &["rev-parse", "HEAD~1"]), upstream_head);
+    assert_eq!(git(&work, &["log", "-1", "--format=%s"]), "From cfedit");
+}

@@ -13,12 +13,19 @@
 //! it is committed or withdrawn. Approval is refused while the version has
 //! errors in its checks, or while the file has changed in git since the
 //! copy's origin.
+//!
+//! An approval commits the approved version to the checked-out branch at
+//! once (and pushes, where the repository says so), then deletes the copy;
+//! the request keeps the record. When the commit fails the request stays
+//! approved and says why in its thread, and a reviewer or an administrator
+//! can try again; when the file changed in git meanwhile it goes back to
+//! the author.
 
 use crate::access::{Access, Permission};
 use crate::api::{ApiError, ApiResult, SharedState, resolve};
 use crate::audit;
 use crate::auth::CurrentUser;
-use crate::repo::{GitError, HistoryEntry};
+use crate::repo::{CommitError, GitError, HistoryEntry};
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
@@ -44,6 +51,7 @@ pub fn router() -> Router<SharedState> {
         .route("/requests/{id}/review", post(review))
         .route("/requests/{id}/withdraw", post(withdraw))
         .route("/requests/{id}/resubmit", post(resubmit))
+        .route("/requests/{id}/commit", post(commit))
 }
 
 /// The states in which a request is still open.
@@ -491,6 +499,9 @@ struct Detail {
     can_review: bool,
     /// Why the request cannot be approved now.
     blockers: Vec<String>,
+    /// The request is approved but not committed, and the user may try the
+    /// commit again.
+    can_commit: bool,
     comments: Vec<Comment>,
 }
 
@@ -548,6 +559,7 @@ async fn detail(state: &SharedState, user: &CurrentUser, id: i64) -> ApiResult<D
         mine: rights.mine,
         can_review: rights.review && r.state == "submitted",
         blockers,
+        can_commit: r.state == "approved" && (rights.review || user.is_admin),
         comments,
         request: r,
     })
@@ -853,6 +865,9 @@ async fn review(
         serde_json::json!({ "request": id, "version": s.version }),
     )
     .await;
+    if req.action == Action::Approve {
+        commit_request(&state, &user, id).await?;
+    }
     Ok(Json(detail(&state, &user, id).await?).into_response())
 }
 
@@ -979,4 +994,239 @@ pub async fn open_for_copy(
     .bind(copy)
     .fetch_optional(pool)
     .await
+}
+
+/// Tries the commit of an approved request again, after it failed.
+async fn commit(
+    State(state): State<SharedState>,
+    user: CurrentUser,
+    Path(id): Path<i64>,
+) -> ApiResult<Response> {
+    let (r, rights) = load(&state, &user, id).await?;
+    if !(rights.review || user.is_admin) {
+        return Err(ApiError::forbidden(
+            "only a reviewer or an administrator can commit a request",
+        ));
+    }
+    if r.state != "approved" {
+        return Err(ApiError::conflict(format!(
+            "the request is {}",
+            r.state.replace('_', " ")
+        )));
+    }
+    commit_request(&state, &user, id).await?;
+    Ok(Json(detail(&state, &user, id).await?).into_response())
+}
+
+/// A user's git identity for a commit trailer: their git name (else their
+/// display name) and git e-mail, if they set one.
+async fn trailer_identity(
+    state: &SharedState,
+    user: Option<i64>,
+    fallback: &str,
+) -> ApiResult<(String, Option<String>)> {
+    let row: Option<(String, Option<String>, Option<String>)> = match user {
+        Some(id) => {
+            sqlx::query_as("SELECT display_name, git_name, git_email FROM user WHERE id = ?")
+                .bind(id)
+                .fetch_optional(&state.store.pool)
+                .await?
+        }
+        None => None,
+    };
+    Ok(match row {
+        Some((display, name, email)) => (name.unwrap_or(display), email),
+        None => (fallback.to_string(), None),
+    })
+}
+
+fn trailer(key: &str, (name, email): &(String, Option<String>)) -> String {
+    let name = name.replace(['<', '>', '\n'], "");
+    match email {
+        Some(e) => format!("{key}: {name} <{}>", e.replace(['<', '>', '\n'], "")),
+        // Git trailers for people want an address; say who it was anyway.
+        None => format!("{key}: {name}"),
+    }
+}
+
+/// The commit message for a request: its title and description, the file,
+/// a link to the request, and who asked and who approved.
+pub fn commit_message(
+    title: &str,
+    description: &str,
+    path: &str,
+    link: &str,
+    author: String,
+    reviewer: String,
+) -> String {
+    let mut m = title.trim().replace('\n', " ");
+    m.push_str("\n\n");
+    if !description.trim().is_empty() {
+        m.push_str(description.trim());
+        m.push_str("\n\n");
+    }
+    m.push_str(&format!(
+        "Changes {path}.\nReview: {link}\n\n{author}\n{reviewer}\n"
+    ));
+    m
+}
+
+/// Commits an approved request's version to its repository. On success
+/// the request is committed and the copy deleted; on failure the thread
+/// says why (and a file changed in git sends the request back to the
+/// author). Fails only on database errors.
+async fn commit_request(state: &SharedState, user: &CurrentUser, id: i64) -> ApiResult<()> {
+    // One commit at a time: a retry racing an approval must find the
+    // request committed, not a changed file.
+    static COMMITS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _one = COMMITS.lock().await;
+    let r: RequestRow = sqlx::query_as(select_request!("WHERE id = ?"))
+        .bind(id)
+        .fetch_optional(&state.store.pool)
+        .await?
+        .ok_or_else(not_found)?;
+    if r.state != "approved" {
+        return Ok(());
+    }
+    let s = shown(state, &r).await?;
+    let bytes = new_bytes(state, &s).await?;
+    let (repo, rel) = resolve(state, &r.path)?;
+    let expected = match &s.origin_commit {
+        Some(c) => repo.blob_id(c, rel).await?,
+        None => None,
+    };
+    let reviewer_id: Option<i64> =
+        sqlx::query_scalar("SELECT reviewer_id FROM review_request WHERE id = ?")
+            .bind(id)
+            .fetch_one(&state.store.pool)
+            .await?;
+    let author = trailer_identity(state, r.author_id, &r.author).await?;
+    let reviewer =
+        trailer_identity(state, reviewer_id, r.reviewer.as_deref().unwrap_or("")).await?;
+    let message = commit_message(
+        &r.title,
+        &r.description,
+        &r.path,
+        &format!("{}/#request={id}", state.base_url),
+        trailer("Co-authored-by", &author),
+        trailer("Reviewed-by", &reviewer),
+    );
+    let outcome = repo
+        .commit_file(rel, expected.as_deref(), &bytes, &message)
+        .await;
+    let pool = &state.store.pool;
+    match outcome {
+        Ok(done) => {
+            let mut note = done.commit.clone();
+            if let Some(Err(e)) = &done.pushed {
+                note.push_str(&format!("\nNot pushed: {e}"));
+                tracing::error!("{}: push after {} failed: {e}", repo.name, done.commit);
+                audit::record(
+                    pool,
+                    Some(user),
+                    "push_failed",
+                    Some(&r.path),
+                    serde_json::json!({ "request": id, "commit": done.commit, "error": e }),
+                )
+                .await;
+            }
+            let mut tx = pool.begin().await?;
+            sqlx::query(
+                "UPDATE review_request SET state = 'committed', commit_hash = ?, copy_id = NULL,
+                     updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                 WHERE id = ?",
+            )
+            .bind(&done.commit)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+            // The copy is done with: its versions and overlay go with it.
+            if let Some(copy) = r.copy_id {
+                sqlx::query("DELETE FROM copy WHERE id = ?")
+                    .bind(copy)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            add_event(&mut tx, id, user, "commit", &note, s.version).await?;
+            tx.commit().await?;
+            audit::record(
+                pool,
+                Some(user),
+                "request_committed",
+                Some(&r.path),
+                serde_json::json!({
+                    "request": id,
+                    "commit": done.commit,
+                    "copy": r.copy_id,
+                    "pushed": done.pushed.as_ref().map(|p| p.is_ok()),
+                }),
+            )
+            .await;
+        }
+        Err(CommitError::Stale) => {
+            let mut tx = pool.begin().await?;
+            sqlx::query(
+                "UPDATE review_request SET state = 'changes_requested',
+                     updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                 WHERE id = ? AND state = 'approved'",
+            )
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+            if let Some(copy) = r.copy_id {
+                sqlx::query("UPDATE copy SET state = 'open' WHERE id = ? AND state = 'in_review'")
+                    .bind(copy)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            add_event(
+                &mut tx,
+                id,
+                user,
+                "commit_failed",
+                "The file has changed in git since the copy was started, so nothing was committed. Bring the changes into the copy and submit it again.",
+                s.version,
+            )
+            .await?;
+            tx.commit().await?;
+            audit::record(
+                pool,
+                Some(user),
+                "commit_failed",
+                Some(&r.path),
+                serde_json::json!({ "request": id, "reason": "stale" }),
+            )
+            .await;
+        }
+        Err(e) => {
+            let (reason, text) = match &e {
+                CommitError::LocalChanges => (
+                    "local_changes".to_string(),
+                    format!(
+                        "Nothing was committed: {} has changes in cfedit's working clone that are not committed. An administrator must deal with them, then commit the request again.",
+                        r.path
+                    ),
+                ),
+                CommitError::Git(g) => (
+                    g.to_string(),
+                    "Nothing was committed: git failed (see the server's log). Try again, or ask an administrator.".to_string(),
+                ),
+                CommitError::Stale => unreachable!(),
+            };
+            tracing::error!("committing request {id} ({}): {reason}", r.path);
+            let mut tx = pool.begin().await?;
+            add_event(&mut tx, id, user, "commit_failed", &text, s.version).await?;
+            tx.commit().await?;
+            touch(state, id).await?;
+            audit::record(
+                pool,
+                Some(user),
+                "commit_failed",
+                Some(&r.path),
+                serde_json::json!({ "request": id, "reason": reason }),
+            )
+            .await;
+        }
+    }
+    Ok(())
 }

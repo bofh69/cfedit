@@ -40,6 +40,9 @@ pub struct AppState {
     /// The path cfedit is served under (`public_url`'s), without a trailing
     /// `/`: empty at the root. Cookie paths and redirects start with it.
     pub base_path: String,
+    /// The address users open cfedit at (`public_url`), without a trailing
+    /// `/`, for links in commit messages.
+    pub base_url: String,
     pub login_failures: crate::auth::LoginFailures,
     pub passkeys: crate::passkey::Passkeys,
     pub oidc: crate::oidc::Oidc,

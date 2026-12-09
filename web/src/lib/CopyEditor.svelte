@@ -229,8 +229,11 @@
       const d = await copyDetail(want);
       if (want === id && d.current?.number === detail?.current?.number)
         detail = d;
-    } catch {
-      // Not now; the next time the tab comes to the front.
+    } catch (e) {
+      // Committed (or discarded elsewhere): the tab shows the file in git.
+      if (want === id && (e as Error).message === "no such copy" && detail)
+        tab.replace({ kind: "file", path: detail.path });
+      // Otherwise not now; the next time the tab comes to the front.
     }
   }
 
@@ -624,9 +627,9 @@
     <div class="warn-box" role="status">
       <p>
         {#if detail.state !== "open"}
-          The review request for this copy has been approved, so it is read-only
-          while it waits to be committed. Withdraw the request to change it
-          again.
+          The review request for this copy has been approved, but it could not
+          be committed yet (the request says why), so it is read-only. Withdraw
+          the request to change it again.
         {:else}
           You no longer have edit access to {detail.path}, so this copy is
           read-only. You can still look at it and discard it.
