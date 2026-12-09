@@ -160,6 +160,7 @@
     type WandMode,
   } from "./maptools";
   import MapToolbar from "./MapToolbar.svelte";
+  import { mapKeyAction, mapShortcuts, type MapKeyAction } from "./mapkeys";
   import { loadStringList, saveStringList } from "./storage";
 
   let {
@@ -1108,160 +1109,185 @@
    */
   let staleNotice: string | null = null;
 
+  /**
+   * A press, drag or release on the map, from the mouse or from the keys
+   * (Space and Enter). Each kind of tool has its own handler; a press
+   * starts a stroke, which a release records as one undo step.
+   */
   function onpointer(e: TileEvent) {
     if (!doc || !view) return;
-    const { x, y } = e;
-    if (e.kind === "down") {
-      // A click moves the keyboard's cursor too, once it is shown.
-      if (keyTile) keyTile = { x, y };
-      strokeStart = doc;
-      strokeOverlay = overlay.value;
-      strokeSelection = selection;
-      staleNotice = notice;
-      strokeRandom = rng((Math.random() * 2 ** 32) >>> 0);
-    }
+    if (e.kind === "down") startStroke(e);
     if (e.kind === "up") {
       if (notice === staleNotice) notice = null;
       staleNotice = null;
     }
     const picking = e.alt || tool === "pick";
-    if (picking || tool === "select" || readonly) {
-      if (e.kind === "down") {
-        anchor = { x, y };
-        selectOp = picking
-          ? "replace"
-          : e.shift
-            ? "add"
-            : e.ctrl
-              ? "subtract"
-              : "replace";
-        baseSelection = selection;
-        selection = combine(baseSelection, rectFrom(anchor, anchor), selectOp);
-        select(
-          selectOp === "replace"
-            ? (objectsCovering(doc, x, y, index).at(-1)?.id ?? null)
-            : null,
-        );
-        if (picking && !readonly) {
-          const a = pick(doc, x, y);
-          if (a) choose(a);
-        }
-      } else if (e.kind === "drag" && anchor && !picking) {
-        selection = combine(
-          baseSelection,
-          rectFrom(anchor, { x, y }),
-          selectOp,
-        );
+    if (picking || tool === "select" || readonly) pointSelect(e, picking);
+    else if (tool === "wand") pointWand(e);
+    else if (tool === "line" || tool === "rect") pointShape(e, tool);
+    else if (tool === "move") pointMove(e);
+    else pointBrush(e);
+  }
+
+  /** Remembers the state a stroke starts from, to undo it as one step. */
+  function startStroke(e: TileEvent) {
+    // A click moves the keyboard's cursor too, once it is shown.
+    if (keyTile) keyTile = { x: e.x, y: e.y };
+    strokeStart = doc;
+    strokeOverlay = overlay.value;
+    strokeSelection = selection;
+    staleNotice = notice;
+    strokeRandom = rng((Math.random() * 2 ** 32) >>> 0);
+  }
+
+  /** Records the finished stroke for undo. */
+  function endStroke() {
+    if (strokeStart) commit(strokeStart, strokeOverlay, strokeSelection);
+    strokeStart = null;
+  }
+
+  /**
+   * Select (and Pick, and any tool on an old version): a click selects a
+   * tile, a drag an area; Shift adds and Ctrl takes away. Pick also
+   * chooses the top arch there as the brush.
+   */
+  function pointSelect(e: TileEvent, picking: boolean) {
+    const { x, y } = e;
+    if (e.kind === "down") {
+      anchor = { x, y };
+      selectOp = picking
+        ? "replace"
+        : e.shift
+          ? "add"
+          : e.ctrl
+            ? "subtract"
+            : "replace";
+      baseSelection = selection;
+      selection = combine(baseSelection, rectFrom(anchor, anchor), selectOp);
+      select(
+        selectOp === "replace"
+          ? (objectsCovering(doc!, x, y, index).at(-1)?.id ?? null)
+          : null,
+      );
+      if (picking && !readonly) {
+        const a = pick(doc!, x, y);
+        if (a) choose(a);
+      }
+    } else if (e.kind === "drag" && anchor && !picking) {
+      selection = combine(baseSelection, rectFrom(anchor, { x, y }), selectOp);
+      select(null);
+    } else if (e.kind === "up") {
+      anchor = null;
+    }
+  }
+
+  /** The wand: a click selects the objects like the one there. */
+  function pointWand(e: TileEvent) {
+    if (e.kind === "down")
+      wand(e.x, e.y, e.shift ? "add" : e.ctrl ? "subtract" : "replace");
+  }
+
+  /** Line and Rect: drag from one end (corner) to the other, then draw. */
+  function pointShape(e: TileEvent, shape: "line" | "rect") {
+    const at = { x: e.x, y: e.y };
+    if (e.kind === "down") {
+      anchor = at;
+      ghost = shapeTilesRect(shape, anchor, anchor, e.shift);
+      return;
+    }
+    if (!anchor) return;
+    const tiles = shapeTilesRect(shape, anchor, at, e.shift);
+    if (e.kind === "drag") {
+      ghost = tiles;
+      return;
+    }
+    ghost = null;
+    anchor = null;
+    drawTiles(tiles);
+    endStroke();
+  }
+
+  /**
+   * Move: drag the selection (or the tile pressed on) to move what is on
+   * it; the ghost shows where it would land.
+   */
+  function pointMove(e: TileEvent) {
+    const { x, y } = e;
+    if (e.kind === "down") {
+      if (!selection || !inRect(selection, x, y)) {
+        // A new tile: everything on it moves.
+        selection = rectFrom({ x, y }, { x, y });
         select(null);
-      } else if (e.kind === "up") {
+      }
+      anchor = { x, y };
+      ghost = selection;
+    } else if (anchor && selection && doc && view) {
+      const dx = x - anchor.x;
+      const dy = y - anchor.y;
+      const moved = shiftRect(selection, dx, dy);
+      if (e.kind === "drag") ghost = moved;
+      else {
+        const { width, height } = view;
+        const next = moveIn(
+          doc,
+          selection,
+          dx,
+          dy,
+          width,
+          height,
+          index,
+          movingOnly,
+        );
+        if (next !== doc) {
+          doc = next;
+          selection = moved;
+        } else if (dx || dy) {
+          notice = "That would move objects off the map.";
+        }
+        ghost = null;
         anchor = null;
       }
+    }
+    if (e.kind === "up") endStroke();
+  }
+
+  /**
+   * Paint, Erase and Fill, and the right button (which erases). Paint and
+   * Erase work on a square of tiles round the one pointed at; with a
+   * content type as the brush they paint or take off types instead.
+   */
+  function pointBrush(e: TileEvent) {
+    const { x, y } = e;
+    if (e.kind === "up" || !doc || !view) {
+      if (e.kind === "up") endStroke();
       return;
     }
-    if (tool === "wand") {
-      if (e.kind === "down")
-        wand(x, y, e.shift ? "add" : e.ctrl ? "subtract" : "replace");
-      return;
-    }
-    if (tool === "line" || tool === "rect") {
-      if (e.kind === "down") {
-        anchor = { x, y };
-        ghost = shapeTilesRect(tool, anchor, anchor, e.shift);
-      } else if (anchor) {
-        const tiles = shapeTilesRect(tool, anchor, { x, y }, e.shift);
-        if (e.kind === "drag") ghost = tiles;
-        else {
-          ghost = null;
-          anchor = null;
-          drawTiles(tiles);
-          if (strokeStart) commit(strokeStart, strokeOverlay, strokeSelection);
-          strokeStart = null;
-        }
+    const { width, height } = view;
+    const tiles = brushTiles(x, y, brushSize, width, height);
+    const erasing = e.button === 2 || tool === "erase";
+    if (brush?.kind === "content" && erasing) {
+      // With a content type chosen, erasing takes types off tiles.
+      overlay.paint(tiles, CLEAR_TYPE);
+    } else if (erasing) {
+      const mode = e.shift ? "tile" : eraseMode;
+      const g = shapeOf(brush);
+      let d = doc;
+      for (const t of tiles) {
+        d = erase(d, t.x, t.y, mode, index);
+        // Erasing a wall piece re-joins the pieces around it.
+        if (g) d = rejoinAround(d, g, t.x, t.y, shapeContext(width, height));
       }
-      return;
-    }
-    if (tool === "move") {
-      if (e.kind === "down") {
-        if (!selection || !inRect(selection, x, y)) {
-          // A new tile: everything on it moves.
-          selection = rectFrom({ x, y }, { x, y });
-          select(null);
-        }
-        anchor = { x, y };
-        ghost = selection;
-      } else if (anchor && selection) {
-        const dx = x - anchor.x;
-        const dy = y - anchor.y;
-        const moved = shiftRect(selection, dx, dy);
-        if (e.kind === "drag") ghost = moved;
-        else {
-          const next = moveIn(
-            doc,
-            selection,
-            dx,
-            dy,
-            view.width,
-            view.height,
-            index,
-            movingOnly,
-          );
-          if (next !== doc) {
-            doc = next;
-            selection = moved;
-          } else if (dx || dy) {
-            notice = "That would move objects off the map.";
-          }
-          ghost = null;
-          anchor = null;
-        }
-      }
-      if (e.kind === "up" && strokeStart) {
-        commit(strokeStart, strokeOverlay, strokeSelection);
-        strokeStart = null;
-      }
-      return;
-    }
-    if (e.kind !== "up") {
-      // Paint and Erase work on a square of tiles round the one pointed at.
-      const tiles = brushTiles(x, y, brushSize, view.width, view.height);
-      if (brush?.kind === "content" && (e.button === 2 || tool === "erase")) {
-        // With a content type chosen, erasing takes types off tiles.
-        overlay.paint(tiles, CLEAR_TYPE);
-      } else if (e.button === 2 || tool === "erase") {
-        const mode = e.shift ? "tile" : eraseMode;
-        const g = shapeOf(brush);
-        for (const t of tiles) {
-          doc = erase(doc, t.x, t.y, mode, index);
-          // Erasing a wall piece re-joins the pieces around it.
-          if (g)
-            doc = rejoinAround(
-              doc,
-              g,
-              t.x,
-              t.y,
-              shapeContext(view.width, view.height),
-            );
-        }
-      } else if (tool === "paint") {
-        if (brush?.kind === "prefab") paintWithBrush(x, y, e.kind === "down");
-        else if (brush?.kind === "content") overlay.paint(tiles, brush.id);
-        else
-          tiles.forEach((t, i) =>
-            paintWithBrush(t.x, t.y, e.kind === "down" && i === 0),
-          );
-      } else if (tool === "fill" && e.kind === "down") {
-        // Inside a selection of several tiles, fill every area in it.
-        const sel = selection;
-        fillWithBrush(
-          x,
-          y,
-          sel && manyTiles(sel) && inRect(sel, x, y) ? sel : undefined,
-        );
-      }
-    }
-    if (e.kind === "up" && strokeStart) {
-      commit(strokeStart, strokeOverlay, strokeSelection);
-      strokeStart = null;
+      doc = d;
+    } else if (tool === "paint") {
+      const first = e.kind === "down";
+      if (brush?.kind === "prefab") paintWithBrush(x, y, first);
+      else if (brush?.kind === "content") overlay.paint(tiles, brush.id);
+      else tiles.forEach((t, i) => paintWithBrush(t.x, t.y, first && i === 0));
+    } else if (tool === "fill" && e.kind === "down") {
+      // Inside a selection of several tiles, fill every area in it.
+      const sel = selection;
+      const inside = sel && manyTiles(sel) && inRect(sel, x, y);
+      fillWithBrush(x, y, inside ? sel : undefined);
     }
   }
 
@@ -2185,13 +2211,6 @@
     return face ? faceUrl(face, index.commit) : null;
   }
 
-  const ARROWS: Record<string, [number, number]> = {
-    ArrowLeft: [-1, 0],
-    ArrowRight: [1, 0],
-    ArrowUp: [0, -1],
-    ArrowDown: [0, 1],
-  };
-
   /**
    * Whether a key is for the map: pressed on the map itself or on nothing
    * in particular (a button keeps Space and Enter for itself).
@@ -2322,116 +2341,12 @@
     select(objectsCovering(d, to.x, to.y, index).at(-1)?.id ?? null);
   });
 
-  useShortcuts(() =>
-    !active
-      ? []
-      : [
-          {
-            title: "Map editor: tools",
-            keys: readonly
-              ? []
-              : TOOLS.map((t): [string, string] => [
-                  t.key.toUpperCase(),
-                  t.label,
-                ]),
-          },
-          {
-            title: "Map editor: the cursor",
-            keys: [
-              ["Tab, G", "Focus the map"],
-              [
-                "Arrows",
-                readonly
-                  ? "Move the cursor and the selection"
-                  : "Move the cursor; with Select, the selection follows",
-              ],
-              [
-                "Shift+arrows",
-                "Grow the selection" + (readonly ? "" : " (Select)"),
-              ],
-              ["Ctrl+arrows", "Move the cursor to the map's edge"],
-              ["Page Up, Page Down", "Move the cursor a screen up or down"],
-              ["Alt+Page Up, Alt+Page Down", "A screen left or right"],
-              ["Space", "The mouse button: hold it and use the arrows to drag"],
-              ["Enter", "Click at the cursor; with Select, follow an exit"],
-              ["Alt+Enter", "Draw with the arch at the cursor (as Alt+click)"],
-              ["Shift+Space, Ctrl+Space", "Press with Shift or Ctrl held"],
-              ["+  -", "Zoom in and out"],
-            ],
-          },
-          {
-            title: "Map editor: going to",
-            keys: [
-              [
-                "A, T, O, P",
-                "Go to the brushes, the tile list, the object's fields, the map's fields",
-              ],
-              ["Arrows (in a list)", "Move between the objects or items"],
-              [
-                "Ctrl+Enter, Shift+Enter",
-                "In the tile list: choose more, or a run",
-              ],
-              ["F8, Shift+F8", "Go to the next or previous problem"],
-              ["Ctrl+F", "Find, replace and change objects"],
-              ["F3, Shift+F3", "Go to the next or previous object found"],
-              ["X, Shift+X", "Go to the next or previous exit"],
-            ],
-          },
-          {
-            title: "Map editor: editing",
-            keys: readonly
-              ? [["Ctrl+C", "Copy what is selected"]]
-              : [
-                  ["Ctrl+Z", "Undo"],
-                  ["Ctrl+Y, Ctrl+Shift+Z", "Redo"],
-                  ["Ctrl+C, Ctrl+X, Ctrl+V", "Copy, cut and paste"],
-                  ["Delete", "Remove what is selected"],
-                  ["Arrows (Move)", "Move what is selected"],
-                  ["[  ]", "Make the brush smaller or bigger (Paint, Erase)"],
-                  [
-                    "Shift+F",
-                    "Fill from the cursor, or every area of the selection",
-                  ],
-                  [
-                    "Shift+H, Shift+V",
-                    "Mirror the selection left to right, top to bottom",
-                  ],
-                  ["Shift+T", "Rotate the selection clockwise"],
-                  ["Shift+P", "Save the selection as a prefab"],
-                  ["Shift+E", "Save the selection as an example"],
-                  ["Escape", "Select nothing"],
-                ],
-          },
-          {
-            title: "Map editor: exits",
-            keys: [
-              ["Shift+D", "Copy the tile as a destination"],
-              ...(readonly
-                ? []
-                : ([
-                    ["Shift+W", "Set the exit on the tile to the destination"],
-                    ["Shift+L", "Link the tile and the destination both ways"],
-                  ] as [string, string][])),
-            ],
-          },
-          {
-            title: "Map editor: content types",
-            keys:
-              readonly ||
-              !(
-                overlay.painted + overlay.locked > 0 ||
-                brush?.kind === "content"
-              )
-                ? []
-                : [
-                    ["Shift+G", "Generate"],
-                    ["Shift+R", "Re-roll what was generated"],
-                    ["Shift+C", "Clear the types off the selection or map"],
-                    ["Shift+S", "Show or hide the types"],
-                  ],
-          },
-        ],
+  /** Whether the content types' keys and buttons are offered. */
+  const typesInUse = $derived(
+    overlay.painted + overlay.locked > 0 || brush?.kind === "content",
   );
+
+  useShortcuts(() => (active ? mapShortcuts(readonly, typesInUse) : []));
 
   /**
    * Flood without the mouse: every area of a selection of several tiles,
@@ -2559,7 +2474,7 @@
       out.push(
         c("Fill from the cursor or the selection", fillFromKeys, "Shift+F"),
       );
-      if (overlay.painted + overlay.locked > 0 || brush?.kind === "content")
+      if (typesInUse)
         out.push(
           c("Generate", () => command("G"), "Shift+G"),
           c("Re-roll what was generated", () => command("R"), "Shift+R"),
@@ -2611,8 +2526,7 @@
    */
   function command(key: string): boolean {
     const sel = !!selection;
-    const types =
-      overlay.painted + overlay.locked > 0 || brush?.kind === "content";
+    const types = typesInUse;
     switch (key) {
       case "H":
         if (sel) turnSelection("flipX");
@@ -2660,139 +2574,105 @@
 
   function onkeydown(e: KeyboardEvent) {
     if (!active || shrinking || exitFixing) return;
-    if (
-      (e.ctrlKey || e.metaKey) &&
-      !e.altKey &&
-      !e.shiftKey &&
-      e.key.toLowerCase() === "f" &&
-      !inDialog(e)
-    ) {
-      // Find in the map, not the browser's find in the page.
-      e.preventDefault();
-      void openFind();
-      return;
-    }
-    if (
-      e.key === "F3" &&
-      !e.ctrlKey &&
-      !e.metaKey &&
-      !e.altKey &&
-      !inDialog(e)
-    ) {
-      // From the search box too.
-      e.preventDefault();
-      stepFound(e.shiftKey ? -1 : 1);
-      return;
-    }
-    // Keys in a field, or in a dialog over the map, are not for the map.
-    if (e.defaultPrevented || inField(e) || inDialog(e)) return;
-    const mod = e.ctrlKey || e.metaKey;
-    if (mod && e.key.toLowerCase() === "z") {
-      e.preventDefault();
-      if (e.shiftKey) redoStep();
-      else undoStep();
-    } else if (mod && e.key.toLowerCase() === "y") {
-      e.preventDefault();
-      redoStep();
-    } else if (mod && ["c", "x", "v"].includes(e.key.toLowerCase())) {
-      // Copying works on an old version too, to bring objects back.
-      const k = e.key.toLowerCase();
-      if (readonly && k !== "c") return;
-      e.preventDefault();
-      if (k === "v") {
+    const action = mapKeyAction(e, {
+      readonly,
+      inField: inField(e),
+      inDialog: inDialog(e),
+      forMap: forMap(e),
+      onButton: onButton(e),
+      spaceDown,
+      hasPath: !!path,
+      hasSelection: !!selection,
+    });
+    if (action && run(action, e)) e.preventDefault();
+  }
+
+  /** Does what a key asked; false when it did not apply after all. */
+  function run(a: MapKeyAction, e: KeyboardEvent): boolean {
+    switch (a.kind) {
+      case "find":
+        void openFind();
+        return true;
+      case "stepFound":
+        stepFound(a.by);
+        return true;
+      case "undo":
+        undoStep();
+        return true;
+      case "redo":
+        redoStep();
+        return true;
+      case "copy":
+        if (selection) copySelection(a.cut);
+        else flash("Select something to copy first.");
+        return true;
+      case "paste":
         if (clipboard) pasteClip();
         else flash("Nothing copied yet.");
-      } else if (selection) copySelection(k === "x");
-      else flash("Select something to copy first.");
-    } else if (
-      (e.key === "x" || e.key === "X") &&
-      !mod &&
-      !e.altKey &&
-      (forMap(e) || onButton(e))
-    ) {
-      e.preventDefault();
-      stepExit(e.shiftKey ? -1 : 1);
-    } else if (e.key === "F8" && !mod && !e.altKey) {
-      e.preventDefault();
-      stepProblem(e.shiftKey ? -1 : 1);
-    } else if (!e.altKey && ARROWS[e.key]) {
-      e.preventDefault();
-      arrow(...ARROWS[e.key]!, e.shiftKey, mod);
-    } else if (
-      !mod &&
-      (e.key === "PageUp" || e.key === "PageDown") &&
-      canvasRef
-    ) {
-      // A screen up or down; with Alt, left or right.
-      e.preventDefault();
-      const sc = canvasRef.screenTiles();
-      const sign = e.key === "PageUp" ? -1 : 1;
-      if (e.altKey) arrow(sign, 0, e.shiftKey, false, sc.w);
-      else arrow(0, sign, e.shiftKey, false, sc.h);
-    } else if (
-      e.key === " " &&
-      !e.altKey &&
-      forMap(e) &&
-      !e.repeat &&
-      !spaceDown
-    ) {
-      // Space is the mouse button at the cursor: hold it and move to drag.
-      e.preventDefault();
-      const t = cursorTile();
-      spaceDown = true;
-      keyAnchor = t;
-      press("down", t, e);
-    } else if (e.key === " " && forMap(e)) {
-      e.preventDefault();
-    } else if (e.key === "Enter" && !mod && forMap(e)) {
-      // A click at the cursor; with Select, an exit there is followed.
-      // Alt+Enter picks the arch there, as Alt+click does.
-      e.preventDefault();
-      const t = cursorTile();
-      if (
-        (tool === "select" || readonly) &&
-        !e.shiftKey &&
-        !e.altKey &&
-        canvasRef?.followAt(t)
-      )
-        return;
-      press("down", t, e);
-      press("up", t, e);
-    } else if (
-      !mod &&
-      !e.altKey &&
-      !e.shiftKey &&
-      ["a", "t", "o", "p"].includes(e.key) &&
-      jump(e.key)
-    ) {
-      e.preventDefault();
-    } else if (
-      !mod &&
-      !e.altKey &&
-      !readonly &&
-      (e.key === "[" || e.key === "]") &&
-      (forMap(e) || onButton(e))
-    ) {
-      e.preventDefault();
-      stepBrushSize(e.key === "]" ? 1 : -1);
-    } else if (!mod && !e.altKey && e.shiftKey && e.key === "D" && path) {
-      // Copying a destination works on an old version too.
-      e.preventDefault();
-      copyDestination();
-    } else if (!mod && !e.altKey && !readonly && e.shiftKey && e.key === "F") {
-      e.preventDefault();
-      fillFromKeys();
-    } else if (!mod && !e.altKey && !readonly && e.shiftKey && command(e.key)) {
-      e.preventDefault();
-    } else if (!mod && !e.altKey && !readonly) {
-      const t = TOOLS.find((t) => t.key === e.key.toLowerCase());
-      if (t) tool = t.id;
-      else if ((e.key === "Delete" || e.key === "Backspace") && selection) {
+        return true;
+      case "stepExit":
+        stepExit(a.by);
+        return true;
+      case "stepProblem":
+        stepProblem(a.by);
+        return true;
+      case "arrow":
+        arrow(a.dx, a.dy, a.shift, a.edge);
+        return true;
+      case "page": {
+        if (!canvasRef) return false;
+        const sc = canvasRef.screenTiles();
+        if (a.sideways) arrow(a.by, 0, a.shift, false, sc.w);
+        else arrow(0, a.by, a.shift, false, sc.h);
+        return true;
+      }
+      case "spaceDown": {
+        // Space is the mouse button at the cursor: hold it and move to drag.
+        const t = cursorTile();
+        spaceDown = true;
+        keyAnchor = t;
+        press("down", t, e);
+        return true;
+      }
+      case "swallow":
+        return true;
+      case "enter": {
+        // A click at the cursor; with Select, an exit there is followed.
+        // Alt+Enter picks the arch there, as Alt+click does.
+        const t = cursorTile();
+        const follows = (tool === "select" || readonly) && !e.shiftKey;
+        if (follows && !e.altKey && canvasRef?.followAt(t)) return true;
+        press("down", t, e);
+        press("up", t, e);
+        return true;
+      }
+      case "jump":
+        return jump(a.to);
+      case "brushSize":
+        stepBrushSize(a.by);
+        return true;
+      case "copyDestination":
+        copyDestination();
+        return true;
+      case "fill":
+        fillFromKeys();
+        return true;
+      case "command":
+        if (command(a.key)) return true;
+        // Not a command now: the key does what it does without Shift. That
+        // is not kept from the page, as before.
+        if (a.otherwise) run(a.otherwise, e);
+        return false;
+      case "tool":
+        tool = a.tool;
+        return false;
+      case "deleteSelection":
         deleteSelection();
-      } else if (e.key === "Escape") {
+        return false;
+      case "selectNothing":
         selection = null;
         select(null);
-      }
+        return false;
     }
   }
 </script>
@@ -2867,7 +2747,7 @@
       onmap={() => canvasRef?.focusMap(true)}
     />
   {/if}
-  {#if !readonly && (overlay.painted + overlay.locked > 0 || brush?.kind === "content")}
+  {#if !readonly && typesInUse}
     <ContentTypeBar
       painted={overlay.painted}
       locked={overlay.locked}
