@@ -273,6 +273,10 @@ convenience later. Split `MapEditor.svelte` before phases 6 and 7.
   - [ ] an Events tab for Python event scripts: add, edit, remove, open
         the `.py` file;
   - [ ] a help popup per type.
+  - [ ] exits to random maps (`slaying /!`) get a dialog of their own
+        for the random map settings in their `msg` (layout, style,
+        size, monsters, treasure, `final_map`, …), instead of editing the
+        text by hand.
 - [ ] **7. Map properties and tiling:**
   - [ ] the whole header: unique, outdoor, fixed reset, nosmooth, enter
         x and y, darkness, swap and reset times, reset group, music, the
