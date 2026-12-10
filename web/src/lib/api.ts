@@ -1024,6 +1024,27 @@ export async function requestImpact(
   ).json() as Promise<Impact>;
 }
 
+/** The arch impact check of your copy as it is now (with your other
+ * copies going with it), before committing it without review. */
+export async function copyImpact(
+  id: number,
+  others: number[],
+  step: "" | "more" | "all" | "restart" = "",
+  have?: { scan: string; known: number },
+): Promise<Impact> {
+  const p = new URLSearchParams();
+  if (others.length) p.set("with", others.join(","));
+  if (step) p.set(step, "true");
+  if (have && step !== "restart") {
+    p.set("scan", have.scan);
+    p.set("known", String(have.known));
+  }
+  const q = p.size ? `?${p}` : "";
+  return (
+    await request(`${BASE}/copies/${id}/impact${q}`)
+  ).json() as Promise<Impact>;
+}
+
 /** Tries the commit of an approved request again. */
 export async function commitRequest(id: number): Promise<RequestDetail> {
   return (

@@ -64,6 +64,7 @@ pub fn router() -> Router<SharedState> {
         .route("/requests/{id}/resubmit", post(resubmit))
         .route("/requests/{id}/commit", post(commit))
         .route("/requests/{id}/impact", get(impact))
+        .route("/copies/{id}/impact", get(copy_impact))
 }
 
 /// The states in which a request is still open.
@@ -426,7 +427,77 @@ async fn impact(
 ) -> ApiResult<Json<Impact>> {
     let (r, files, _) = load(&state, &user, id).await?;
     let shown = shown_all(&state, &r, &files).await?;
-    let Some((affected, proposed)) = arch_change(&state, &files, &shown).await? else {
+    impact_of(&state, &user, &files, &shown, Kept::Request(id), &q).await
+}
+
+/// Where a scan is kept: with its request, or for a set of copies.
+enum Kept {
+    Request(i64),
+    Copies(String),
+}
+
+impl Kept {
+    async fn load(&self, pool: &sqlx::SqlitePool) -> sqlx::Result<Option<(String, String)>> {
+        match self {
+            Kept::Request(id) => {
+                sqlx::query_as("SELECT key, scan FROM impact_scan WHERE request_id = ?")
+                    .bind(id)
+                    .fetch_optional(pool)
+                    .await
+            }
+            Kept::Copies(c) => {
+                sqlx::query_as("SELECT key, scan FROM copy_impact_scan WHERE copies = ?")
+                    .bind(c)
+                    .fetch_optional(pool)
+                    .await
+            }
+        }
+    }
+
+    async fn save(&self, pool: &sqlx::SqlitePool, key: &str, scan: &str) -> sqlx::Result<()> {
+        match self {
+            Kept::Request(id) => sqlx::query(
+                "INSERT INTO impact_scan (request_id, key, scan) VALUES (?, ?, ?)
+                 ON CONFLICT (request_id) DO UPDATE SET key = excluded.key, scan = excluded.scan,
+                     updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')",
+            )
+            .bind(id),
+            Kept::Copies(c) => sqlx::query(
+                "INSERT INTO copy_impact_scan (copies, key, scan) VALUES (?, ?, ?)
+                 ON CONFLICT (copies) DO UPDATE SET key = excluded.key, scan = excluded.scan,
+                     updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')",
+            )
+            .bind(c),
+        }
+        .bind(key)
+        .bind(scan)
+        .execute(pool)
+        .await
+        .map(|_| ())
+    }
+}
+
+/// Deletes the impact scans of copies not looked at for a week.
+pub async fn purge_copy_scans(pool: &sqlx::SqlitePool) -> sqlx::Result<u64> {
+    Ok(sqlx::query(
+        "DELETE FROM copy_impact_scan
+         WHERE updated_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-7 days')",
+    )
+    .execute(pool)
+    .await?
+    .rows_affected())
+}
+
+/// The arch impact check of some files at the versions shown.
+async fn impact_of(
+    state: &SharedState,
+    user: &CurrentUser,
+    files: &[FileRow],
+    shown: &[Shown],
+    kept: Kept,
+    q: &ImpactQuery,
+) -> ApiResult<Json<Impact>> {
+    let Some((affected, proposed)) = arch_change(state, files, shown).await? else {
         return Ok(Json(Impact {
             affected: Vec::new(),
             scan: None,
@@ -443,46 +514,109 @@ async fn impact(
         .iter()
         .map(|s| s.blob.as_deref().unwrap_or(""))
         .collect();
-    let key = format!("{} {}", blobs.join(","), impact::heads(&state).await?);
-    let saved: Option<(String, String)> =
-        sqlx::query_as("SELECT key, scan FROM impact_scan WHERE request_id = ?")
-            .bind(id)
-            .fetch_optional(&state.store.pool)
-            .await?;
-    let kept = saved
+    let key = format!("{} {}", blobs.join(","), impact::heads(state).await?);
+    let saved = kept.load(&state.store.pool).await?;
+    let restored = saved
         .filter(|(k, _)| *k == key && !q.restart)
         .and_then(|(_, scan)| serde_json::from_str::<Scan>(&scan).ok());
-    let fresh = kept.is_none();
-    let mut scan = kept.unwrap_or_else(Scan::started);
+    let fresh = restored.is_none();
+    let mut scan = restored.unwrap_or_else(Scan::started);
     if fresh || ((q.more || q.all) && scan.next.is_some()) {
         let limits = Limits {
             rows: if q.all { usize::MAX } else { IMPACT_BATCH },
             time: std::time::Duration::from_secs(if q.all { 60 } else { 3 }),
         };
-        impact::scan(&state, &affected, &owns(&proposed), &mut scan, Some(limits)).await?;
+        impact::scan(state, &affected, &owns(&proposed), &mut scan, Some(limits)).await?;
         if fresh {
-            scan.copies = impact::in_copies(&state, &affected, &copies(&files)).await?;
-            scan.breaking = breaking(&state, &files, &affected, &proposed).await?;
+            scan.copies = impact::in_copies(state, &affected, &copies(files)).await?;
+            scan.breaking = breaking(state, files, &affected, &proposed).await?;
         }
-        sqlx::query(
-            "INSERT INTO impact_scan (request_id, key, scan) VALUES (?, ?, ?)
-             ON CONFLICT (request_id) DO UPDATE SET key = excluded.key, scan = excluded.scan,
-                 updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')",
-        )
-        .bind(id)
-        .bind(&key)
-        .bind(
-            serde_json::to_string(&scan)
-                .map_err(|e| ApiError::internal("saving the impact scan", e))?,
-        )
-        .execute(&state.store.pool)
-        .await?;
+        let text = serde_json::to_string(&scan)
+            .map_err(|e| ApiError::internal("saving the impact scan", e))?;
+        kept.save(&state.store.pool, &key, &text).await?;
     }
-    let access = user.access(&state).await?;
+    let access = user.access(state).await?;
     Ok(Json(Impact {
         affected,
         scan: Some(scan.shown(&access).since(q.scan.as_deref(), q.known)),
     }))
+}
+
+#[derive(Deserialize)]
+struct CopyImpactQuery {
+    /// Other copies of the user's that go with it, as `2,3`.
+    #[serde(default)]
+    with: Option<String>,
+}
+
+/// The arch impact check of the user's copies as they are now, before
+/// they commit them without review.
+async fn copy_impact(
+    State(state): State<SharedState>,
+    user: CurrentUser,
+    Path(id): Path<i64>,
+    Query(cq): Query<CopyImpactQuery>,
+    Query(q): Query<ImpactQuery>,
+) -> ApiResult<Json<Impact>> {
+    let mut ids = vec![id];
+    for c in cq
+        .with
+        .as_deref()
+        .unwrap_or("")
+        .split(',')
+        .filter(|c| !c.is_empty())
+    {
+        let c: i64 = c
+            .trim()
+            .parse()
+            .map_err(|_| ApiError::bad_request("with is a list of copy ids"))?;
+        if !ids.contains(&c) {
+            ids.push(c);
+        }
+    }
+    if ids.len() > MAX_FILES {
+        return Err(ApiError::bad_request(format!("{MAX_FILES} files at most")));
+    }
+    let mut files = Vec::new();
+    let mut shown = Vec::new();
+    for (position, c) in ids.iter().enumerate() {
+        let row: Option<(i64, String, Option<String>)> =
+            sqlx::query_as("SELECT owner_id, path, origin_commit FROM copy WHERE id = ?")
+                .bind(c)
+                .fetch_optional(&state.store.pool)
+                .await?;
+        let Some((_, path, origin)) = row.filter(|r| r.0 == user.id) else {
+            return Err(ApiError::not_found("no such copy"));
+        };
+        user.require(&state, &path, Permission::Read).await?;
+        let current = crate::copies::current_version(&state, *c)
+            .await?
+            .ok_or_else(|| ApiError::not_found("no such copy"))?;
+        files.push(FileRow {
+            position: position as i64,
+            copy_id: Some(*c),
+            path,
+            origin_commit: origin.clone(),
+            version: Some(current.number),
+            blob_sha256: Some(current.blob_sha256.clone()),
+            commit_hash: None,
+        });
+        shown.push(Shown {
+            origin_commit: origin,
+            version: Some(current.number),
+            blob: Some(current.blob_sha256),
+        });
+    }
+    let mut sorted = ids.clone();
+    sorted.sort_unstable();
+    let kept = Kept::Copies(
+        sorted
+            .iter()
+            .map(i64::to_string)
+            .collect::<Vec<_>>()
+            .join(","),
+    );
+    impact_of(&state, &user, &files, &shown, kept, &q).await
 }
 
 /// Why the request cannot be approved now, if anything stops it.

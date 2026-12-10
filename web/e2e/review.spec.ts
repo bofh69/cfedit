@@ -499,3 +499,104 @@ test("a file where review is optional is committed without review", async ({
     a.page.getByText("committed", { exact: true }).first(),
   ).toBeVisible();
 });
+
+test("a direct commit of an arch file shows what it breaks first", async ({
+  browser,
+}) => {
+  const admin = await adminApi();
+  const author = await invite(admin, "author");
+  const reviewer = await invite(admin, "reviewer");
+  const arc = `arch/test/${author.name}.arc`;
+  const vault = `maps/test/vault-${author.name}`;
+  const coin = `coin_${author.name.replace(/\W/g, "_")}`;
+  const gem = `gem_${author.name.replace(/\W/g, "_")}`;
+  for (const [uri, body] of [
+    ["/api/v1/review-optional", { pattern: arc }],
+    [
+      "/api/v1/grants",
+      { user_id: author.id, pattern: arc, permissions: ["commit"] },
+    ],
+    [
+      "/api/v1/grants",
+      {
+        user_id: reviewer.id,
+        pattern: "maps/**",
+        permissions: ["read", "review"],
+      },
+    ],
+  ] as const) {
+    const res = await admin.send("POST", uri, body);
+    expect(res.status(), await res.text()).toBe(201);
+  }
+  const a = await userPage(browser, author.token);
+  const r = await userPage(browser, reviewer.token);
+  const post = async (
+    u: { page: Page; csrf: string },
+    url: string,
+    data: unknown,
+  ) => {
+    const res = await u.page.request.post(`${ACCOUNTS}/api/v1${url}`, {
+      data,
+      headers: { "X-CSRF-Token": u.csrf },
+    });
+    expect(res.ok(), await res.text()).toBe(true);
+    return (await res.json()) as { id: number };
+  };
+
+  // A new arch file, committed directly, and a map that uses its coin,
+  // reviewed and committed.
+  const arcs = `Object ${gem}\nface chest.111\nend\nObject ${coin}\nface chest.111\nend\n`;
+  const first = await post(a, "/copies", {
+    path: arc,
+    new: true,
+    content: arcs,
+  });
+  await post(a, "/requests", {
+    copy_id: first.id,
+    direct: true,
+    versions: [1],
+  });
+  const map = await post(a, "/copies", {
+    path: vault,
+    new: true,
+    content: `arch map\nname Vault\nwidth 2\nheight 2\nend\narch ${coin}\nx 1\ny 1\nend\n`,
+  });
+  const req = await post(a, "/requests", { copy_id: map.id });
+  await post(r, `/requests/${req.id}/review`, {
+    action: "approve",
+    versions: [1],
+  });
+
+  // The coin goes: the copy's page shows that the vault breaks, and asks
+  // why before committing.
+  const copy = await post(a, "/copies", { path: arc });
+  const res = await a.page.request.post(
+    `${ACCOUNTS}/api/v1/copies/${copy.id}/versions`,
+    {
+      data: `Object ${gem}\nface chest.111\nend\n`,
+      headers: {
+        "X-CSRF-Token": a.csrf,
+        "content-type": "text/plain",
+        "if-match": "1",
+      },
+    },
+  );
+  expect(res.ok(), await res.text()).toBe(true);
+  await a.page.goto(`${ACCOUNTS}/#copy=${copy.id}`);
+  await a.page.getByRole("button", { name: "Submit for review…" }).click();
+  await expect(
+    a.page.getByRole("heading", { name: "Arch impact" }),
+  ).toBeVisible();
+  await expect(a.page.getByText(vault)).toBeVisible();
+  const commit = a.page.getByRole("button", { name: "Commit without review" });
+  await expect(commit).toBeDisabled();
+  await a.page
+    .getByLabel("Why commit it although it breaks other files")
+    .fill("The vault is next.");
+  await a.page.getByLabel("Title").fill(`No coin from ${author.name}`);
+  await commit.click();
+  await expect(
+    a.page.getByRole("heading", { name: `No coin from ${author.name}` }),
+  ).toBeVisible();
+  await expect(a.page.getByText("The vault is next.").first()).toBeVisible();
+});

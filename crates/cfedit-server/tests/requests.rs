@@ -1805,3 +1805,81 @@ async fn files_where_review_is_optional_are_committed_directly() {
     assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
     assert!(r.body.contains("needs a review"), "{}", r.body);
 }
+
+#[tokio::test]
+async fn a_direct_commit_shows_the_impact_check_first_and_needs_a_reason_to_break() {
+    const ARCS: &str = "Object sword\nface sword.111\nend\nObject dagger\nface dagger.111\nend\n";
+    const ARMOURY: &str =
+        "arch map\nname Armoury\nwidth 2\nheight 2\nend\narch dagger\nx 1\ny 1\nend\n";
+    let w = setup().await;
+    commit_file(&w.repo(), "arch/weapons.arc", ARCS, "Weapons");
+    commit_file(&w.repo(), "test/armoury", ARMOURY, "Armoury");
+    for (uri, body) in [
+        (
+            "/api/v1/review-optional",
+            json!({ "pattern": "maps/arch/**" }),
+        ),
+        (
+            "/api/v1/grants",
+            json!({ "user_id": w.alice_id, "pattern": "maps/**", "permissions": ["commit"] }),
+        ),
+    ] {
+        let r = w.admin.post(&w.app, uri, body).await;
+        assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    }
+    let r = w
+        .alice
+        .post(
+            &w.app,
+            "/api/v1/copies",
+            json!({ "path": "maps/arch/weapons.arc" }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let copy = r.json()["id"].as_i64().unwrap();
+    let new = ARCS.replace("Object dagger\nface dagger.111\nend\n", "");
+    let r = save(&w, &w.alice, copy, 1, &new).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+
+    // Alice sees what her copy breaks; Bob cannot look at her copy.
+    let uri = format!("/api/v1/copies/{copy}/impact");
+    let r = w.alice.get(&w.app, &uri).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let i = r.json();
+    assert_eq!(i["affected"][0]["name"], "dagger", "{i}");
+    assert_eq!(i["rows"][0]["file"], "maps/test/armoury", "{i}");
+    assert_eq!(i["breaking"], 1, "{i}");
+    let r = w.alice.get(&w.app, &format!("{uri}?more=true&with=")).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let r = w.bob.get(&w.app, &uri).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+
+    // Not committed without a reason, and no request is left behind.
+    let direct = |reason: Option<&str>| json!({ "copy_id": copy, "direct": true, "versions": [2], "breaks_reason": reason });
+    let r = w.alice.post(&w.app, "/api/v1/requests", direct(None)).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    assert!(r.body.contains("say why to commit it anyway"), "{}", r.body);
+    let list = w
+        .alice
+        .get(&w.app, "/api/v1/requests?state=closed")
+        .await
+        .json();
+    assert_eq!(list, json!([]), "{list}");
+    let list = w.alice.get(&w.app, "/api/v1/requests").await.json();
+    assert_eq!(list, json!([]), "{list}");
+
+    // With one, which the commit says.
+    let r = w
+        .alice
+        .post(
+            &w.app,
+            "/api/v1/requests",
+            direct(Some("The armoury is next.")),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    assert_eq!(r.json()["state"], "committed");
+    let message = git(&w.repo(), &["log", "-1", "--format=%B"]);
+    assert!(message.contains("The armoury is next."), "{message}");
+    assert!(message.contains("Committed without review"), "{message}");
+}

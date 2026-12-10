@@ -1,5 +1,6 @@
 <script lang="ts">
   import { useShortcuts } from "./shortcuts.svelte";
+  import ImpactView from "./ImpactView.svelte";
   import { useCommands, type Command } from "./commands.svelte";
   import type { Problem } from "./checks";
   import { summaryOf } from "./checks.svelte";
@@ -165,6 +166,32 @@
    * server has said it does. */
   let breaksReason = $state("");
   let needsReason = $state(false);
+  /** Files and copies the direct commit would break, by the impact check. */
+  let breaking = $state(0);
+  /** The files going in the commit, and their versions, for the check. */
+  const commitFiles = $derived(
+    detail
+      ? [
+          `${detail.path}:${detail.current?.number}`,
+          ...along.map((c) => {
+            const o = others.find((o) => o.id === c);
+            return `${o?.path}:${o?.current?.number}`;
+          }),
+        ]
+      : [],
+  );
+  /** The impact check is shown when an arch, treasure or face file that
+   * is in git goes in. */
+  const impactChecked = $derived(
+    detail?.can_commit === true &&
+      [
+        detail.origin_commit ? detail.path : "",
+        ...along.map((c) => {
+          const o = others.find((o) => o.id === c);
+          return o?.origin_commit ? o.path : "";
+        }),
+      ].some((p) => [".arc", ".trs", ".face"].some((e) => p.endsWith(e))),
+  );
 
   function submitForReview(direct = false) {
     if (!detail || dirty) return;
@@ -957,6 +984,15 @@
   {#if !detail.request && !locked}
     <h3>Review</h3>
     {#if submitting}
+      {#if impactChecked}
+        <ImpactView
+          {id}
+          copies={along}
+          version={commitFiles.join(",")}
+          {index}
+          bind:breaking
+        />
+      {/if}
       <form
         class="submit"
         onsubmit={(e) => {
@@ -1003,7 +1039,7 @@
             approved.
           </p>
         {/if}
-        {#if detail.can_commit && needsReason}
+        {#if detail.can_commit && (needsReason || breaking > 0)}
           <label>
             Why commit it although it breaks other files
             <textarea bind:value={breaksReason} rows="2"></textarea>
@@ -1016,7 +1052,9 @@
           {#if detail.can_commit}
             <button
               type="button"
-              disabled={busy || dirty || (needsReason && !breaksReason.trim())}
+              disabled={busy ||
+                dirty ||
+                ((needsReason || breaking > 0) && !breaksReason.trim())}
               title="Review is optional for this file: commit it to git now"
               onclick={() => submitForReview(true)}
             >

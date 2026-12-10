@@ -74,6 +74,9 @@ pub async fn app(config: &config::Config) -> anyhow::Result<Router> {
             let mut tick = tokio::time::interval(std::time::Duration::from_secs(3600));
             loop {
                 tick.tick().await;
+                if let Err(e) = requests::purge_copy_scans(&pool).await {
+                    tracing::warn!("deleting old impact scans of copies: {e}");
+                }
                 match notify::purge(&pool).await {
                     Ok(0) => {}
                     Ok(n) => tracing::info!("deleted {n} old notification(s)"),

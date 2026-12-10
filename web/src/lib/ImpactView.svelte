@@ -1,12 +1,13 @@
 <script lang="ts">
-  // The arch impact check of a request that changes an `.arc`, `.trs` or
-  // `.face` file: the arches, treasure lists, faces or animations it
+  // The arch impact check of a request (or, before a direct commit, of
+  // copies) that changes an `.arc`, `.trs` or `.face` file: the arches, treasure lists, faces or animations it
   // removes or alters, and the files that use them, found in batches. Uses
   // of something removed break; others change behaviour. A map's row opens
   // the map with the affected tiles marked.
   import { untrack } from "svelte";
   import MapCanvas from "./MapCanvas.svelte";
   import {
+    copyImpact,
     mapView,
     requestImpact,
     type ArchIndex,
@@ -19,11 +20,15 @@
 
   let {
     id,
+    copies: withCopies,
     version,
     index,
     breaking = $bindable(0),
   }: {
+    /** The request; or, with `copies`, the copy committed directly … */
     id: number;
+    /** … and the user's other copies going with it. */
+    copies?: number[];
     index: ArchIndex | null;
     /** The versions shown: the check runs again when they move. */
     version: string;
@@ -79,7 +84,9 @@
     try {
       const have =
         step && scanId ? { scan: scanId, known: rows.length } : undefined;
-      const i = await requestImpact(id, step, have);
+      const i = withCopies
+        ? await copyImpact(id, withCopies, step, have)
+        : await requestImpact(id, step, have);
       affected = i.affected;
       rows =
         i.from && have && i.from === have.known
@@ -183,8 +190,9 @@
     {#if breaking > 0}
       <p class="warn-box">
         {plural(breaking, "file or copy", "files or copies")}
-        {breaking === 1 ? "uses" : "use"} what it removes: they break. Approving needs
-        a reason, which goes into the commit message.
+        {breaking === 1 ? "uses" : "use"} what it removes: they break. {withCopies
+          ? "Committing"
+          : "Approving"} needs a reason, which goes into the commit message.
       </p>
     {/if}
     <div class="row">
@@ -258,6 +266,7 @@
                 {places(r)}
                 {#if r.tiles && !r.external}
                   <button
+                    type="button"
                     class="small"
                     aria-expanded={open?.row.file === r.file}
                     onclick={() => toggleMap(r)}
@@ -309,10 +318,15 @@
     {/if}
     <div class="row">
       {#if next !== undefined}
-        <button onclick={() => more("more")} disabled={busy}>Show more</button>
-        <button onclick={() => more("all")} disabled={busy}>Check all</button>
+        <button type="button" onclick={() => more("more")} disabled={busy}>
+          Show more
+        </button>
+        <button type="button" onclick={() => more("all")} disabled={busy}>
+          Check all
+        </button>
       {/if}
       <button
+        type="button"
         onclick={() => more("restart")}
         disabled={busy}
         title="Forget what was found and check again from the start"
