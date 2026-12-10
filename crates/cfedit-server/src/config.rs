@@ -45,6 +45,57 @@ pub struct Config {
     /// server's overlay maps: never written, and not served as files.
     #[serde(rename = "scan_source", default)]
     pub scan_sources: Vec<ScanSource>,
+    /// The SMTP server notifications are e-mailed through (`[mail]`);
+    /// without it, notifications are only shown in the app.
+    pub mail: Option<MailConfig>,
+}
+
+/// How cfedit sends e-mail (`[mail]`).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MailConfig {
+    /// The SMTP server's host name.
+    pub host: String,
+    /// Default: 465 with `security = "tls"`, else 587.
+    pub port: Option<u16>,
+    #[serde(default)]
+    pub security: MailSecurity,
+    pub username: Option<String>,
+    pub password: Option<String>,
+    /// An environment variable to read the password from instead.
+    pub password_env: Option<String>,
+    /// The sender, such as `cfedit <cfedit@example.org>`.
+    pub from: String,
+    /// How long a notification waits, unread, before it is e-mailed
+    /// (seconds; default 120), so what was seen in the app is not sent.
+    #[serde(default = "default_mail_delay")]
+    pub delay: u64,
+}
+
+/// How the connection to the SMTP server is protected.
+#[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum MailSecurity {
+    /// TLS from the start (usually port 465).
+    Tls,
+    /// Plain, then STARTTLS, which must succeed (usually port 587).
+    #[default]
+    Starttls,
+    /// No encryption: only for a server on the same machine.
+    None,
+}
+
+fn default_mail_delay() -> u64 {
+    120
+}
+
+impl MailConfig {
+    pub fn port(&self) -> u16 {
+        self.port.unwrap_or(match self.security {
+            MailSecurity::Tls => 465,
+            _ => 587,
+        })
+    }
 }
 
 /// A directory the arch impact check also looks in (`[[scan_source]]`).
@@ -261,6 +312,19 @@ impl Config {
             let what = format!("oidc provider {}", p.id);
             secret_from_env(&what, &mut p.client_secret, &p.client_secret_env, env)?;
         }
+        if let Some(m) = &mut config.mail {
+            secret_from_env("mail", &mut m.password, &m.password_env, env)?;
+            anyhow::ensure!(!m.host.trim().is_empty(), "mail.host must not be empty");
+            anyhow::ensure!(
+                m.from.parse::<lettre::message::Mailbox>().is_ok(),
+                "mail.from {:?} is not an e-mail address (such as \"cfedit <cfedit@example.org>\")",
+                m.from
+            );
+            anyhow::ensure!(
+                m.password.is_none() || m.username.is_some(),
+                "mail: a password needs a username"
+            );
+        }
         if let Some(u) = &config.public_url {
             let url = url::Url::parse(u)
                 .map_err(|e| anyhow::anyhow!("public_url {u:?} is not a URL: {e}"))?;
@@ -388,6 +452,28 @@ mod tests {
 
     fn env(k: &str) -> Option<String> {
         (k == "GH_SECRET").then(|| "from env".to_string())
+    }
+
+    #[test]
+    fn mail_needs_a_sender_and_reads_its_password_from_the_environment() {
+        let mail = |extra: &str| format!("[mail]\nhost = \"smtp.example.org\"\n{extra}");
+        let c = Config::from_toml_with_env(
+            &mail("from = \"cfedit <cfedit@example.org>\"\nusername = \"u\"\npassword_env = \"GH_SECRET\"\n"),
+            &env,
+        )
+        .unwrap();
+        let m = c.mail.unwrap();
+        assert_eq!(m.password.as_deref(), Some("from env"));
+        assert_eq!(m.port(), 587);
+        assert_eq!(m.delay, 120);
+        assert!(Config::from_toml_with_env(&mail("from = \"not an address\"\n"), &env).is_err());
+        assert!(
+            Config::from_toml_with_env(&mail("from = \"a@b.c\"\npassword = \"p\"\n"), &env)
+                .is_err()
+        );
+        let tls = Config::from_toml_with_env(&mail("from = \"a@b.c\"\nsecurity = \"tls\"\n"), &env)
+            .unwrap();
+        assert_eq!(tls.mail.unwrap().port(), 465);
     }
 
     #[test]

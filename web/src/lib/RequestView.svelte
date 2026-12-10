@@ -32,6 +32,7 @@
     type ReviewComment,
   } from "./api";
   import { listKeys } from "./keys";
+  import { openedRequest } from "./notifications.svelte";
   import { refreshProblems } from "./problems.svelte";
   import { formatRoute, go } from "./route";
   import {
@@ -99,6 +100,8 @@
   async function load() {
     const d = await requestDetail(id);
     detail = d;
+    // What you are told of it is seen now.
+    if (tab.active()) void openedRequest(id);
     tab.describe(d.title, false);
     if (!d.files.some((f) => f.position === picked)) {
       picked = d.files[0]?.position ?? null;

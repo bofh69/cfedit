@@ -1252,3 +1252,198 @@ async fn files_are_taken_out_of_a_request_until_it_is_approved() {
         .await;
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
 }
+
+/// A fake SMTP server on a local port: it takes every message, and hands
+/// each one's text to the channel.
+async fn fake_smtp() -> (u16, tokio::sync::mpsc::UnboundedReceiver<String>) {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    tokio::spawn(async move {
+        loop {
+            let Ok((socket, _)) = listener.accept().await else {
+                return;
+            };
+            let tx = tx.clone();
+            tokio::spawn(async move {
+                let (read, mut write) = socket.into_split();
+                let mut lines = BufReader::new(read).lines();
+                write.write_all(b"220 fake ESMTP\r\n").await.unwrap();
+                let mut data: Option<String> = None;
+                while let Ok(Some(line)) = lines.next_line().await {
+                    if let Some(d) = &mut data {
+                        if line == "." {
+                            tx.send(std::mem::take(d)).unwrap();
+                            data = None;
+                            write.write_all(b"250 queued\r\n").await.unwrap();
+                        } else {
+                            d.push_str(&line);
+                            d.push('\n');
+                        }
+                        continue;
+                    }
+                    let verb = line.split(' ').next().unwrap_or("").to_ascii_uppercase();
+                    let reply: &[u8] = match verb.as_str() {
+                        "EHLO" | "HELO" => b"250 fake\r\n",
+                        "DATA" => {
+                            data = Some(String::new());
+                            b"354 go on\r\n"
+                        }
+                        "QUIT" => {
+                            write.write_all(b"221 bye\r\n").await.unwrap();
+                            return;
+                        }
+                        _ => b"250 ok\r\n",
+                    };
+                    write.write_all(reply).await.unwrap();
+                }
+            });
+        }
+    });
+    (port, rx)
+}
+
+#[tokio::test]
+async fn people_are_told_of_requests_in_the_app_and_by_e_mail() {
+    let w = setup().await;
+    make_reviewer(&w).await;
+    let notes = |s: &Session| {
+        let app = w.app.clone();
+        let s = Session {
+            cookie: s.cookie.clone(),
+            csrf: s.csrf.clone(),
+        };
+        async move { s.get(&app, "/api/v1/me/notifications").await.json() }
+    };
+
+    // Bob may review maps: he hears of Alice's request; she does not.
+    let copy = changed_copy(&w).await;
+    let id = submit(&w, copy).await["id"].as_i64().unwrap();
+    let n = notes(&w.bob).await;
+    assert_eq!(n["unread"], 1, "{n}");
+    assert_eq!(n["notifications"][0]["kind"], "submit");
+    assert_eq!(n["notifications"][0]["request_id"], id);
+    assert_eq!(n["notifications"][0]["title"], "Change maps/test/small");
+    assert_eq!(n["notifications"][0]["body"], "Stone floor");
+    assert_eq!(notes(&w.alice).await["unread"], 0);
+    // Nor does the administrator, who has no grant to review.
+    assert_eq!(notes(&w.admin).await["unread"], 0);
+
+    // His comment goes to Alice; her reply to him.
+    let comments = format!("/api/v1/requests/{id}/comments");
+    let r = w
+        .bob
+        .post(&w.app, &comments, json!({ "body": "Why stone?" }))
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let n = notes(&w.alice).await;
+    assert_eq!(n["unread"], 1, "{n}");
+    assert_eq!(n["notifications"][0]["kind"], "comment");
+    assert_eq!(n["notifications"][0]["actor"], "bob");
+    let r = w
+        .alice
+        .post(&w.app, &comments, json!({ "body": "It lasts." }))
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    assert_eq!(notes(&w.bob).await["unread"], 2);
+
+    // Opening the request marks its notifications read.
+    let r = w
+        .bob
+        .post(
+            &w.app,
+            "/api/v1/me/notifications/read",
+            json!({ "request_id": id }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    assert_eq!(notes(&w.bob).await["unread"], 0);
+
+    // The approval and the commit go to Alice.
+    let r = review(&w, &w.bob, id, json!({ "action": "approve", "version": 2 })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let n = notes(&w.alice).await;
+    let kinds: Vec<&str> = n["notifications"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["commit", "approve", "comment"], "{n}");
+
+    // E-mail: only to an address an administrator set, and only for what
+    // is still unread.
+    let r = w
+        .alice
+        .get(&w.app, "/api/v1/me/notifications/settings")
+        .await;
+    assert_eq!(
+        r.json(),
+        json!({ "email": true, "address": null, "address_trusted": false, "mail": false })
+    );
+    let (port, mut inbox) = fake_smtp().await;
+    let mail: cfedit_server::config::MailConfig = toml::from_str(&format!(
+        "host = \"127.0.0.1\"\nport = {port}\nsecurity = \"none\"\nfrom = \"cfedit <cfedit@example.org>\"\ndelay = 0\n"
+    ))
+    .unwrap();
+    let send = || cfedit_server::notify::send_pending(&w.store.pool, &mail, "https://cfedit.test");
+    // No trusted address: passed over, and not sent later.
+    assert_eq!(send().await.unwrap(), 0);
+    sqlx::query(
+        "UPDATE user SET git_email = 'alice@example.org', git_email_trusted = 1 WHERE id = ?",
+    )
+    .bind(w.alice_id)
+    .execute(&w.store.pool)
+    .await
+    .unwrap();
+    assert_eq!(send().await.unwrap(), 0);
+
+    // A new comment is e-mailed once.
+    let r = w
+        .bob
+        .post(&w.app, &comments, json!({ "body": "Thanks!" }))
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    assert_eq!(send().await.unwrap(), 1);
+    // The body is quoted-printable: `=` is `=3D`, and long lines break.
+    let message = inbox
+        .recv()
+        .await
+        .unwrap()
+        .replace("=\n", "")
+        .replace("=3D", "=");
+    assert!(
+        message.contains("To: alice <alice@example.org>"),
+        "{message}"
+    );
+    assert!(
+        message.contains("Subject: cfedit: bob commented on"),
+        "{message}"
+    );
+    assert!(
+        message.contains(&format!("https://cfedit.test/#request={id}")),
+        "{message}"
+    );
+    assert!(message.contains("> Thanks!"), "{message}");
+    assert_eq!(send().await.unwrap(), 0);
+
+    // Turned off, nothing goes.
+    let r = w
+        .alice
+        .send(
+            &w.app,
+            "PUT",
+            "/api/v1/me/notifications/settings",
+            json!({ "email": false }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.json()["address_trusted"], true);
+    let r = w
+        .bob
+        .post(&w.app, &comments, json!({ "body": "Again" }))
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    assert_eq!(send().await.unwrap(), 0);
+}

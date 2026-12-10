@@ -12,6 +12,7 @@ pub mod copies;
 pub mod exits;
 pub mod impact;
 pub mod metrics;
+pub mod notify;
 pub mod objects;
 pub mod oidc;
 pub mod passkey;
@@ -73,6 +74,11 @@ pub async fn app(config: &config::Config) -> anyhow::Result<Router> {
             let mut tick = tokio::time::interval(std::time::Duration::from_secs(3600));
             loop {
                 tick.tick().await;
+                match notify::purge(&pool).await {
+                    Ok(0) => {}
+                    Ok(n) => tracing::info!("deleted {n} old notification(s)"),
+                    Err(e) => tracing::warn!("deleting old notifications: {e}"),
+                }
                 match objects::purge_deleted(&pool).await {
                     Ok(0) => {}
                     Ok(n) => tracing::info!("purged {n} deleted editor object(s)"),
@@ -95,9 +101,13 @@ pub async fn app(config: &config::Config) -> anyhow::Result<Router> {
     if !config.single_user {
         auth::bootstrap(&store.pool, base).await?;
     }
+    if let Some(mail) = &config.mail {
+        notify::spawn_mailer(store.pool.clone(), mail.clone(), base.to_string());
+    }
     let state = Arc::new(api::AppState {
         repositories,
         scan_sources: config.scan_sources.clone(),
+        mail: config.mail.is_some(),
         arch_index: Default::default(),
         quest_index: Default::default(),
         quest_refs: Default::default(),

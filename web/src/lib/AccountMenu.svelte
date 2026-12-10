@@ -1,12 +1,14 @@
 <script lang="ts">
-  // The signed-in user's name in the header, with administration, a
-  // password change, passkeys, linked accounts, API tokens, the git name
+  // The signed-in user's name in the header, with notifications (and how
+  // many are unread), administration, a password change, passkeys, linked accounts, API tokens, the git name
   // and e-mail for commits, and signing out.
   import { onMount, tick } from "svelte";
   import { changePassword, logout } from "./admin";
   import { useCommands } from "./commands.svelte";
   import GitIdentityDialog from "./GitIdentityDialog.svelte";
   import IdentitiesDialog from "./IdentitiesDialog.svelte";
+  import NotificationsDialog from "./NotificationsDialog.svelte";
+  import { notifications, watchNotifications } from "./notifications.svelte";
   import { oidcProviders } from "./oidc";
   import PasskeysDialog from "./PasskeysDialog.svelte";
   import { problems, watchProblems } from "./problems.svelte";
@@ -20,6 +22,13 @@
   let identities: IdentitiesDialog | undefined = $state();
   let tokens: TokensDialog | undefined = $state();
   let gitIdentity: GitIdentityDialog | undefined = $state();
+  let notes: NotificationsDialog | undefined = $state();
+  let unread = $derived(notifications.latest?.unread ?? 0);
+
+  $effect(() => {
+    if (!session.me || session.me.single_user) return;
+    return watchNotifications();
+  });
   /** The server has sign-in providers, so accounts can be linked. */
   let hasProviders = $state(false);
   let current = $state("");
@@ -50,6 +59,7 @@
     if (!me || me.single_user) return [];
     const group = "Account";
     return [
+      { label: "Notifications", group, run: () => notes?.open() },
       { label: "Passkeys", group, run: () => passkeys?.open() },
       ...(hasProviders
         ? [{ label: "Linked accounts", group, run: () => openIdentities() }]
@@ -131,6 +141,18 @@
       </button>
     {/if}
     {#if !me.single_user}
+      <button
+        class="link"
+        onclick={() => notes?.open()}
+        title={unread ? `${unread} unread` : undefined}
+      >
+        Notifications{#if unread}<span
+            class="count new"
+            aria-label={`, ${unread} unread`}
+          >
+            {unread}
+          </span>{/if}
+      </button>
       <span title={me.name}>{me.display_name}</span>
       <button class="link" onclick={openPassword}>
         {noPassword ? "Set a password" : "Change password"}
@@ -206,6 +228,7 @@
 <IdentitiesDialog bind:this={identities} />
 <TokensDialog bind:this={tokens} />
 <GitIdentityDialog bind:this={gitIdentity} />
+<NotificationsDialog bind:this={notes} />
 
 <style>
   .account {
@@ -234,6 +257,9 @@
     background: #cf222e;
     color: white;
     font-size: 12px;
+  }
+  .count.new {
+    background: var(--accent);
   }
   dialog {
     border: 1px solid var(--border);

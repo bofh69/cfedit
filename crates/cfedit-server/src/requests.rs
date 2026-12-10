@@ -813,6 +813,7 @@ async fn submit(
         }),
     )
     .await;
+    crate::notify::event(&state, id, &user, "submit", &description).await;
     let detail = detail(&state, &user, id).await?;
     Ok((StatusCode::CREATED, Json(detail)).into_response())
 }
@@ -883,6 +884,7 @@ async fn add_file(
         serde_json::json!({ "request": id, "copy": c.copy, "version": c.version }),
     )
     .await;
+    crate::notify::event(&state, id, &user, "files", &format!("Added {}.", c.path)).await;
     Ok((StatusCode::CREATED, Json(detail(&state, &user, id).await?)).into_response())
 }
 
@@ -939,6 +941,7 @@ async fn remove_file(
         serde_json::json!({ "request": id, "copy": f.copy_id }),
     )
     .await;
+    crate::notify::event(&state, id, &user, "files", &format!("Took out {}.", f.path)).await;
     Ok(Json(detail(&state, &user, id).await?).into_response())
 }
 
@@ -1321,6 +1324,7 @@ async fn comment(
     .fetch_one(&state.store.pool)
     .await?;
     touch(&state, id).await?;
+    crate::notify::event(&state, id, &user, "comment", &body).await;
     Ok((StatusCode::CREATED, Json(serde_json::json!({ "id": cid }))).into_response())
 }
 
@@ -1536,6 +1540,7 @@ async fn review(
         }),
     )
     .await;
+    crate::notify::event(&state, id, &user, kind, &body).await;
     if req.action == Action::Approve {
         commit_request(&state, &user, id).await?;
     }
@@ -1594,6 +1599,7 @@ async fn withdraw(
         serde_json::json!({ "request": id }),
     )
     .await;
+    crate::notify::event(&state, id, &user, "withdraw", &body).await;
     Ok(Json(detail(&state, &user, id).await?).into_response())
 }
 
@@ -1648,6 +1654,7 @@ async fn resubmit(
         }),
     )
     .await;
+    crate::notify::event(&state, id, &user, "resubmit", &body).await;
     Ok(Json(detail(&state, &user, id).await?).into_response())
 }
 
@@ -1932,6 +1939,7 @@ async fn commit_request(state: &SharedState, user: &CurrentUser, id: i64) -> Api
             }
             add_event(&mut tx, id, user, "commit", &note, version).await?;
             tx.commit().await?;
+            crate::notify::event(state, id, user, "commit", "").await;
         }
         Some(CommitError::Stale) if before == 0 && made.is_empty() => {
             let mut tx = pool.begin().await?;
@@ -1951,6 +1959,7 @@ async fn commit_request(state: &SharedState, user: &CurrentUser, id: i64) -> Api
             };
             add_event(&mut tx, id, user, "commit_failed", text, version).await?;
             tx.commit().await?;
+            crate::notify::event(state, id, user, "commit_failed", text).await;
             audit::record(
                 pool,
                 Some(user),
@@ -1990,6 +1999,7 @@ async fn commit_request(state: &SharedState, user: &CurrentUser, id: i64) -> Api
             let mut tx = pool.begin().await?;
             add_event(&mut tx, id, user, "commit_failed", &text, version).await?;
             tx.commit().await?;
+            crate::notify::event(state, id, user, "commit_failed", &text).await;
             touch(state, id).await?;
             audit::record(
                 pool,

@@ -1,0 +1,512 @@
+//! Notifications of what happens to review requests, in the app and by
+//! e-mail.
+//!
+//! Who is told: of a new (or resubmitted) request, everyone whose grants
+//! let them review all its files (administrators only through grants, so
+//! they are not told of every request); of everything else (reviews,
+//! comments, commits, withdrawals, changed files), the author and everyone
+//! who has commented on or reviewed the request. Never the one who did it,
+//! nor anyone disabled or who can no longer see the request.
+//!
+//! `GET /me/notifications` lists the newest with the number unread, `POST
+//! /me/notifications/read` marks some (or a request's, or all) read, and
+//! `/me/notifications/settings` says and sets whether to e-mail them.
+//!
+//! With `[mail]` in the config, a job sends each user with notifications
+//! still unread after `delay` one e-mail with all of them, to the address
+//! an administrator set for them or a sign-in provider verified (never to
+//! one users set themselves, which could be anyone's).
+
+use crate::access::{self, Permission};
+use crate::api::{ApiError, ApiResult, SharedState};
+use crate::auth::CurrentUser;
+use crate::config::{MailConfig, MailSecurity};
+use axum::{Json, Router, extract::State, http::StatusCode, routing::get, routing::post};
+use serde::{Deserialize, Serialize};
+use sqlx::SqlitePool;
+use std::collections::BTreeSet;
+
+/// Notifications listed at most.
+const MAX_LISTED: i64 = 50;
+/// The most of a comment kept with its notification.
+const MAX_BODY: usize = 300;
+/// Notifications are kept this long.
+const KEEP_DAYS: i64 = 90;
+
+pub fn router() -> Router<SharedState> {
+    Router::new()
+        .route("/me/notifications", get(list))
+        .route("/me/notifications/read", post(mark_read))
+        .route(
+            "/me/notifications/settings",
+            get(settings).put(set_settings),
+        )
+}
+
+/// The start of a text, cut at a character boundary.
+fn excerpt(text: &str) -> String {
+    let text = text.trim();
+    match text.char_indices().nth(MAX_BODY) {
+        Some((i, _)) => format!("{}…", &text[..i]),
+        None => text.to_string(),
+    }
+}
+
+/// Whether the rules let the user review every path.
+fn may_review(rules: &access::Access, paths: &[String]) -> bool {
+    !paths.is_empty()
+        && paths
+            .iter()
+            .all(|p| rules.can(p, Permission::Read) && rules.can(p, Permission::Review))
+}
+
+/// The users to tell of `kind` on the request, not counting `actor`.
+async fn recipients(
+    pool: &SqlitePool,
+    request: i64,
+    actor: i64,
+    kind: &str,
+) -> sqlx::Result<Vec<i64>> {
+    let author: Option<Option<i64>> =
+        sqlx::query_scalar("SELECT author_id FROM review_request WHERE id = ?")
+            .bind(request)
+            .fetch_optional(pool)
+            .await?;
+    let Some(author) = author else {
+        return Ok(Vec::new());
+    };
+    let paths: Vec<String> =
+        sqlx::query_scalar("SELECT path FROM request_file WHERE request_id = ?")
+            .bind(request)
+            .fetch_all(pool)
+            .await?;
+    let users: Vec<(i64, bool)> =
+        sqlx::query_as("SELECT id, is_admin FROM user WHERE disabled = 0 AND id != ?")
+            .bind(actor)
+            .fetch_all(pool)
+            .await?;
+    let mut out = BTreeSet::new();
+    if matches!(kind, "submit" | "resubmit") {
+        for (id, _) in &users {
+            if Some(*id) != author && may_review(&access::load(pool, *id, false).await?, &paths) {
+                out.insert(*id);
+            }
+        }
+    }
+    if kind != "submit" {
+        let mut taking_part: Vec<i64> = sqlx::query_scalar(
+            "SELECT DISTINCT author_id FROM review_comment
+             WHERE request_id = ? AND author_id IS NOT NULL",
+        )
+        .bind(request)
+        .fetch_all(pool)
+        .await?;
+        taking_part.extend(author);
+        for id in taking_part {
+            let Some((_, admin)) = users.iter().find(|(u, _)| *u == id) else {
+                continue; // the actor, or disabled
+            };
+            if Some(id) == author
+                || *admin
+                || may_review(&access::load(pool, id, false).await?, &paths)
+            {
+                out.insert(id);
+            }
+        }
+    }
+    Ok(out.into_iter().collect())
+}
+
+/// Tells those who should know that `actor` did `kind` (`submit`,
+/// `comment`, `approve`, `commit`, `files`, …) on the request. Failures are
+/// logged: a notification is never worth failing what happened.
+pub async fn event(state: &SharedState, request: i64, actor: &CurrentUser, kind: &str, body: &str) {
+    let pool = &state.store.pool;
+    let done = async {
+        let body = excerpt(body);
+        for user in recipients(pool, request, actor.id, kind).await? {
+            sqlx::query(
+                "INSERT INTO notification (user_id, request_id, kind, actor, body)
+                 VALUES (?, ?, ?, ?, ?)",
+            )
+            .bind(user)
+            .bind(request)
+            .bind(kind)
+            .bind(&actor.display_name)
+            .bind(&body)
+            .execute(pool)
+            .await?;
+        }
+        Ok::<_, sqlx::Error>(())
+    }
+    .await;
+    if let Err(e) = done {
+        tracing::warn!("notifying of {kind} on request {request}: {e}");
+    }
+}
+
+/// Deletes notifications older than [`KEEP_DAYS`].
+pub async fn purge(pool: &SqlitePool) -> sqlx::Result<u64> {
+    Ok(sqlx::query(
+        "DELETE FROM notification WHERE created_at < strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?)",
+    )
+    .bind(format!("-{KEEP_DAYS} days"))
+    .execute(pool)
+    .await?
+    .rows_affected())
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct Note {
+    id: i64,
+    request_id: i64,
+    /// The request's title.
+    title: String,
+    kind: String,
+    actor: String,
+    body: String,
+    created_at: String,
+    read: bool,
+}
+
+#[derive(Serialize)]
+struct Listed {
+    unread: i64,
+    notifications: Vec<Note>,
+}
+
+async fn list(State(state): State<SharedState>, user: CurrentUser) -> ApiResult<Json<Listed>> {
+    let pool = &state.store.pool;
+    let unread: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM notification WHERE user_id = ? AND read_at IS NULL",
+    )
+    .bind(user.id)
+    .fetch_one(pool)
+    .await?;
+    let notifications: Vec<Note> = sqlx::query_as(
+        "SELECT n.id, n.request_id, r.title, n.kind, n.actor, n.body, n.created_at,
+             n.read_at IS NOT NULL AS read
+         FROM notification n JOIN review_request r ON r.id = n.request_id
+         WHERE n.user_id = ? ORDER BY n.id DESC LIMIT ?",
+    )
+    .bind(user.id)
+    .bind(MAX_LISTED)
+    .fetch_all(pool)
+    .await?;
+    Ok(Json(Listed {
+        unread,
+        notifications,
+    }))
+}
+
+#[derive(Deserialize)]
+struct MarkRead {
+    /// These notifications …
+    #[serde(default)]
+    ids: Vec<i64>,
+    /// … or those of a request (when it is opened) …
+    request_id: Option<i64>,
+    /// … or all of them.
+    #[serde(default)]
+    all: bool,
+}
+
+async fn mark_read(
+    State(state): State<SharedState>,
+    user: CurrentUser,
+    Json(req): Json<MarkRead>,
+) -> ApiResult<StatusCode> {
+    let pool = &state.store.pool;
+    if req.all {
+        sqlx::query(
+            "UPDATE notification SET read_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+             WHERE user_id = ? AND read_at IS NULL",
+        )
+        .bind(user.id)
+        .execute(pool)
+        .await?;
+    }
+    if let Some(r) = req.request_id {
+        sqlx::query(
+            "UPDATE notification SET read_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+             WHERE user_id = ? AND request_id = ? AND read_at IS NULL",
+        )
+        .bind(user.id)
+        .bind(r)
+        .execute(pool)
+        .await?;
+    }
+    if req.ids.len() > 500 {
+        return Err(ApiError::bad_request("too many notifications at once"));
+    }
+    for id in req.ids {
+        sqlx::query(
+            "UPDATE notification SET read_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+             WHERE user_id = ? AND id = ? AND read_at IS NULL",
+        )
+        .bind(user.id)
+        .bind(id)
+        .execute(pool)
+        .await?;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Serialize)]
+struct Settings {
+    /// The user wants notifications by e-mail.
+    email: bool,
+    /// Where they would go: the user's git e-mail address …
+    address: Option<String>,
+    /// … which an administrator set or a sign-in provider verified (only
+    /// such an address is e-mailed).
+    address_trusted: bool,
+    /// The server sends e-mail at all (`[mail]`).
+    mail: bool,
+}
+
+async fn settings(
+    State(state): State<SharedState>,
+    user: CurrentUser,
+) -> ApiResult<Json<Settings>> {
+    let (email, address, trusted): (bool, Option<String>, bool) = sqlx::query_as(
+        "SELECT email_notifications, git_email, git_email_trusted FROM user WHERE id = ?",
+    )
+    .bind(user.id)
+    .fetch_one(&state.store.pool)
+    .await?;
+    Ok(Json(Settings {
+        email,
+        address_trusted: trusted && address.is_some(),
+        address,
+        mail: state.mail,
+    }))
+}
+
+#[derive(Deserialize)]
+struct SetSettings {
+    email: bool,
+}
+
+async fn set_settings(
+    State(state): State<SharedState>,
+    user: CurrentUser,
+    Json(req): Json<SetSettings>,
+) -> ApiResult<Json<Settings>> {
+    if user.token.is_some() {
+        return Err(ApiError::forbidden(
+            "API tokens cannot change your notification settings",
+        ));
+    }
+    sqlx::query("UPDATE user SET email_notifications = ? WHERE id = ?")
+        .bind(req.email)
+        .bind(user.id)
+        .execute(&state.store.pool)
+        .await?;
+    settings(State(state), user).await
+}
+
+/// One notification, in words, for an e-mail.
+fn sentence(kind: &str, actor: &str, title: &str) -> String {
+    let t = format!("“{title}”");
+    match kind {
+        "submit" => format!("{actor} asks for a review of {t}"),
+        "resubmit" => format!("{actor} submitted {t} again"),
+        "approve" => format!("{actor} approved {t}"),
+        "request_changes" => format!("{actor} asked for changes to {t}"),
+        "reject" => format!("{actor} rejected {t}"),
+        "withdraw" => format!("{actor} withdrew {t}"),
+        "commit" => format!("{t} was committed to git"),
+        "commit_failed" => format!("{t} could not be committed"),
+        "files" => format!("{actor} changed the files of {t}"),
+        _ => format!("{actor} commented on {t}"),
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct Pending {
+    id: i64,
+    user_id: i64,
+    request_id: i64,
+    kind: String,
+    actor: String,
+    body: String,
+    title: String,
+    display_name: String,
+    git_email: Option<String>,
+    git_email_trusted: bool,
+    email_notifications: bool,
+    disabled: bool,
+}
+
+fn transport(m: &MailConfig) -> anyhow::Result<lettre::AsyncSmtpTransport<lettre::Tokio1Executor>> {
+    use lettre::{AsyncSmtpTransport, Tokio1Executor};
+    let builder = match m.security {
+        MailSecurity::Tls => AsyncSmtpTransport::<Tokio1Executor>::relay(&m.host)?,
+        MailSecurity::Starttls => AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&m.host)?,
+        MailSecurity::None => AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&m.host),
+    }
+    .port(m.port());
+    let builder = match &m.username {
+        Some(u) => builder.credentials(lettre::transport::smtp::authentication::Credentials::new(
+            u.clone(),
+            m.password.clone().unwrap_or_default(),
+        )),
+        None => builder,
+    };
+    Ok(builder.build())
+}
+
+/// E-mails each user their notifications still unread and not e-mailed,
+/// when one of them is older than `delay` seconds: one e-mail per user.
+/// Notifications read meanwhile, and those of users who cannot or do not
+/// want to be e-mailed, are passed over. Returns how many e-mails went.
+pub async fn send_pending(
+    pool: &SqlitePool,
+    mail: &MailConfig,
+    base_url: &str,
+) -> anyhow::Result<usize> {
+    use lettre::AsyncTransport;
+    sqlx::query(
+        "UPDATE notification SET emailed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+         WHERE emailed_at IS NULL AND read_at IS NOT NULL",
+    )
+    .execute(pool)
+    .await?;
+    let pending: Vec<Pending> = sqlx::query_as(
+        "SELECT n.id, n.user_id, n.request_id, n.kind, n.actor, n.body, r.title,
+             u.display_name, u.git_email, u.git_email_trusted, u.email_notifications, u.disabled
+         FROM notification n
+         JOIN review_request r ON r.id = n.request_id
+         JOIN user u ON u.id = n.user_id
+         WHERE n.emailed_at IS NULL AND n.read_at IS NULL
+           AND n.user_id IN (SELECT user_id FROM notification
+               WHERE emailed_at IS NULL AND read_at IS NULL
+                 AND created_at <= strftime('%Y-%m-%dT%H:%M:%SZ', 'now', ?))
+         ORDER BY n.user_id, n.id",
+    )
+    .bind(format!("-{} seconds", mail.delay))
+    .fetch_all(pool)
+    .await?;
+    let from: lettre::message::Mailbox = mail.from.parse()?;
+    let smtp = transport(mail)?;
+    let mut sent = 0;
+    for group in pending.chunk_by(|a, b| a.user_id == b.user_id) {
+        let u = &group[0];
+        let last = group.last().map_or(0, |n| n.id);
+        let to = match (
+            &u.git_email,
+            u.git_email_trusted && u.email_notifications && !u.disabled,
+        ) {
+            (Some(a), true) => format!(
+                "{} <{a}>",
+                u.display_name.replace(['<', '>', '"', '\n'], "")
+            )
+            .parse::<lettre::message::Mailbox>()
+            .ok(),
+            _ => None,
+        };
+        let outcome = match to {
+            None => Ok(()),
+            Some(to) => {
+                let subject = match group {
+                    [one] => format!("cfedit: {}", sentence(&one.kind, &one.actor, &one.title)),
+                    many => format!("cfedit: {} updates on review requests", many.len()),
+                };
+                let mut text = String::new();
+                for n in group {
+                    text.push_str(&format!(
+                        "{}.\n{base_url}/#request={}\n",
+                        sentence(&n.kind, &n.actor, &n.title),
+                        n.request_id
+                    ));
+                    if !n.body.is_empty() {
+                        for line in n.body.lines() {
+                            text.push_str(&format!("> {line}\n"));
+                        }
+                    }
+                    text.push('\n');
+                }
+                text.push_str(
+                    "-- \nYou get these because you take part in these requests, or may review them. \
+                     Turn the e-mails off under Notifications in cfedit.\n",
+                );
+                let message = lettre::Message::builder()
+                    .from(from.clone())
+                    .to(to)
+                    .subject(subject)
+                    .header(lettre::message::header::ContentType::TEXT_PLAIN)
+                    .body(text)?;
+                match smtp.send(message).await {
+                    Ok(_) => {
+                        sent += 1;
+                        Ok(())
+                    }
+                    // Sent again next time, unless the server refused it
+                    // for good.
+                    Err(e) if e.is_permanent() => {
+                        tracing::warn!("e-mailing user {}: {e}", u.user_id);
+                        Ok(())
+                    }
+                    Err(e) => Err(e),
+                }
+            }
+        };
+        match outcome {
+            Ok(()) => {
+                sqlx::query(
+                    "UPDATE notification SET emailed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+                     WHERE user_id = ? AND id <= ? AND emailed_at IS NULL",
+                )
+                .bind(u.user_id)
+                .bind(last)
+                .execute(pool)
+                .await?;
+            }
+            Err(e) => {
+                tracing::warn!("e-mailing notifications: {e}");
+                // The server is likely down for everyone: try again later.
+                break;
+            }
+        }
+    }
+    Ok(sent)
+}
+
+/// Sends pending notifications every minute.
+pub fn spawn_mailer(pool: SqlitePool, mail: MailConfig, base_url: String) {
+    tokio::spawn(async move {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(60));
+        loop {
+            tick.tick().await;
+            match send_pending(&pool, &mail, &base_url).await {
+                Ok(0) => {}
+                Ok(n) => tracing::info!("e-mailed notifications to {n} user(s)"),
+                Err(e) => tracing::warn!("e-mailing notifications: {e}"),
+            }
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn excerpts_cut_long_comments() {
+        assert_eq!(excerpt("  short "), "short");
+        let long = "é".repeat(400);
+        let e = excerpt(&long);
+        assert_eq!(e.chars().count(), MAX_BODY + 1);
+        assert!(e.ends_with('…'));
+    }
+
+    #[test]
+    fn sentences_say_who_did_what() {
+        assert_eq!(
+            sentence("approve", "Bob", "Stone floor"),
+            "Bob approved “Stone floor”"
+        );
+        assert_eq!(sentence("commit", "Bob", "X"), "“X” was committed to git");
+    }
+}

@@ -262,7 +262,7 @@ A map reaches git only through a review request; one approval from someone other
 ### Request lifecycle
 
 - **Draft** → the author is still working in their private copy.
-- **Submitted** → reviewers for the path are notified. The request shows the copy's current version; if the author saves again, the request follows and any pending review starts over.
+- **Submitted** → reviewers for the path are notified (those whose grants let them review all its files). The request shows the copy's current version; if the author saves again, the request follows and any pending review starts over.
 - **Changes requested** → back to the author, who revises and resubmits.
 - **Approved** → one reviewer with `review` on the path approves the version they looked at (a save in between makes the approval fail). The author can never approve their own request. The copy is locked from then on. cfedit immediately commits to the checked-out branch, and pushes if that is enabled.
 - **Committed** → the commit is made; the request records the commit hash, and the private copy is deleted (see After the commit).
@@ -302,7 +302,7 @@ A request can also be rejected or withdrawn while Submitted. If the commit canno
 - **Header diff:** changed map attributes (`name`, `difficulty`, `region`, `reset_timeout`, exits) in a table.
 - **Text diff:** the raw file diff, always available.
 - **Validation report:** errors block approval (parse failure, unknown arch); warnings are shown (exit to a missing map, unreachable area, monster level far above `difficulty`).
-- **Threaded comments** anchored to a tile (x, y), an object, or a text line; resolved/unresolved state; email and in-app notifications.
+- **Threaded comments** anchored to a tile (x, y), an object, or a text line; resolved/unresolved state; in-app notifications, and e-mail (through `[mail]`'s SMTP server) of those still unread after a couple of minutes, one e-mail per user, only to an address an admin set or a provider verified.
 - **Try it:** one click adds the request to the reviewer's own sync profile so they can walk the map on their test server.
 
 ### Arch impact check
