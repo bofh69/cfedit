@@ -1,10 +1,16 @@
 <script lang="ts">
-  // The arch impact check of a request that changes an `.arc` file: the
-  // arches it removes or alters, and the files that use them, found in
-  // batches. Uses of a removed arch break; others change behaviour.
+  // The arch impact check of a request that changes an `.arc`, `.trs` or
+  // `.face` file: the arches, treasure lists, faces or animations it
+  // removes or alters, and the files that use them, found in batches. Uses
+  // of something removed break; others change behaviour. A map's row opens
+  // the map with the affected tiles marked.
   import { untrack } from "svelte";
+  import MapCanvas from "./MapCanvas.svelte";
   import {
+    mapView,
     requestImpact,
+    type ArchIndex,
+    type MapView,
     type AffectedArch,
     type ImpactRow,
     type Unnamed,
@@ -14,9 +20,11 @@
   let {
     id,
     version,
+    index,
     breaking = $bindable(0),
   }: {
     id: number;
+    index: ArchIndex | null;
     /** The version shown: the check runs again when it moves. */
     version: number | null;
     /** Files and copies that break, in all (an approval needs a reason). */
@@ -34,6 +42,33 @@
   let busy = $state(false);
   let error = $state<string | null>(null);
   let only = $state<"all" | "breaks" | "changes">("all");
+  /** A region to show alone ("" for all; "-" for maps without one). */
+  let region = $state("");
+  let sort = $state<"file" | "region" | "uses">("file");
+  /** The map shown with its affected tiles, and the row it is for. */
+  let open = $state<{ row: ImpactRow; map: MapView | null } | null>(null);
+
+  const KINDS: Record<AffectedArch["kind"], string> = {
+    arch: "arch",
+    treasure: "treasure list",
+    face: "face",
+    animation: "animation",
+  };
+
+  async function toggleMap(r: ImpactRow) {
+    if (open?.row.file === r.file) {
+      open = null;
+      return;
+    }
+    open = { row: r, map: null };
+    try {
+      const map = await mapView(r.file);
+      if (open?.row.file === r.file) open = { row: r, map };
+    } catch (e) {
+      error = (e as Error).message;
+      open = null;
+    }
+  }
 
   async function more(cursor: number, all = false) {
     busy = true;
@@ -69,18 +104,24 @@
     untrack(() => void more(0));
   });
 
+  const regions = $derived(
+    [...new Set(rows.map((r) => r.region ?? "-"))].sort(),
+  );
   const shown = $derived(
     [...rows]
       .filter((r) =>
         only === "all" ? true : only === "breaks" ? r.breaks : !r.breaks,
       )
-      .sort((a, b) =>
-        a.breaks !== b.breaks
-          ? a.breaks
-            ? -1
-            : 1
-          : a.file.localeCompare(b.file),
-      ),
+      .filter((r) => !region || (r.region ?? "-") === region)
+      .sort((a, b) => {
+        if (a.breaks !== b.breaks) return a.breaks ? -1 : 1;
+        if (sort === "uses" && a.count !== b.count) return b.count - a.count;
+        if (sort === "region") {
+          const c = (a.region ?? "~").localeCompare(b.region ?? "~");
+          if (c) return c;
+        }
+        return a.file.localeCompare(b.file);
+      }),
   );
   const breaks = $derived(rows.filter((r) => r.breaks).length);
 
@@ -109,20 +150,25 @@
 <section class="impact" aria-labelledby={`impact-${id}`}>
   <h3 id={`impact-${id}`}>Arch impact</h3>
   {#if !loaded && busy}
-    <p class="muted">Looking for uses of the changed arches…</p>
+    <p class="muted">Looking for uses of what changed…</p>
   {:else if loaded && affected.length === 0}
     <p class="muted">
-      No arch is removed or changed, so nothing else is affected.
+      Nothing it defines is removed or changed, so nothing else is affected.
     </p>
   {:else if loaded}
     <ul class="affected">
-      {#each affected as a (a.name)}
+      {#each affected as a (`${a.kind} ${a.name}`)}
         <li>
-          <code>{a.name}</code>
+          {#if a.kind !== "arch"}<span class="muted">{KINDS[a.kind]}</span>
+          {/if}<code>{a.name}</code>
           {#if a.removed}
             <span class="bad">removed or renamed</span>
           {:else}
-            <span class="muted">changed: {a.attributes?.join(", ")}</span>
+            <span class="muted">
+              changed{a.attributes?.length
+                ? `: ${a.attributes.join(", ")}`
+                : ""}
+            </span>
           {/if}
         </li>
       {/each}
@@ -130,8 +176,8 @@
     {#if breaking > 0}
       <p class="warn-box">
         {plural(breaking, "file or copy", "files or copies")}
-        {breaking === 1 ? "uses" : "use"} arches it removes: they break. Approving
-        needs a reason, which goes into the commit message.
+        {breaking === 1 ? "uses" : "use"} what it removes: they break. Approving needs
+        a reason, which goes into the commit message.
       </p>
     {/if}
     <div class="row">
@@ -149,13 +195,34 @@
             <option value="changes">changes behaviour</option>
           </select>
         </label>
+        {#if regions.length > 1}
+          <label>
+            Region
+            <select bind:value={region}>
+              <option value="">all</option>
+              {#each regions as g (g)}
+                <option value={g}>{g === "-" ? "(none)" : g}</option>
+              {/each}
+            </select>
+          </label>
+        {/if}
+        <label>
+          Sort by
+          <select bind:value={sort}>
+            <option value="file">file</option>
+            <option value="region">region</option>
+            <option value="uses">uses</option>
+          </select>
+        </label>
       {/if}
     </div>
     {#if shown.length}
       <table>
         <thead>
           <tr>
-            <th>File</th><th></th><th>Arches</th><th>Uses</th><th>Where</th>
+            <th>File</th><th></th><th>Region</th><th>Uses of</th><th>
+              Uses
+            </th><th>Where</th>
           </tr>
         </thead>
         <tbody>
@@ -169,10 +236,42 @@
                     changes behaviour
                   </span>{/if}
               </td>
-              <td>{r.arches.join(", ")}</td>
+              <td>{r.region ?? ""}</td>
+              <td>{r.names.join(", ")}</td>
               <td>{r.count}</td>
-              <td class="muted">{places(r)}</td>
+              <td class="muted">
+                {places(r)}
+                {#if r.tiles}
+                  <button
+                    class="small"
+                    aria-expanded={open?.row.file === r.file}
+                    onclick={() => toggleMap(r)}
+                  >
+                    {open?.row.file === r.file ? "Hide" : "Show"}
+                  </button>
+                {/if}
+              </td>
             </tr>
+            {#if open?.row.file === r.file}
+              <tr>
+                <td colspan="6">
+                  {#if open.map}
+                    <MapCanvas
+                      map={open.map}
+                      {index}
+                      path={r.file}
+                      label={`${r.file}, with the tiles that use what changed marked.`}
+                      marks={(r.tiles ?? []).map(([x, y]) => ({ x, y }))}
+                      focus={r.tiles?.[0]
+                        ? { x: r.tiles[0][0], y: r.tiles[0][1] }
+                        : null}
+                    />
+                  {:else}
+                    <p class="muted">Loading the map…</p>
+                  {/if}
+                </td>
+              </tr>
+            {/if}
           {/each}
         </tbody>
       </table>
@@ -210,6 +309,11 @@
   .affected {
     margin: 0 0 8px;
     padding-left: 20px;
+  }
+  .small {
+    margin-left: 6px;
+    font-size: 12px;
+    padding: 0 6px;
   }
   .bad {
     color: #cf222e;

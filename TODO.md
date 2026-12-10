@@ -4,12 +4,11 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
 ## Review and commit
 
-- [ ] The arch impact check, the rest of it: changes to `.face` files
-      (faces and animations) and `.trs` files (treasure lists) through the
-      arches that use them; extra read-only scan sources; the reverse index
+- [ ] The arch impact check, the rest of it: maps that use an arch
+      through its changed face, animation or treasure list (now only the
+      arch is listed); extra read-only scan sources; the reverse index
       *arch → (file, tiles)* for speed; the scan position saved with the
-      request; sorting and filtering by region; a map render with the
-      affected tiles highlighted.
+      request.
 - [ ] Requests with several files (a new map with the `.arc` and `.png`
       files it needs, even across repositories), committed together.
 - [ ] Notifications of new requests, reviews and comments: in the app,

@@ -671,7 +671,7 @@ Object dagger\nface dagger.111\nend\n\
 Object axe\nface axe.111\nend\n";
     const ARMOURY: &str = "arch map\nname Armoury\nwidth 4\nheight 2\nend\n\
 arch dagger\nx 1\ny 1\nend\n\
-arch chest\nx 3\ny 0\narch sword\nend\nend\n";
+arch chest\nx 3\ny 0\nrandomitems w\narch sword\nend\nend\n";
     let w = setup().await;
     make_reviewer(&w).await;
     commit_file(&w.repo(), "arch/weapons.arc", ARCS, "Weapons");
@@ -710,8 +710,8 @@ arch chest\nx 3\ny 0\narch sword\nend\nend\n";
     assert_eq!(
         i["affected"],
         json!([
-            { "name": "dagger", "removed": true },
-            { "name": "sword", "removed": false, "attributes": ["dam"] },
+            { "kind": "arch", "name": "dagger", "removed": true },
+            { "kind": "arch", "name": "sword", "removed": false, "attributes": ["dam"] },
         ])
     );
     assert_eq!(
@@ -719,7 +719,7 @@ arch chest\nx 3\ny 0\narch sword\nend\nend\n";
         json!([{
             "file": "maps/test/armoury",
             "breaks": true,
-            "arches": ["dagger", "sword"],
+            "names": ["dagger", "sword"],
             "count": 2,
             "tiles": [[1, 1], [3, 0]],
         }])
@@ -744,6 +744,41 @@ arch chest\nx 3\ny 0\narch sword\nend\nend\n";
     assert!(
         message.contains("It removes arches that other files still use: The armoury is next."),
         "{message}"
+    );
+
+    // A treasure list removed: the chest that uses it breaks.
+    let r = w
+        .alice
+        .post(
+            &w.app,
+            "/api/v1/copies",
+            json!({ "path": "maps/treasure/weapons.trs" }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let copy = r.json()["id"].as_i64().unwrap();
+    let r = save(&w, &w.alice, copy, 1, "treasure arms\narch axe\nend\n").await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let id = submit(&w, copy).await["id"].as_i64().unwrap();
+    let r = w
+        .bob
+        .get(&w.app, &format!("/api/v1/requests/{id}/impact"))
+        .await;
+    let i = r.json();
+    assert_eq!(
+        i["affected"],
+        json!([{ "kind": "treasure", "name": "w", "removed": true }])
+    );
+    assert_eq!(i["rows"][0]["file"], "maps/test/armoury");
+    assert_eq!(i["rows"][0]["names"], json!(["w (treasure list)"]));
+    assert_eq!(i["rows"][0]["tiles"], json!([[3, 0]]));
+    let r = review(&w, &w.bob, id, json!({ "action": "approve", "version": 2 })).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    assert!(
+        r.body
+            .contains("It removes treasure lists that 1 file still uses"),
+        "{}",
+        r.body
     );
 }
 

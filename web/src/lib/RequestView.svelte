@@ -481,8 +481,8 @@
       />
     {/if}
 
-    {#if d.path.endsWith(".arc") && d.origin}
-      <ImpactView {id} version={d.version} bind:breaking />
+    {#if [".arc", ".trs", ".face"].some((e) => d.path.endsWith(e)) && d.origin}
+      <ImpactView {id} version={d.version} {index} bind:breaking />
     {/if}
 
     <h3>Conversation</h3>

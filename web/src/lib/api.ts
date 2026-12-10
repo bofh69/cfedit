@@ -862,8 +862,9 @@ export async function reviewRequest(
   ).json() as Promise<RequestDetail>;
 }
 
-/** An arch that a change to an `.arc` file removes or alters. */
+/** What a change to an `.arc`, `.trs` or `.face` file removes or alters. */
 export interface AffectedArch {
+  kind: "arch" | "treasure" | "face" | "animation";
   name: string;
   /** Gone (removed or renamed): its uses break. */
   removed: boolean;
@@ -876,8 +877,12 @@ export interface ImpactRow {
   file: string;
   /** It uses a removed arch. */
   breaks: boolean;
-  arches: string[];
+  /** What it uses: arch names, others with their kind, such as
+   * `orc (treasure list)`. */
+  names: string[];
   count: number;
+  /** On a map: its region, when set. */
+  region?: string;
   /** On a map: the tiles, `[x, y]`. */
   tiles?: [number, number][];
   /** Elsewhere: line numbers, from 1. */

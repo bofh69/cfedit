@@ -1,14 +1,21 @@
-//! The arch impact check: what a change to an `.arc` file does to the
-//! files that use its arches.
+//! The arch impact check: what a change to an `.arc`, `.trs` or `.face`
+//! file does to the files that use what it defines.
 //!
-//! An arch is affected when the change removes it (or renames it, which
-//! looks the same) or changes its attributes, a `More` part's included.
-//! Uses are `arch NAME` objects on maps (with their tiles, inventories
-//! counted on the tile of what holds them), and lines naming the arch in
-//! other files: `arch` in treasure lists and arch inventories,
-//! `other_arch`, `def_arch` in artifacts, and the `arch` lists of
-//! formulae. A use of a removed arch *breaks*; a use of a changed one
+//! What can be affected: arches (`.arc`: `Object` blocks, a `More` part's
+//! changes counting for its head), treasure lists (`.trs`: `treasure` and
+//! `treasureone` lists), faces and animations (`.face`: `face … end` and
+//! `animation … mina` blocks). Each is removed (or renamed, which looks
+//! the same) or changed; changes to comments and blank lines are not
+//! changes. A use of a removed one *breaks*; a use of a changed one
 //! *changes behaviour*.
+//!
+//! Uses on maps are objects (with their tiles, inventories counted on the
+//! tile of what holds them): their arch, and their `other_arch`,
+//! `randomitems`, `face` and `animation`. In other files they are lines:
+//! `arch`, `other_arch` and `def_arch` (and the `arch` lists of formulae)
+//! name arches; `randomitems` and a treasure list's `list` name lists;
+//! `face`, `animation` (in arches), `smoothface` and an animation's frames
+//! name faces and animations.
 //!
 //! Files are found with `git grep` at each repository's head, then read
 //! and parsed in batches, so the reviewer sees the first results at once
@@ -16,13 +23,11 @@
 
 use crate::access::{Access, Permission};
 use crate::api::{ApiResult, SharedState};
+use cf_formats::treasure::{TreasureFile, TreasureItem};
 use cf_formats::{Document, Field, FileKind, Item, Object};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
-
-/// Keys whose values name arches, in files other than maps.
-const REF_KEYS: &[&str] = &["arch", "other_arch", "def_arch"];
 
 /// Tiles and lines listed per file; the count says how many there are.
 const MAX_PLACES: usize = 200;
@@ -30,9 +35,44 @@ const MAX_PLACES: usize = 200;
 /// Files read with one `git cat-file`.
 const CHUNK: usize = 64;
 
-/// An arch the change removes or alters.
+/// What a name names.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Arch,
+    Treasure,
+    Face,
+    Animation,
+}
+
+impl Kind {
+    /// What the kind is called after a name, in the list of uses.
+    fn label(self, name: &str) -> String {
+        match self {
+            Kind::Arch => name.to_string(),
+            Kind::Treasure => format!("{name} (treasure list)"),
+            Kind::Face => format!("{name} (face)"),
+            Kind::Animation => format!("{name} (animation)"),
+        }
+    }
+}
+
+/// Keys whose values name something, in files other than maps and
+/// `.face` files, and what they name.
+fn key_kind(key: &str) -> Option<Kind> {
+    match key {
+        "arch" | "other_arch" | "def_arch" => Some(Kind::Arch),
+        "randomitems" | "list" => Some(Kind::Treasure),
+        "face" => Some(Kind::Face),
+        "animation" => Some(Kind::Animation),
+        _ => None,
+    }
+}
+
+/// Something the change removes or alters.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct Affected {
+    pub kind: Kind,
     pub name: String,
     /// Gone from the file (removed or renamed): its uses break.
     pub removed: bool,
@@ -108,7 +148,7 @@ fn changed_keys(a: &[(String, String)], b: &[(String, String)], out: &mut BTreeS
 
 /// The arches removed or changed from `old` to `new` (both `.arc` text).
 /// Text that does not parse gives nothing: the checks report it.
-pub fn affected(old: &str, new: &str) -> Vec<Affected> {
+fn affected_arches(old: &str, new: &str) -> Vec<Affected> {
     let (Ok(a), Ok(b)) = (
         cf_formats::parse_as(old, FileKind::Arch),
         cf_formats::parse_as(new, FileKind::Arch),
@@ -120,6 +160,7 @@ pub fn affected(old: &str, new: &str) -> Vec<Affected> {
     for (name, parts) in &before {
         match after.get(name) {
             None => out.push(Affected {
+                kind: Kind::Arch,
                 name: name.clone(),
                 removed: true,
                 attributes: Vec::new(),
@@ -133,6 +174,7 @@ pub fn affected(old: &str, new: &str) -> Vec<Affected> {
                     keys.insert("More".into());
                 }
                 out.push(Affected {
+                    kind: Kind::Arch,
                     name: name.clone(),
                     removed: false,
                     attributes: keys.into_iter().collect(),
@@ -144,13 +186,153 @@ pub fn affected(old: &str, new: &str) -> Vec<Affected> {
     out
 }
 
-/// What one file uses of the affected arches.
+/// The lines that matter: no comments, blank lines or indentation.
+fn significant(text: &str) -> Vec<String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(str::to_string)
+        .collect()
+}
+
+/// Named blocks, each as its significant lines, compared: what is gone
+/// and what changed.
+fn compare(
+    before: &BTreeMap<(Kind, String), Vec<String>>,
+    after: &BTreeMap<(Kind, String), Vec<String>>,
+) -> Vec<Affected> {
+    let mut out = Vec::new();
+    for ((kind, name), lines) in before {
+        let now = after.get(&(*kind, name.clone()));
+        if now == Some(lines) {
+            continue;
+        }
+        out.push(Affected {
+            kind: *kind,
+            name: name.clone(),
+            removed: now.is_none(),
+            attributes: Vec::new(),
+        });
+    }
+    out
+}
+
+/// The treasure lists of a `.trs` file; `None` when it does not parse.
+fn treasure_lists(text: &str) -> Option<BTreeMap<(Kind, String), Vec<String>>> {
+    let f = TreasureFile::parse(text).ok()?;
+    let mut out = BTreeMap::new();
+    for l in f.lists() {
+        let alone = TreasureFile {
+            items: vec![TreasureItem::List(l.clone())],
+        };
+        out.entry((Kind::Treasure, l.name.clone()))
+            .or_insert_with(|| significant(&alone.to_text()));
+    }
+    Some(out)
+}
+
+/// The faces and animations of a `.face` file.
+fn face_blocks(text: &str) -> BTreeMap<(Kind, String), Vec<String>> {
+    let mut out: BTreeMap<(Kind, String), Vec<String>> = BTreeMap::new();
+    let mut open: Option<((Kind, String), &str)> = None;
+    for line in significant(text) {
+        match &open {
+            None => {
+                let (key, name) = line.split_once(char::is_whitespace).unwrap_or((&line, ""));
+                let block = match key {
+                    "face" => Some((Kind::Face, "end")),
+                    "animation" => Some((Kind::Animation, "mina")),
+                    _ => None,
+                };
+                if let Some((kind, end)) = block {
+                    let id = (kind, name.trim().to_string());
+                    out.entry(id.clone()).or_default();
+                    open = Some((id, end));
+                }
+            }
+            Some((id, end)) => {
+                if line == *end {
+                    open = None;
+                } else if let Some(b) = out.get_mut(id) {
+                    b.push(line);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// What the file at `path` defines, for messages.
+pub fn defines(path: &str) -> &'static str {
+    if path.ends_with(".trs") {
+        "treasure lists"
+    } else if path.ends_with(".face") {
+        "faces or animations"
+    } else {
+        "arches"
+    }
+}
+
+/// Whether the check looks at changes to the file at `path`.
+pub fn checks(path: &str) -> bool {
+    [".arc", ".trs", ".face"].iter().any(|e| path.ends_with(e))
+}
+
+/// What a change to the file at `path` removes or alters, from `old` to
+/// `new`; `None` for files the check does not look at.
+pub fn affected(path: &str, old: &str, new: &str) -> Option<Vec<Affected>> {
+    let ext = path.rsplit_once('.').map(|(_, e)| e)?;
+    Some(match ext {
+        "arc" => affected_arches(old, new),
+        "trs" => match (treasure_lists(old), treasure_lists(new)) {
+            (Some(a), Some(b)) => compare(&a, &b),
+            _ => Vec::new(),
+        },
+        "face" => compare(&face_blocks(old), &face_blocks(new)),
+        _ => return None,
+    })
+}
+
+/// What the scan looks for: each name of each kind, and whether it is
+/// gone.
+pub struct Wanted {
+    removed: BTreeMap<(Kind, String), bool>,
+}
+
+impl Wanted {
+    pub fn new(affected: &[Affected]) -> Self {
+        Wanted {
+            removed: affected
+                .iter()
+                .map(|a| ((a.kind, a.name.clone()), a.removed))
+                .collect(),
+        }
+    }
+
+    fn get(&self, kind: Kind, name: &str) -> Option<bool> {
+        self.removed.get(&(kind, name.to_string())).copied()
+    }
+
+    /// The names, for `git grep`.
+    fn words(&self) -> BTreeSet<String> {
+        self.removed.keys().map(|(_, n)| n.clone()).collect()
+    }
+}
+
+/// What one file uses of what is affected.
 #[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
 pub struct Uses {
-    /// The arches it uses, by name.
-    pub arches: BTreeSet<String>,
+    /// What it uses: arch names, and other kinds with theirs, such as
+    /// `orc (treasure list)`.
+    pub names: BTreeSet<String>,
     /// How many uses.
     pub count: usize,
+    /// It uses something removed.
+    #[serde(skip)]
+    pub breaks: bool,
+    /// On a map: its `region`, when set.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub region: Option<String>,
     /// On a map: the tiles (x, y), each once, at most [`MAX_PLACES`].
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub tiles: Vec<(i64, i64)>,
@@ -160,34 +342,74 @@ pub struct Uses {
 }
 
 impl Uses {
-    fn add(&mut self, name: &str) {
-        self.arches.insert(name.to_string());
+    /// Counts `name` of `kind` when wanted; returns whether it was.
+    fn add(&mut self, wanted: &Wanted, kind: Kind, name: &str) -> bool {
+        let Some(removed) = wanted.get(kind, name) else {
+            return false;
+        };
+        self.names.insert(kind.label(name));
         self.count += 1;
+        self.breaks |= removed;
+        true
     }
 }
 
-fn map_uses(o: &Object, tile: (i64, i64), names: &BTreeSet<String>, out: &mut Uses) {
-    let mut used = false;
-    if names.contains(&o.name) {
-        out.add(&o.name);
-        used = true;
-    }
-    if let Some(other) = o.attr("other_arch").map(str::trim)
-        && names.contains(other)
-    {
-        out.add(other);
-        used = true;
+/// What an object on a map uses: its arch, and attributes naming others.
+const MAP_KEYS: &[(&str, Kind)] = &[
+    ("other_arch", Kind::Arch),
+    ("randomitems", Kind::Treasure),
+    ("face", Kind::Face),
+    ("animation", Kind::Animation),
+];
+
+fn map_uses(o: &Object, tile: (i64, i64), wanted: &Wanted, out: &mut Uses) {
+    let mut used = out.add(wanted, Kind::Arch, &o.name);
+    for (key, kind) in MAP_KEYS {
+        if let Some(v) = o.attr(key) {
+            used |= out.add(wanted, *kind, v.trim());
+        }
     }
     if used && out.tiles.len() < MAX_PLACES && !out.tiles.contains(&tile) {
         out.tiles.push(tile);
     }
     for i in o.inventory() {
-        map_uses(i, tile, names, out);
+        map_uses(i, tile, wanted, out);
     }
 }
 
-/// The uses of `names` in a file's text, or `None` when it has none.
-pub fn uses_in(text: &str, names: &BTreeSet<String>) -> Option<Uses> {
+/// The uses in a `.face` file: animation frames and `smoothface`. Its
+/// `face` and `animation` lines define, not use.
+fn face_file_uses(text: &str, wanted: &Wanted, out: &mut Uses) {
+    let mut in_animation = false;
+    for (n, line) in text.lines().enumerate() {
+        let line = line.trim();
+        let (key, value) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+        let used = if in_animation {
+            if line == "mina" {
+                in_animation = false;
+                false
+            } else if key == "facings" {
+                false
+            } else {
+                out.add(wanted, Kind::Face, line)
+            }
+        } else if key == "animation" {
+            in_animation = true;
+            false
+        } else if key == "smoothface" {
+            out.add(wanted, Kind::Face, value.trim())
+        } else {
+            false
+        };
+        if used && out.lines.len() < MAX_PLACES {
+            out.lines.push(n + 1);
+        }
+    }
+}
+
+/// The uses of what is `wanted` in the text of the file at `path`, or
+/// `None` when it has none.
+pub fn uses_in(path: &str, text: &str, wanted: &Wanted) -> Option<Uses> {
     let mut out = Uses::default();
     let map = if text.starts_with("arch map") {
         cf_formats::parse(text).ok().flatten()
@@ -197,26 +419,26 @@ pub fn uses_in(text: &str, names: &BTreeSet<String>) -> Option<Uses> {
     if let Some(doc) = map {
         for (k, o) in doc.objects().enumerate() {
             if k == 0 && o.name == "map" {
+                out.region = o.attr("region").map(|r| r.trim().to_string());
                 continue;
             }
             let tile = (o.int_attr("x", 0), o.int_attr("y", 0));
-            map_uses(o, tile, names, &mut out);
+            map_uses(o, tile, wanted, &mut out);
         }
+    } else if path.ends_with(".face") {
+        face_file_uses(text, wanted, &mut out);
     } else {
         for (n, line) in text.lines().enumerate() {
             let Some((key, value)) = line.trim().split_once(char::is_whitespace) else {
                 continue;
             };
-            if !REF_KEYS.contains(&key) {
+            let Some(kind) = key_kind(key) else {
                 continue;
-            }
+            };
             let mut used = false;
             // Formulae list several: `arch a,b,c`.
             for name in value.split(',').map(str::trim) {
-                if names.contains(name) {
-                    out.add(name);
-                    used = true;
-                }
+                used |= out.add(wanted, kind, name);
             }
             if used && out.lines.len() < MAX_PLACES {
                 out.lines.push(n + 1);
@@ -226,11 +448,11 @@ pub fn uses_in(text: &str, names: &BTreeSet<String>) -> Option<Uses> {
     (out.count > 0).then_some(out)
 }
 
-/// A file that uses affected arches.
+/// A file that uses what is affected.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct Row {
     pub file: String,
-    /// It uses a removed arch.
+    /// It uses something removed.
     pub breaks: bool,
     #[serde(flatten)]
     pub uses: Uses,
@@ -308,7 +530,7 @@ async fn candidates(
     Ok(out)
 }
 
-/// Checks the files that mention `affected` arches, from `cursor` on,
+/// Checks the files that mention `affected` names, from `cursor` on,
 /// until `limits` (or to the end without them). The reviewer's `access`
 /// decides which files are named.
 pub async fn scan(
@@ -319,13 +541,8 @@ pub async fn scan(
     cursor: usize,
     limits: Option<Limits>,
 ) -> ApiResult<Batch> {
-    let names: BTreeSet<String> = affected.iter().map(|a| a.name.clone()).collect();
-    let removed: BTreeSet<&str> = affected
-        .iter()
-        .filter(|a| a.removed)
-        .map(|a| a.name.as_str())
-        .collect();
-    let mut files = candidates(state, &names).await?;
+    let wanted = Wanted::new(affected);
+    let mut files = candidates(state, &wanted.words()).await?;
     // The changed file itself counts as proposed: its own references to an
     // arch it removes break.
     files.retain(|(k, rel, _)| format!("{}/{rel}", state.repositories[*k].mount) != own.path);
@@ -336,7 +553,7 @@ pub async fn scan(
     let started = Instant::now();
     let mut pos = cursor.min(batch.total);
     let record = |file: String, uses: Uses, batch: &mut Batch| {
-        let breaks = uses.arches.iter().any(|a| removed.contains(a.as_str()));
+        let breaks = uses.breaks;
         if access.can(&file, Permission::Read) {
             batch.rows.push(Row { file, breaks, uses });
         } else {
@@ -344,7 +561,7 @@ pub async fn scan(
         }
     };
     if pos == 0 {
-        if let Some(uses) = uses_in(own.text, &names) {
+        if let Some(uses) = uses_in(own.path, own.text, &wanted) {
             record(own.path.to_string(), uses, &mut batch);
         }
         pos = 1;
@@ -369,7 +586,7 @@ pub async fn scan(
                 let Some(text) = bytes.and_then(|b| String::from_utf8(b).ok()) else {
                     continue;
                 };
-                if let Some(uses) = uses_in(&text, &names) {
+                if let Some(uses) = uses_in(rel, &text, &wanted) {
                     record(format!("{}/{rel}", repo.mount), uses, &mut batch);
                 }
             }
@@ -389,20 +606,20 @@ pub async fn in_copies(
     affected: &[Affected],
     own_copy: Option<i64>,
 ) -> ApiResult<Unnamed> {
-    let names: BTreeSet<String> = affected.iter().map(|a| a.name.clone()).collect();
+    let wanted = Wanted::new(affected);
     let mut out = Unnamed::default();
-    if names.is_empty() {
+    if affected.is_empty() {
         return Ok(out);
     }
-    let copies: Vec<(i64, String)> = sqlx::query_as(
-        "SELECT c.id, v.blob_sha256 FROM copy c
+    let copies: Vec<(i64, String, String)> = sqlx::query_as(
+        "SELECT c.id, c.path, v.blob_sha256 FROM copy c
          JOIN copy_version v ON v.copy_id = c.id
          WHERE c.state != 'committed'
            AND v.number = (SELECT MAX(number) FROM copy_version WHERE copy_id = c.id)",
     )
     .fetch_all(&state.store.pool)
     .await?;
-    for (id, blob) in copies {
+    for (id, path, blob) in copies {
         if Some(id) == own_copy {
             continue;
         }
@@ -412,12 +629,8 @@ pub async fn in_copies(
         let Ok(text) = String::from_utf8(bytes) else {
             continue;
         };
-        if let Some(uses) = uses_in(&text, &names) {
-            out.add(
-                uses.arches
-                    .iter()
-                    .any(|a| affected.iter().any(|x| x.removed && &x.name == a)),
-            );
+        if let Some(uses) = uses_in(&path, &text, &wanted) {
+            out.add(uses.breaks);
         }
     }
     Ok(out)
@@ -431,8 +644,31 @@ mod tests {
 Object dagger\nface dagger.111\nend\n\
 Object big\nface big.111\nend\nMore\nObject big_2\nx 1\nend\n";
 
-    fn set(names: &[&str]) -> BTreeSet<String> {
-        names.iter().map(|s| s.to_string()).collect()
+    fn arch(name: &str, removed: bool) -> Affected {
+        Affected {
+            kind: Kind::Arch,
+            name: name.into(),
+            removed,
+            attributes: vec![],
+        }
+    }
+
+    fn wanted(list: &[(Kind, &str, bool)]) -> Wanted {
+        Wanted::new(
+            &list
+                .iter()
+                .map(|(kind, name, removed)| Affected {
+                    kind: *kind,
+                    name: name.to_string(),
+                    removed: *removed,
+                    attributes: vec![],
+                })
+                .collect::<Vec<_>>(),
+        )
+    }
+
+    fn names(list: &[&str]) -> BTreeSet<String> {
+        list.iter().map(|s| s.to_string()).collect()
     }
 
     #[test]
@@ -440,59 +676,134 @@ Object big\nface big.111\nend\nMore\nObject big_2\nx 1\nend\n";
         let new = "Object sword\nface sword.111\ndam 6\nend\n\
 Object big\nface big.111\nend\nMore\nObject big_2\nx 1\nmove_block all\nend\n\
 Object axe\nend\n";
-        let found = affected(OLD, new);
+        let mut big = arch("big", false);
+        big.attributes = vec!["move_block".into()];
+        let mut sword = arch("sword", false);
+        sword.attributes = vec!["dam".into()];
         assert_eq!(
-            found,
-            vec![
-                Affected {
-                    name: "big".into(),
-                    removed: false,
-                    attributes: vec!["move_block".into()],
-                },
-                Affected {
-                    name: "dagger".into(),
-                    removed: true,
-                    attributes: vec![],
-                },
-                Affected {
-                    name: "sword".into(),
-                    removed: false,
-                    attributes: vec!["dam".into()],
-                },
-            ]
+            affected("a/w.arc", OLD, new),
+            Some(vec![big, arch("dagger", true), sword])
         );
         // Only comments or order changed: nothing.
         let moved = "# Weapons\nObject dagger\nface dagger.111\nend\n\
 Object sword\nface sword.111\ndam 4\nend\n\
 Object big\nface big.111\nend\nMore\nObject big_2\nx 1\nend\n";
-        assert!(affected(OLD, moved).is_empty());
+        assert_eq!(affected("a/w.arc", OLD, moved), Some(vec![]));
+        // Other files are not checked.
+        assert_eq!(affected("maps/a", OLD, moved), None);
     }
 
     #[test]
-    fn uses_on_maps_have_tiles() {
-        let map = "arch map\nwidth 4\nheight 4\nend\n\
+    fn removed_and_changed_treasure_lists_are_found() {
+        let old = "treasure orc\n\tarch bow\n\t\tchance 30\nend\n\
+treasureone coins\n\tarch silvercoin\nend\n\
+treasure rat\n\tlist coins\nend\n";
+        let new = "# Orcs\ntreasure orc\n    arch bow\n        chance 30\nend\n\
+treasureone coins\n\tarch goldcoin\nend\n";
+        let found = affected("t/a.trs", old, new).unwrap();
+        let got: Vec<_> = found
+            .iter()
+            .map(|a| (a.kind, a.name.as_str(), a.removed))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (Kind::Treasure, "coins", false),
+                (Kind::Treasure, "rat", true)
+            ]
+        );
+    }
+
+    #[test]
+    fn removed_and_changed_faces_and_animations_are_found() {
+        let old = "face titan.111\nmagicmap red\nend\n\
+animation titan\ntitan.111\ntitan.112\nmina\n\
+face old.111\nend\n";
+        let new = "face titan.111\nmagicmap blue\nend\n\
+animation titan\ntitan.111\ntitan.112\nmina\n";
+        let found = affected("m/t.face", old, new).unwrap();
+        let got: Vec<_> = found
+            .iter()
+            .map(|a| (a.kind, a.name.as_str(), a.removed))
+            .collect();
+        assert_eq!(
+            got,
+            vec![
+                (Kind::Face, "old.111", true),
+                (Kind::Face, "titan.111", false)
+            ]
+        );
+    }
+
+    #[test]
+    fn uses_on_maps_have_tiles_and_the_region() {
+        let map = "arch map\nwidth 4\nheight 4\nregion scorn\nend\n\
 arch grass\nx 1\ny 2\nend\n\
 arch chest\nx 1\ny 2\narch dagger\nend\nend\n\
 arch dagger\nx 3\ny 0\nend\n\
-arch altar\nx 0\ny 0\nother_arch sword\nend\n";
-        let u = uses_in(map, &set(&["dagger", "sword"])).unwrap();
-        assert_eq!(u.arches, set(&["dagger", "sword"]));
-        assert_eq!(u.count, 3);
-        assert_eq!(u.tiles, vec![(1, 2), (3, 0), (0, 0)]);
-        assert!(uses_in(map, &set(&["axe"])).is_none());
+arch altar\nx 0\ny 0\nother_arch sword\nend\n\
+arch orc\nx 2\ny 2\nrandomitems orc\nface orc.112\nend\n";
+        let w = wanted(&[
+            (Kind::Arch, "dagger", false),
+            (Kind::Arch, "sword", true),
+            (Kind::Treasure, "orc", false),
+            (Kind::Face, "orc.112", false),
+        ]);
+        let u = uses_in("maps/a", map, &w).unwrap();
+        assert_eq!(
+            u.names,
+            names(&["dagger", "orc (treasure list)", "orc.112 (face)", "sword"])
+        );
+        assert_eq!(u.count, 5);
+        assert!(u.breaks);
+        assert_eq!(u.region.as_deref(), Some("scorn"));
+        assert_eq!(u.tiles, vec![(1, 2), (3, 0), (0, 0), (2, 2)]);
+        // The arch orc is not the treasure list orc.
+        assert!(uses_in("maps/a", map, &wanted(&[(Kind::Arch, "axe", true)])).is_none());
         // A name that only starts like a used one is not a use.
-        assert!(uses_in(map, &set(&["dag"])).is_none());
+        assert!(uses_in("maps/a", map, &wanted(&[(Kind::Arch, "dag", true)])).is_none());
     }
 
     #[test]
     fn uses_elsewhere_have_lines() {
-        let treasure = "treasure weapons\narch dagger\nchance 10\nmore\narch sword\nend\n";
-        let u = uses_in(treasure, &set(&["dagger"])).unwrap();
-        assert_eq!((u.count, u.lines.clone()), (1, vec![2]));
+        let treasure = "treasure weapons\narch dagger\nchance 10\nmore\nlist coins\nend\n";
+        let w = wanted(&[
+            (Kind::Arch, "dagger", false),
+            (Kind::Treasure, "coins", true),
+        ]);
+        let u = uses_in("t/w.trs", treasure, &w).unwrap();
+        assert_eq!((u.count, u.lines.clone(), u.breaks), (2, vec![2, 5], true));
         let formula = "Object recipe\narch dagger, sword\nend\n";
-        let u = uses_in(formula, &set(&["dagger", "sword"])).unwrap();
-        assert_eq!((u.count, u.lines), (2, vec![2]));
+        let w = wanted(&[(Kind::Arch, "dagger", false), (Kind::Arch, "sword", false)]);
+        let u = uses_in("f/formulae", formula, &w).unwrap();
+        assert_eq!((u.count, u.lines, u.breaks), (2, vec![2], false));
         // Defining an arch is not using it.
-        assert!(uses_in("Object dagger\nend\n", &set(&["dagger"])).is_none());
+        let w = wanted(&[(Kind::Arch, "dagger", true)]);
+        assert!(uses_in("a/d.arc", "Object dagger\nend\n", &w).is_none());
+        // An arch's face and animation are uses.
+        let w = wanted(&[
+            (Kind::Face, "titan.111", true),
+            (Kind::Animation, "titan", false),
+        ]);
+        let u = uses_in(
+            "a/t.arc",
+            "Object titan\nface titan.111\nanimation titan\nend\n",
+            &w,
+        )
+        .unwrap();
+        assert_eq!((u.count, u.lines), (2, vec![2, 3]));
+    }
+
+    #[test]
+    fn uses_in_face_files_are_frames_and_smoothfaces() {
+        let text = "face grass.111\nsmoothface grass_S.111\nend\n\
+animation flame\nfacings 2\nflame.111\ngrass_S.111\nmina\n";
+        let w = wanted(&[
+            (Kind::Face, "grass_S.111", true),
+            (Kind::Face, "grass.111", true),
+        ]);
+        let u = uses_in("f/g.face", text, &w).unwrap();
+        // Its own `face grass.111` defines it.
+        assert_eq!((u.count, u.lines), (2, vec![2, 7]));
     }
 }

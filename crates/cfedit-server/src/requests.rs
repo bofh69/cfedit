@@ -21,9 +21,10 @@
 //! can try again; when the file changed in git meanwhile it goes back to
 //! the author.
 //!
-//! A request that changes an `.arc` file has the arch impact check
-//! ([`crate::impact`]): approving one that removes arches still used needs
-//! the reviewer's reason, which goes into the commit message.
+//! A request that changes an `.arc`, `.trs` or `.face` file has the arch
+//! impact check ([`crate::impact`]): approving one that removes what files
+//! still use needs the reviewer's reason, which goes into the commit
+//! message.
 
 use crate::access::{Access, Permission};
 use crate::api::{ApiError, ApiResult, SharedState, resolve};
@@ -249,23 +250,22 @@ async fn problems(state: &SharedState, r: &RequestRow, bytes: &[u8]) -> Vec<Prob
     .await
 }
 
-/// For a request that changes an `.arc` file: the arches it removes or
-/// changes, and the proposed text. `None` for other files, and for a new
-/// file (nothing can use its arches yet).
+/// For a request that changes an `.arc`, `.trs` or `.face` file: what it
+/// removes or changes, and the proposed text. `None` for other files, and
+/// for a new file (nothing can use what it defines yet).
 async fn arch_change(
     state: &SharedState,
     r: &RequestRow,
     s: &Shown,
 ) -> ApiResult<Option<(Vec<Affected>, String)>> {
-    if !r.path.ends_with(".arc") {
+    if !impact::checks(&r.path) {
         return Ok(None);
     }
     let Some(old) = old_bytes(state, &r.path, s.origin_commit.as_deref()).await? else {
         return Ok(None);
     };
     let new = String::from_utf8_lossy(&new_bytes(state, s).await?).into_owned();
-    let affected = impact::affected(&String::from_utf8_lossy(&old), &new);
-    Ok(Some((affected, new)))
+    Ok(impact::affected(&r.path, &String::from_utf8_lossy(&old), &new).map(|a| (a, new)))
 }
 
 /// How many files and copies use arches the change removes, named or not.
@@ -959,16 +959,18 @@ async fn review(
                     return Err(ApiError::new(
                         StatusCode::UNPROCESSABLE_ENTITY,
                         format!(
-                            "It removes arches that {n} file{} still use{}: say why to approve it anyway.",
+                            "It removes {} that {n} file{} still use{}: say why to approve it anyway.",
+                            impact::defines(&r.path),
                             if n == 1 { "" } else { "s" },
                             if n == 1 { "s" } else { "" },
                         ),
                     ));
                 }
                 let note = format!(
-                    "Approved although it breaks {n} file{} that use{} arches it removes: {reason}",
+                    "Approved although it breaks {n} file{} that use{} {} it removes: {reason}",
                     if n == 1 { "" } else { "s" },
                     if n == 1 { "s" } else { "" },
+                    impact::defines(&r.path),
                 );
                 body = if body.is_empty() {
                     note
@@ -1271,7 +1273,8 @@ async fn commit_request(state: &SharedState, user: &CurrentUser, id: i64) -> Api
             description.push_str("\n\n");
         }
         description.push_str(&format!(
-            "It removes arches that other files still use: {reason}"
+            "It removes {} that other files still use: {reason}",
+            impact::defines(&r.path)
         ));
     }
     let author = trailer_identity(state, r.author_id, &r.author).await?;

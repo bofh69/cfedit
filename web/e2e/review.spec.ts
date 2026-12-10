@@ -212,7 +212,17 @@ test("renaming an arch shows what it breaks, and approving needs a reason", asyn
   const row = impact.getByRole("row", { name: /arch\/misc\/chest\.trs/ });
   await expect(row).toContainText("breaks");
   await expect(row).toContainText("line 3");
-  await expect(impact.getByText(/use arches it removes/)).toBeVisible();
+  await expect(impact.getByText(/use what it removes/)).toBeVisible();
+
+  // maps/test/start has a chest at 4, 3: shown with the tile marked.
+  const start = impact.getByRole("row", { name: /maps\/test\/start/ });
+  await expect(start).toContainText("4, 3");
+  await start.getByRole("button", { name: "Show" }).click();
+  await expect(
+    impact.getByRole("application", { name: /^maps\/test\/start, with/ }),
+  ).toBeVisible();
+  await start.getByRole("button", { name: "Hide" }).click();
+  await expect(impact.getByRole("application")).toHaveCount(0);
 
   // Approving asks why first; nothing is approved (or committed) here.
   await expect(
