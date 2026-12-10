@@ -243,3 +243,157 @@ async fn a_profile_is_a_manifest_of_git_and_overlays() {
     let list = alice.get(&env.app, "/api/v1/sync/profiles").await.json();
     assert_eq!(list, json!([]));
 }
+
+async fn bearer(env: &Env, token: &str, method: &str, uri: &str, body: Value) -> Reply {
+    let auth = format!("Bearer {token}");
+    send(
+        &env.app,
+        method,
+        uri,
+        &[
+            ("authorization", &auth),
+            ("content-type", "application/json"),
+        ],
+        if body.is_null() {
+            String::new()
+        } else {
+            body.to_string()
+        },
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_token_for_a_sync_profile_does_only_that() {
+    let env = setup().await;
+    let alice = user(&env, "alice").await;
+    let bob = user(&env, "bob").await;
+    let make = |s: &Session, name: &str| {
+        let (app, s) = (
+            env.app.clone(),
+            Session {
+                cookie: s.cookie.clone(),
+                csrf: s.csrf.clone(),
+            },
+        );
+        let name = name.to_string();
+        async move {
+            let r = s
+                .post(&app, "/api/v1/sync/profiles", json!({ "name": name }))
+                .await;
+            assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+            r.json()["id"].as_i64().unwrap()
+        }
+    };
+    let home = make(&alice, "home").await;
+    let other = make(&alice, "other").await;
+    let bobs = make(&bob, "bob's").await;
+
+    // Only for a profile of one's own; no scope needed.
+    let r = alice
+        .post(
+            &env.app,
+            "/api/v1/me/tokens",
+            json!({ "name": "x", "sync_profile": bobs, "expires_days": 30 }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    let r = alice
+        .post(
+            &env.app,
+            "/api/v1/me/tokens",
+            json!({ "name": "cfsync at home", "sync_profile": home }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    assert_eq!(r.json()["sync_profile_id"], home);
+    let token = r.json()["token"].as_str().unwrap().to_string();
+    let list = alice.get(&env.app, "/api/v1/me/tokens").await.json();
+    assert_eq!(list["tokens"][0]["sync_profile_id"], home, "{list}");
+
+    // What cfsync does.
+    let p = format!("/api/v1/sync/profiles/{home}");
+    let r = bearer(&env, &token, "GET", &p, Value::Null).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let m = bearer(&env, &token, "GET", &format!("{p}/manifest"), Value::Null).await;
+    assert_eq!(m.status, StatusCode::OK, "{}", m.body);
+    let m = m.json();
+    let blob = m["files"][0]["id"].as_str().unwrap();
+    let g = m["generation"].as_i64().unwrap();
+    let r = bearer(
+        &env,
+        &token,
+        "GET",
+        &format!("{p}/blobs/{blob}"),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK);
+    let r = bearer(
+        &env,
+        &token,
+        "POST",
+        &format!("{p}/blobs"),
+        json!({ "ids": [blob] }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK);
+    let r = bearer(
+        &env,
+        &token,
+        "GET",
+        &format!("{p}/watch?since={}", g - 1),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let r = bearer(
+        &env,
+        &token,
+        "PUT",
+        &format!("{p}/status"),
+        json!({ "generation": g }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+
+    // Nothing else.
+    for (method, uri, body) in [
+        ("GET", "/api/v1/files".to_string(), Value::Null),
+        (
+            "GET",
+            "/api/v1/content/maps/test/small".to_string(),
+            Value::Null,
+        ),
+        ("GET", "/api/v1/sync/profiles".to_string(), Value::Null),
+        (
+            "GET",
+            format!("/api/v1/sync/profiles/{other}/manifest"),
+            Value::Null,
+        ),
+        ("PUT", p.clone(), json!({ "name": "renamed" })),
+        ("DELETE", p.clone(), Value::Null),
+        (
+            "POST",
+            "/api/v1/copies".to_string(),
+            json!({ "path": "maps/test/small" }),
+        ),
+    ] {
+        let r = bearer(&env, &token, method, &uri, body).await;
+        assert_eq!(
+            r.status,
+            StatusCode::FORBIDDEN,
+            "{method} {uri}: {}",
+            r.body
+        );
+        assert!(r.body.contains("sync profile"), "{}", r.body);
+    }
+
+    // It goes with its profile.
+    let r = alice.send(&env.app, "DELETE", &p, json!({})).await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT);
+    let r = bearer(&env, &token, "GET", &format!("{p}/manifest"), Value::Null).await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED, "{}", r.body);
+    let list = alice.get(&env.app, "/api/v1/me/tokens").await.json();
+    assert_eq!(list["tokens"], json!([]));
+}

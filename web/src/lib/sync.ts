@@ -99,10 +99,10 @@ export function describeStatus(p: SyncProfile, now = Date.now()): string {
 }
 
 /** The command that sets cfsync up for a profile. */
-export function setupCommand(origin: string, id: number): string {
+export function setupCommand(origin: string, id: number, token = true): string {
   return (
-    `cfsync init --server ${origin} --profile ${id} --token <API token> ` +
-    `--datadir /usr/share/crossfire --confdir /etc/crossfire`
+    `${token ? "CFSYNC_TOKEN=<API token> " : ""}cfsync init --server ${origin} ` +
+    `--profile ${id} --datadir /usr/share/crossfire --confdir /etc/crossfire`
   );
 }
 

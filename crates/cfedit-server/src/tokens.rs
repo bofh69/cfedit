@@ -10,6 +10,10 @@
 //! (even for an administrator), change the account, or make more tokens.
 //! Tokens stop working when they expire, are revoked, or their user is
 //! disabled or deleted.
+//!
+//! A token can instead be for one sync profile (`sync_profile`): it may
+//! then only read that profile, its manifest and files, and report the
+//! agent's status, and it goes when the profile does.
 
 use crate::access::{Permission, ScopeRule, valid_pattern};
 use crate::api::{ApiError, ApiResult, SharedState};
@@ -18,7 +22,7 @@ use crate::auth::{self, CurrentUser};
 use axum::{
     Json, Router,
     extract::{Path, State},
-    http::{HeaderValue, StatusCode},
+    http::{HeaderValue, Method, StatusCode},
     routing::{delete, get},
 };
 use serde::{Deserialize, Serialize};
@@ -45,6 +49,33 @@ pub struct TokenUse {
     /// The token's user is an administrator: the scope then limits
     /// everything rather than the user's rules.
     pub user_is_admin: bool,
+    /// The sync profile the token is for, if it is for one.
+    pub sync_profile: Option<i64>,
+}
+
+/// Whether a token for sync profile `profile` may make this request:
+/// cfsync's calls on that profile, and nothing else. `path` is the API
+/// path, with or without what comes before `/sync/`.
+pub fn sync_call_allowed(profile: i64, method: &Method, path: &str) -> bool {
+    let Some((before, rest)) = path.split_once("/sync/profiles/") else {
+        return false;
+    };
+    if !(before.is_empty() || before.ends_with("/api/v1")) {
+        return false;
+    }
+    let (id, call) = rest.split_once('/').unwrap_or((rest, ""));
+    if id != profile.to_string() {
+        return false;
+    }
+    match (method, call) {
+        (&Method::GET, "" | "manifest" | "watch") => true,
+        (&Method::POST, "blobs") => true,
+        (&Method::PUT, "status") => true,
+        (&Method::GET, blob) => blob
+            .strip_prefix("blobs/")
+            .is_some_and(|b| !b.is_empty() && !b.contains('/')),
+        _ => false,
+    }
 }
 
 fn invalid() -> ApiError {
@@ -58,6 +89,7 @@ fn invalid() -> ApiError {
 struct AuthRow {
     token_id: i64,
     scope: String,
+    sync_profile_id: Option<i64>,
     id: i64,
     name: String,
     display_name: String,
@@ -68,6 +100,8 @@ struct AuthRow {
 pub(crate) async fn authenticate(
     state: &SharedState,
     header: &HeaderValue,
+    method: &Method,
+    path: &str,
 ) -> ApiResult<CurrentUser> {
     let token = header
         .to_str()
@@ -77,7 +111,7 @@ pub(crate) async fn authenticate(
         .filter(|t| t.starts_with(PREFIX) && t.len() == PREFIX.len() + 64)
         .ok_or_else(invalid)?;
     let row: Option<AuthRow> = sqlx::query_as(
-        "SELECT t.id AS token_id, t.scope, u.id, u.name, u.display_name, u.is_admin \
+        "SELECT t.id AS token_id, t.scope, t.sync_profile_id, u.id, u.name, u.display_name, u.is_admin \
          FROM api_token t JOIN user u ON u.id = t.user_id \
          WHERE t.token_hash = ? AND u.disabled = 0 \
          AND (t.expires_at IS NULL OR t.expires_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",
@@ -86,6 +120,13 @@ pub(crate) async fn authenticate(
     .fetch_optional(&state.store.pool)
     .await?;
     let row = row.ok_or_else(invalid)?;
+    if let Some(p) = row.sync_profile_id
+        && !sync_call_allowed(p, method, path)
+    {
+        return Err(ApiError::forbidden(format!(
+            "this API token is for sync profile {p} only"
+        )));
+    }
     // A scope that no longer parses (edited by hand) allows nothing.
     let scope: Vec<ScopeRule> = serde_json::from_str(&row.scope).unwrap_or_default();
     // At most one write a minute per token.
@@ -109,6 +150,7 @@ pub(crate) async fn authenticate(
             id: row.token_id,
             scope,
             user_is_admin: row.is_admin,
+            sync_profile: row.sync_profile_id,
         })),
     })
 }
@@ -130,6 +172,8 @@ struct TokenRow {
     /// The scope as stored: JSON, written by [`create`].
     #[serde(serialize_with = "raw_json")]
     scope: String,
+    /// The sync profile the token is for, if it is for one.
+    sync_profile_id: Option<i64>,
     created_at: String,
     expires_at: Option<String>,
     last_used_at: Option<String>,
@@ -153,8 +197,8 @@ struct MyTokens {
 async fn list(State(state): State<SharedState>, user: CurrentUser) -> ApiResult<Json<MyTokens>> {
     require_session(&user)?;
     let tokens: Vec<TokenRow> = sqlx::query_as(
-        "SELECT id, name, scope, created_at, expires_at, last_used_at FROM api_token \
-         WHERE user_id = ? ORDER BY id",
+        "SELECT id, name, scope, sync_profile_id, created_at, expires_at, last_used_at \
+         FROM api_token WHERE user_id = ? ORDER BY id",
     )
     .bind(user.id)
     .fetch_all(&state.store.pool)
@@ -177,7 +221,12 @@ async fn list(State(state): State<SharedState>, user: CurrentUser) -> ApiResult<
 #[derive(Deserialize)]
 struct NewToken {
     name: String,
+    /// Not needed for a sync profile's token, which may read only.
+    #[serde(default)]
     scope: Vec<ScopeRule>,
+    /// A sync profile of the user's: the token is for it alone.
+    #[serde(default)]
+    sync_profile: Option<i64>,
     /// Days until the token stops working; leave out for no end.
     expires_days: Option<u32>,
 }
@@ -241,7 +290,26 @@ async fn create(
             "give the token a name of at most 100 characters",
         ));
     }
-    let scope = check_scope(req.scope)?;
+    let scope = match req.sync_profile {
+        Some(p) => {
+            let owner: Option<i64> =
+                sqlx::query_scalar("SELECT owner_id FROM sync_profile WHERE id = ?")
+                    .bind(p)
+                    .fetch_optional(&state.store.pool)
+                    .await?;
+            if owner != Some(user.id) {
+                return Err(ApiError::bad_request(format!(
+                    "no sync profile {p} of yours"
+                )));
+            }
+            // Read only; the calls it may make limit it further.
+            vec![ScopeRule {
+                pattern: "**".into(),
+                permissions: vec![Permission::Read],
+            }]
+        }
+        None => check_scope(req.scope)?,
+    };
     if req.expires_days.is_some_and(|d| d == 0 || d > MAX_DAYS) {
         return Err(ApiError::bad_request(format!(
             "a token can last 1 to {MAX_DAYS} days, or until revoked"
@@ -258,15 +326,16 @@ async fn create(
     }
     let token = format!("{PREFIX}{}", auth::random_token());
     let info: TokenRow = sqlx::query_as(
-        "INSERT INTO api_token (user_id, name, token_hash, scope, expires_at) \
-         VALUES (?, ?, ?, ?, CASE WHEN ? IS NULL THEN NULL \
+        "INSERT INTO api_token (user_id, name, token_hash, scope, sync_profile_id, expires_at) \
+         VALUES (?, ?, ?, ?, ?, CASE WHEN ? IS NULL THEN NULL \
            ELSE strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+' || ? || ' days') END) \
-         RETURNING id, name, scope, created_at, expires_at, last_used_at",
+         RETURNING id, name, scope, sync_profile_id, created_at, expires_at, last_used_at",
     )
     .bind(user.id)
     .bind(&name)
     .bind(crate::store::sha256_hex(token.as_bytes()))
     .bind(serde_json::to_string(&scope).expect("serialises"))
+    .bind(req.sync_profile)
     .bind(req.expires_days)
     .bind(req.expires_days)
     .fetch_one(&state.store.pool)
@@ -280,6 +349,7 @@ async fn create(
             "id": info.id,
             "name": name,
             "scope": scope,
+            "sync_profile": req.sync_profile,
             "expires_at": info.expires_at,
         }),
     )

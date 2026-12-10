@@ -3,6 +3,7 @@
   // with a scope (path patterns and what the token may do there), see when
   // each was last used, and revoke them. Making one needs a recent
   // sign-in; otherwise the password (or a passkey) is asked for first.
+  // A token can instead be for one sync profile, for cfsync.
   import { tick } from "svelte";
   import {
     confirmPassword,
@@ -16,8 +17,10 @@
     revokeToken,
     TOKEN_PERMISSIONS,
     type MyTokens,
+    type ScopeRule,
   } from "./tokens";
   import type { Permission } from "./session.svelte";
+  import { listProfiles, type SyncProfile } from "./sync";
 
   interface RuleDraft {
     key: number;
@@ -38,20 +41,31 @@
   /** The token just made, shown until the dialog closes. */
   let made = $state<{ name: string; token: string } | null>(null);
   let copied = $state(false);
+  let profiles = $state<SyncProfile[]>([]);
+  /** "" for paths and permissions, else the sync profile's id. */
+  let forProfile = $state("");
 
   function blankRule(): RuleDraft {
     return { key: nextKey++, pattern: "maps/**", permissions: ["read"] };
   }
 
-  export async function open() {
+  /** Opens the dialog; `syncProfile` picks a token for that profile. */
+  export async function open(opts: { syncProfile?: number } = {}) {
     error = notice = null;
     made = null;
     password = "";
-    name = "";
     expires = "90";
     rules = [blankRule()];
+    forProfile = opts.syncProfile ? String(opts.syncProfile) : "";
     dialog?.showModal();
     await load();
+    try {
+      profiles = await listProfiles();
+    } catch {
+      profiles = [];
+    }
+    const profile = profiles.find((p) => String(p.id) === forProfile);
+    name = profile ? `cfsync for ${profile.name}` : "";
     await tick();
     dialog
       ?.querySelector<HTMLElement>(".box input, .box button, #token-name")
@@ -124,19 +138,20 @@
       pattern: r.pattern.trim(),
       permissions: r.permissions,
     }));
-    if (scope.some((r) => r.permissions.length === 0)) {
+    if (!forProfile && scope.some((r) => r.permissions.length === 0)) {
       error = "Pick at least one permission for every pattern.";
       return;
     }
     act(async () => {
       const t = await createToken(
         name.trim(),
-        scope,
+        forProfile ? { syncProfile: Number(forProfile) } : scope,
         expires === "never" ? null : Number(expires),
       );
       made = { name: t.name, token: t.token };
       copied = false;
       name = "";
+      forProfile = "";
       rules = [blankRule()];
       await tick();
       dialog?.querySelector<HTMLInputElement>("#new-token")?.select();
@@ -161,6 +176,12 @@
     )
       return;
     act(() => revokeToken(id), `Revoked “${tokenName}”.`);
+  }
+
+  function describe(t: { scope: ScopeRule[]; sync_profile_id: number | null }) {
+    if (t.sync_profile_id === null) return describeScope(t.scope);
+    const p = profiles.find((p) => p.id === t.sync_profile_id);
+    return `cfsync for the sync profile “${p?.name ?? t.sync_profile_id}” only`;
   }
 
   function date(s: string | null, none = "never"): string {
@@ -209,7 +230,7 @@
                   Revoke
                 </button>
               </div>
-              <span class="small">{describeScope(t.scope)}</span>
+              <span class="small">{describe(t)}</span>
               <span class="muted small">
                 Made {date(t.created_at)}; expires {date(
                   t.expires_at,
@@ -259,51 +280,75 @@
               required
             />
           </label>
-          <fieldset>
-            <legend>What it may do</legend>
-            {#each rules as r, i (r.key)}
-              <div class="rule">
-                <input
-                  type="text"
-                  bind:value={r.pattern}
-                  aria-label="Path pattern {i + 1}"
-                  placeholder="maps/**"
-                  required
-                />
-                <div
-                  class="perms"
-                  role="group"
-                  aria-label="Permissions on pattern {i + 1}"
-                >
-                  {#each TOKEN_PERMISSIONS as p (p)}
-                    <label class="check">
-                      <input
-                        type="checkbox"
-                        checked={r.permissions.includes(p)}
-                        onchange={(e) =>
-                          toggle(r, p, (e.target as HTMLInputElement).checked)}
-                      />
-                      {p}
-                    </label>
-                  {/each}
-                </div>
-                {#if rules.length > 1}
-                  <button
-                    type="button"
-                    aria-label="Remove pattern {i + 1}"
-                    onclick={() => removeRule(i)}
+          {#if profiles.length}
+            <label>
+              For
+              <select bind:value={forProfile}>
+                <option value="">the paths and permissions below</option>
+                {#each profiles as p (p.id)}
+                  <option value={String(p.id)}>
+                    cfsync, for the sync profile “{p.name}” only
+                  </option>
+                {/each}
+              </select>
+            </label>
+          {/if}
+          {#if forProfile}
+            <p class="muted small">
+              It may read only that profile's files, and report how its server
+              stands.
+            </p>
+          {:else}
+            <fieldset>
+              <legend>What it may do</legend>
+              {#each rules as r, i (r.key)}
+                <div class="rule">
+                  <input
+                    type="text"
+                    bind:value={r.pattern}
+                    aria-label="Path pattern {i + 1}"
+                    placeholder="maps/**"
+                    required
+                  />
+                  <div
+                    class="perms"
+                    role="group"
+                    aria-label="Permissions on pattern {i + 1}"
                   >
-                    Remove
-                  </button>
-                {/if}
-              </div>
-            {/each}
-            {#if rules.length < 20}
-              <button type="button" class="link" onclick={addRule}>
-                Add a pattern
-              </button>
-            {/if}
-          </fieldset>
+                    {#each TOKEN_PERMISSIONS as p (p)}
+                      <label class="check">
+                        <input
+                          type="checkbox"
+                          checked={r.permissions.includes(p)}
+                          onchange={(e) =>
+                            toggle(
+                              r,
+                              p,
+                              (e.target as HTMLInputElement).checked,
+                            )}
+                        />
+                        {p}
+                      </label>
+                    {/each}
+                  </div>
+                  {#if rules.length > 1}
+                    <button
+                      type="button"
+                      aria-label="Remove pattern {i + 1}"
+                      onclick={() => removeRule(i)}
+                    >
+                      Remove
+                    </button>
+                  {/if}
+                </div>
+              {/each}
+              {#if rules.length < 20}
+                <button type="button" class="link" onclick={addRule}>
+                  Add a pattern
+                </button>
+              {/if}
+            </fieldset>
+          {/if}
           <label>
             Expires
             <select bind:value={expires}>

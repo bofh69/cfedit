@@ -156,7 +156,8 @@ impl FromRequestParts<SharedState> for CurrentUser {
         // An API token, when sent, is the only thing that counts: a wrong
         // one is refused rather than falling back to a session.
         if let Some(header) = parts.headers.get(header::AUTHORIZATION) {
-            return crate::tokens::authenticate(state, header).await;
+            return crate::tokens::authenticate(state, header, &parts.method, parts.uri.path())
+                .await;
         }
         if let Some(token) = session_token(&parts.headers) {
             let hash = crate::store::sha256_hex(token.as_bytes());

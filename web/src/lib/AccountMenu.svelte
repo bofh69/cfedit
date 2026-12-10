@@ -237,7 +237,10 @@
 <PasskeysDialog bind:this={passkeys} />
 <IdentitiesDialog bind:this={identities} />
 <TokensDialog bind:this={tokens} />
-<SyncDialog bind:this={sync} />
+<SyncDialog
+  bind:this={sync}
+  onToken={(id) => void tokens?.open({ syncProfile: id })}
+/>
 <GitIdentityDialog bind:this={gitIdentity} />
 <NotificationsDialog bind:this={notes} />
 

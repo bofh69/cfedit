@@ -40,7 +40,37 @@ test("a sync profile is made, reported on and deleted", async ({
     dialog.getByText("No cfsync agent has reported yet."),
   ).toBeVisible();
   await dialog.getByText("Set up cfsync").click();
-  await expect(dialog.getByText(/^cfsync init --server http/)).toBeVisible();
+  await expect(
+    dialog.getByText(/^CFSYNC_TOKEN=<API token> cfsync init --server http/),
+  ).toBeVisible();
+
+  // A token for the profile alone, made from here.
+  await dialog.getByRole("button", { name: "Make a token for it" }).click();
+  const tokens = page.getByRole("dialog", { name: "API tokens" });
+  await expect(tokens.getByLabel("Name")).toHaveValue("cfsync for Test server");
+  await expect(tokens.getByLabel("For")).toHaveValue(/^\d+$/);
+  await expect(tokens.getByText("What it may do")).toBeHidden();
+  await tokens.getByRole("button", { name: "Make the token" }).click();
+  const token = await tokens.locator("#new-token").inputValue();
+  expect(token).toMatch(/^cfe_/);
+  await expect(
+    tokens.getByText("cfsync for the sync profile “Test server” only"),
+  ).toBeVisible();
+  const asAgent = { authorization: `Bearer ${token}` };
+  const created = (await (
+    await page.request.get(`${ACCOUNTS}/api/v1/sync/profiles`)
+  ).json()) as { id: number }[];
+  const manifest = await page.request.get(
+    `${ACCOUNTS}/api/v1/sync/profiles/${created[0].id}/manifest`,
+    { headers: asAgent },
+  );
+  expect(manifest.ok(), await manifest.text()).toBe(true);
+  const files = await page.request.get(`${ACCOUNTS}/api/v1/files`, {
+    headers: asAgent,
+  });
+  expect(files.status()).toBe(403);
+  await tokens.getByRole("button", { name: "Close" }).click();
+  await expect(dialog.getByText("Test server")).toBeVisible();
 
   // The agent reports.
   const list = (await (

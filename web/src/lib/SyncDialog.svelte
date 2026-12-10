@@ -9,6 +9,7 @@
     type CopyInfo,
     type RequestListEntry,
   } from "./api";
+  import { session } from "./session.svelte";
   import {
     deleteProfile,
     describeStatus,
@@ -22,6 +23,13 @@
     type SyncProfile,
   } from "./sync";
 
+  let {
+    onToken,
+  }: {
+    /** Opens the API tokens dialog to make a token for a profile. */
+    onToken?: (profile: number) => void;
+  } = $props();
+
   let dialog: HTMLDialogElement | undefined = $state();
   let profiles = $state<SyncProfile[] | null>(null);
   let copies = $state<CopyInfo[]>([]);
@@ -34,6 +42,9 @@
   let include = $state("");
   let pins = $state("");
   let overlays = $state<Overlay[]>([]);
+
+  /** Without accounts, cfsync needs no token. */
+  let singleUser = $derived(session.me?.single_user === true);
 
   const origin = new URL(".", document.baseURI).href.replace(/\/$/, "");
 
@@ -233,7 +244,19 @@
               {/each}
               <details>
                 <summary class="small">Set up cfsync</summary>
-                <code class="small command">{setupCommand(origin, p.id)}</code>
+                <p class="small">
+                  On the Crossfire server's host{singleUser
+                    ? ""
+                    : ", with a token that may only sync this profile"}:
+                </p>
+                <code class="small command">
+                  {setupCommand(origin, p.id, !singleUser)}
+                </code>
+                {#if onToken && !singleUser}
+                  <button type="button" onclick={() => onToken(p.id)}>
+                    Make a token for it
+                  </button>
+                {/if}
               </details>
             </li>
           {/each}

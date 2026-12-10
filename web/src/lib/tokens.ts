@@ -24,6 +24,8 @@ export interface TokenInfo {
   id: number;
   name: string;
   scope: ScopeRule[];
+  /** The sync profile the token is for, if it is for one. */
+  sync_profile_id: number | null;
   created_at: string;
   /** `null`: until revoked. */
   expires_at: string | null;
@@ -42,16 +44,23 @@ export async function myTokens(): Promise<MyTokens> {
   return (await (await request(`${BASE}/me/tokens`)).json()) as MyTokens;
 }
 
-/** Makes a token; the answer holds the token itself, shown only now. */
+/**
+ * Makes a token; the answer holds the token itself, shown only now. A
+ * token for a sync profile (`scope` the profile's id) may only read that
+ * profile and report its agent's status.
+ */
 export async function createToken(
   name: string,
-  scope: ScopeRule[],
+  scope: ScopeRule[] | { syncProfile: number },
   expiresDays: number | null,
 ): Promise<TokenInfo & { token: string }> {
+  const what = Array.isArray(scope)
+    ? { scope }
+    : { sync_profile: scope.syncProfile };
   const res = await request(`${BASE}/me/tokens`, {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ name, scope, expires_days: expiresDays }),
+    body: JSON.stringify({ name, ...what, expires_days: expiresDays }),
   });
   return (await res.json()) as TokenInfo & { token: string };
 }
