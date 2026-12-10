@@ -397,3 +397,88 @@ async fn a_token_for_a_sync_profile_does_only_that() {
     let list = alice.get(&env.app, "/api/v1/me/tokens").await.json();
     assert_eq!(list["tokens"], json!([]));
 }
+
+#[tokio::test]
+async fn a_profile_is_exported_as_a_tar_gz() {
+    let env = setup().await;
+    let alice = user(&env, "alice").await;
+    let r = alice
+        .post(
+            &env.app,
+            "/api/v1/copies",
+            json!({ "path": "maps/test/small" }),
+        )
+        .await;
+    let copy = r.json()["id"].as_i64().unwrap();
+    let wide = MAP.replace("width 1", "width 2");
+    save(&env, &alice, copy, 1, &wide).await;
+    let r = alice
+        .post(
+            &env.app,
+            "/api/v1/sync/profiles",
+            json!({ "name": "My test server!", "include": ["maps/**"],
+                    "overlays": [{ "kind": "copy", "id": copy }] }),
+        )
+        .await;
+    let id = r.json()["id"].as_i64().unwrap();
+
+    let res = get_raw(&env, &alice, &format!("/api/v1/sync/profiles/{id}/export")).await;
+    assert_eq!(res.0, StatusCode::OK);
+    assert_eq!(res.1["content-type"], "application/gzip");
+    assert_eq!(
+        res.1["content-disposition"],
+        "attachment; filename=\"My-test-server-1.tar.gz\""
+    );
+    let mut archive = tar::Archive::new(flate2::read::GzDecoder::new(&res.2[..]));
+    let mut got = std::collections::BTreeMap::new();
+    for e in archive.entries().unwrap() {
+        let mut e = e.unwrap();
+        let path = e.path().unwrap().to_string_lossy().into_owned();
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut e, &mut text).unwrap();
+        got.insert(path, text);
+    }
+    assert_eq!(
+        got.keys().collect::<Vec<_>>(),
+        ["maps/scorn/town", "maps/test/small"]
+    );
+    assert_eq!(got["maps/test/small"], wide);
+    assert_eq!(got["maps/scorn/town"], MAP);
+
+    // Only the owner's.
+    let bob = user(&env, "bob").await;
+    let r = bob
+        .get(&env.app, &format!("/api/v1/sync/profiles/{id}/export"))
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+}
+
+/// A GET with the session, keeping the headers and the raw bytes.
+async fn get_raw(
+    env: &Env,
+    s: &Session,
+    uri: &str,
+) -> (
+    StatusCode,
+    std::collections::HashMap<String, String>,
+    Vec<u8>,
+) {
+    let req = axum::http::Request::get(uri)
+        .header("cookie", &s.cookie)
+        .body(Body::empty())
+        .unwrap();
+    let res = tower::ServiceExt::oneshot(env.app.clone(), req)
+        .await
+        .unwrap();
+    let status = res.status();
+    let headers = res
+        .headers()
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_str().unwrap_or("").to_string()))
+        .collect();
+    let body = axum::body::to_bytes(res.into_body(), usize::MAX)
+        .await
+        .unwrap()
+        .to_vec();
+    (status, headers, body)
+}

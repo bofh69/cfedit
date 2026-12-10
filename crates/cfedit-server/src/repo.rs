@@ -597,6 +597,21 @@ impl Repository {
         commit: &str,
         paths: &[String],
     ) -> Result<Vec<Option<Vec<u8>>>, GitError> {
+        let specs: Vec<String> = paths
+            .iter()
+            .map(|p| format!("{commit}:{}", p.replace('\n', "")))
+            .collect();
+        self.cat_batch(&specs).await
+    }
+
+    /// Reads many blobs by their ids with one `git cat-file --batch`.
+    /// Missing ones give `None`.
+    pub async fn read_blobs(&self, ids: &[String]) -> Result<Vec<Option<Vec<u8>>>, GitError> {
+        let specs: Vec<String> = ids.iter().map(|i| i.replace('\n', "")).collect();
+        self.cat_batch(&specs).await
+    }
+
+    async fn cat_batch(&self, specs: &[String]) -> Result<Vec<Option<Vec<u8>>>, GitError> {
         use std::process::Stdio;
         use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
@@ -612,10 +627,7 @@ impl Repository {
             .spawn()
             .map_err(failed)?;
         let mut stdin = child.stdin.take().expect("piped stdin");
-        let input: String = paths
-            .iter()
-            .map(|p| format!("{commit}:{}\n", p.replace('\n', "")))
-            .collect();
+        let input: String = specs.iter().map(|p| format!("{p}\n")).collect();
         // Write from a separate task so a full stdout pipe cannot deadlock us.
         let writer = tokio::spawn(async move {
             let r = stdin.write_all(input.as_bytes()).await;
@@ -623,9 +635,9 @@ impl Repository {
             r
         });
         let mut out = BufReader::new(child.stdout.take().expect("piped stdout"));
-        let mut result = Vec::with_capacity(paths.len());
+        let mut result = Vec::with_capacity(specs.len());
         let mut header = String::new();
-        for _ in paths {
+        for _ in specs {
             header.clear();
             out.read_line(&mut header).await.map_err(failed)?;
             let mut fields = header.split_whitespace();

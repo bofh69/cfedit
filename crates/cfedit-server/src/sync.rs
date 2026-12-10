@@ -23,6 +23,8 @@
 //!   for blobs in the manifest only.
 //! - `PUT /sync/profiles/{id}/status`: what the agent last did, shown in
 //!   the web client.
+//! - `GET /sync/profiles/{id}/export`: every file of the manifest in a
+//!   `.tar.gz`, at its path in cfedit (`maps/…`, `arch/…`).
 
 use crate::access::{Permission, matches, valid_pattern};
 use crate::api::{ApiError, ApiResult, SharedState};
@@ -62,6 +64,7 @@ pub fn router() -> Router<SharedState> {
         .route("/sync/profiles/{id}/blobs", axum::routing::post(blobs))
         .route("/sync/profiles/{id}/blobs/{blob}", get(blob))
         .route("/sync/profiles/{id}/status", put(set_status))
+        .route("/sync/profiles/{id}/export", get(export))
 }
 
 /// Where a file's bytes are.
@@ -706,4 +709,122 @@ async fn set_status(
     .execute(&state.store.pool)
     .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Files read at once for an export.
+const EXPORT_CHUNK: usize = 256;
+
+fn io_error(e: impl std::fmt::Display) -> ApiError {
+    ApiError::new(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        format!("making the archive: {e}"),
+    )
+}
+
+/// A name for the archive made of the profile's: letters, digits, `-`
+/// and `_`.
+fn archive_name(name: &str, generation: i64) -> String {
+    let mut base: String = name
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    base = base.trim_matches('-').to_string();
+    if base.is_empty() {
+        base = "cfedit".into();
+    }
+    format!("{base}-{generation}.tar.gz")
+}
+
+/// Every file of the profile's manifest in a `.tar.gz`, at its path in
+/// cfedit. It is written to a temporary file (read from git and the store
+/// a chunk at a time) and sent from there.
+async fn export(
+    State(state): State<SharedState>,
+    user: CurrentUser,
+    Path(id): Path<i64>,
+) -> ApiResult<Response> {
+    let row = load(&state, &user, id).await?;
+    let (generation, files, _) = current(&state, &user, &row).await?;
+    let file = tempfile::tempfile().map_err(io_error)?;
+    let gz = flate2::write::GzEncoder::new(file, flate2::Compression::default());
+    let mut builder = tar::Builder::new(gz);
+    let mtime = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    for chunk in files.chunks(EXPORT_CHUNK) {
+        let mut bytes: Vec<Option<Vec<u8>>> = vec![None; chunk.len()];
+        // From git, one batch per repository.
+        for (r, repo) in state.repositories.iter().enumerate() {
+            let (at, ids): (Vec<usize>, Vec<String>) = chunk
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| matches!(f.source, Source::Git(i) if i == r))
+                .map(|(n, f)| (n, f.id.clone()))
+                .unzip();
+            if ids.is_empty() {
+                continue;
+            }
+            for (n, b) in at.into_iter().zip(repo.read_blobs(&ids).await?) {
+                bytes[n] = b;
+            }
+        }
+        for (n, f) in chunk.iter().enumerate() {
+            if let Source::Store(sha) = &f.source {
+                bytes[n] = Some(state.store.get_blob(sha).await?);
+            }
+        }
+        let entries: Vec<(String, Vec<u8>)> = chunk
+            .iter()
+            .zip(bytes)
+            .map(|(f, b)| {
+                b.map(|b| (f.path.clone(), b))
+                    .ok_or_else(|| io_error(format!("{} could not be read", f.path)))
+            })
+            .collect::<ApiResult<_>>()?;
+        builder = tokio::task::spawn_blocking(move || {
+            for (path, b) in entries {
+                let mut header = tar::Header::new_gnu();
+                header.set_size(b.len() as u64);
+                header.set_mode(0o644);
+                header.set_mtime(mtime);
+                header.set_entry_type(tar::EntryType::Regular);
+                builder.append_data(&mut header, &path, &b[..])?;
+            }
+            Ok::<_, std::io::Error>(builder)
+        })
+        .await
+        .map_err(io_error)?
+        .map_err(io_error)?;
+    }
+    let file = tokio::task::spawn_blocking(move || {
+        let mut file = builder.into_inner()?.finish()?;
+        std::io::Seek::rewind(&mut file)?;
+        Ok::<_, std::io::Error>(file)
+    })
+    .await
+    .map_err(io_error)?
+    .map_err(io_error)?;
+    let size = file.metadata().map_err(io_error)?.len();
+    let stream = tokio_util::io::ReaderStream::new(tokio::fs::File::from_std(file));
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/gzip".to_string()),
+            (header::CONTENT_LENGTH, size.to_string()),
+            (
+                header::CONTENT_DISPOSITION,
+                format!(
+                    "attachment; filename=\"{}\"",
+                    archive_name(&row.name, generation)
+                ),
+            ),
+        ],
+        Body::from_stream(stream),
+    )
+        .into_response())
 }

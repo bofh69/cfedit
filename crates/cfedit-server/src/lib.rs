@@ -147,8 +147,11 @@ pub async fn app(config: &config::Config) -> anyhow::Result<Router> {
     }
     // gzip or brotli, as the client asks: the impact check's lists, the
     // arch index and the web client's files shrink to a fraction. Images
-    // (already compressed) and small responses are sent as they are.
+    // (already compressed), exports (already gzip) and small responses
+    // are sent as they are.
+    use tower_http::compression::predicate::{DefaultPredicate, NotForContentType, Predicate};
+    let worth_it = DefaultPredicate::new().and(NotForContentType::const_new("application/gzip"));
     Ok(app
-        .layer(CompressionLayer::new())
+        .layer(CompressionLayer::new().compress_when(worth_it))
         .layer(TraceLayer::new_for_http()))
 }

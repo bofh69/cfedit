@@ -349,6 +349,7 @@ The server materialises each profile as a _manifest_ — a list of (path, SHA-25
 
 - Files are named by their git blob id (SHA-1, or SHA-256 in a SHA-256 repository), not a separate SHA-256: git's files need no hashing, and a copy's bytes get the id git would give them, so the same content has the same id wherever it comes from. The agent checks each file by hashing it as git does.
 - There is no delta: the agent compares the whole manifest with its state file, which is quick for the thousands of files in the maps. The watch is a long poll (`/watch?since=N`, up to a minute), woken at once by a save to a copy and by git within seconds; batches are gzip-compressed (by the server's compression, which `cfsync` asks for), not zstd.
+- Export is a `.tar.gz`, not `.tar.zst`: every `tar` opens it, Windows' own included, and it needs no C library on the server. The whole of the maps and arches (about 20,000 files) is about 37 MB and takes seconds.
 - The arches are synced as files to `<datadir>/arch`; collecting them into Crossfire's `archetypes` is a hook's job.
 
 ### Efficiency

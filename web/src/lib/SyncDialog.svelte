@@ -13,6 +13,7 @@
   import {
     deleteProfile,
     describeStatus,
+    exportUrl,
     formatPins,
     listProfiles,
     parsePins,
@@ -242,6 +243,9 @@
               {#each [...(p.status?.conflicts ?? []), ...(p.status?.errors ?? [])] as problem, i (i)}
                 <span class="small note">{problem}</span>
               {/each}
+              <a class="small" href={exportUrl(p.id)} download>
+                Download its files (.tar.gz)
+              </a>
               <details>
                 <summary class="small">Set up cfsync</summary>
                 <p class="small">
@@ -365,6 +369,10 @@
   }
   textarea {
     font-family: monospace;
+  }
+  a {
+    color: var(--accent);
+    align-self: flex-start;
   }
   .command {
     display: block;

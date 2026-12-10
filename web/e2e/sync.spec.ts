@@ -44,6 +44,15 @@ test("a sync profile is made, reported on and deleted", async ({
     dialog.getByText(/^CFSYNC_TOKEN=<API token> cfsync init --server http/),
   ).toBeVisible();
 
+  // Its files, downloaded.
+  const download = page.waitForEvent("download");
+  await dialog
+    .getByRole("link", { name: "Download its files (.tar.gz)" })
+    .click();
+  expect((await download).suggestedFilename()).toMatch(
+    /^Test-server-\d+\.tar\.gz$/,
+  );
+
   // A token for the profile alone, made from here.
   await dialog.getByRole("button", { name: "Make a token for it" }).click();
   const tokens = page.getByRole("dialog", { name: "API tokens" });

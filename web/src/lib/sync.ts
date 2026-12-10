@@ -98,6 +98,11 @@ export function describeStatus(p: SyncProfile, now = Date.now()): string {
   return `${state}${who}, ${when}${problems ? `; ${problems}` : ""}.`;
 }
 
+/** Where a profile's files are downloaded, in a `.tar.gz`. */
+export function exportUrl(id: number): string {
+  return `${BASE}/sync/profiles/${id}/export`;
+}
+
 /** The command that sets cfsync up for a profile. */
 export function setupCommand(origin: string, id: number, token = true): string {
   return (
