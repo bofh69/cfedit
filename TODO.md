@@ -8,8 +8,6 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
       it gets slow. On the real repositories (December 2026) checking all
       1,933 files that mention `grass` took 3.5 s, and the first batch
       under a second.
-- [ ] Requests with several files (a new map with the `.arc` and `.png`
-      files it needs, even across repositories), committed together.
 - [ ] Notifications of new requests, reviews and comments: in the app,
       and by e-mail.
 - [ ] A three-way diff on a request whose file changed in git since the

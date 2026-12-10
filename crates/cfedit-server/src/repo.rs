@@ -108,6 +108,15 @@ pub struct Committed {
     pub pushed: Option<Result<(), String>>,
 }
 
+/// A file to commit: its path in the repository, the blob the change
+/// was made against, and the new content.
+#[derive(Debug, Clone, Copy)]
+pub struct FileChange<'a> {
+    pub rel: &'a str,
+    pub expected: Option<&'a str>,
+    pub bytes: &'a [u8],
+}
+
 /// Why nothing was committed.
 #[derive(Debug)]
 pub enum CommitError {
@@ -324,13 +333,8 @@ impl Repository {
         Ok(())
     }
 
-    /// Commits `bytes` as the file at `rel`, alone: nothing else in the
-    /// working clone is staged or committed. `expected` is the file's blob
-    /// at the branch head the change was made against (`None`: there is no
-    /// file); anything else, or uncommitted changes to the file in the
-    /// clone, refuses the commit and changes nothing. The commit is by
-    /// cfedit's [`Repository::identity`]. With `push`, the
-    /// branch is pushed afterwards (see [`Committed::pushed`]).
+    /// Commits `bytes` as the file at `rel`, alone: see
+    /// [`Repository::commit_files`].
     pub async fn commit_file(
         &self,
         rel: &str,
@@ -338,27 +342,75 @@ impl Repository {
         bytes: &[u8],
         message: &str,
     ) -> Result<Committed, CommitError> {
+        self.commit_files(
+            &[FileChange {
+                rel,
+                expected,
+                bytes,
+            }],
+            message,
+        )
+        .await
+    }
+
+    /// Commits the files, in one commit and alone: nothing else in the
+    /// working clone is staged or committed. Each file's `expected` is its
+    /// blob at the branch head the change was made against (`None`: there
+    /// is no file); anything else, or uncommitted changes to one of the
+    /// files in the clone, refuses the commit and changes nothing. The
+    /// commit is by cfedit's [`Repository::identity`]. With `push`, the
+    /// branch is pushed afterwards (see [`Committed::pushed`]).
+    pub async fn commit_files(
+        &self,
+        files: &[FileChange<'_>],
+        message: &str,
+    ) -> Result<Committed, CommitError> {
         let _guard = self.update_lock.lock().await;
-        if self.blob_id("HEAD", rel).await?.as_deref() != expected {
-            return Err(CommitError::Stale);
+        for f in files {
+            if self.blob_id("HEAD", f.rel).await?.as_deref() != f.expected {
+                return Err(CommitError::Stale);
+            }
         }
-        let status = self
-            .git(&["status", "--porcelain", "--untracked-files=all", "--", rel])
-            .await?;
-        if !status.is_empty() {
+        let rels: Vec<&str> = files.iter().map(|f| f.rel).collect();
+        let mut args = vec!["status", "--porcelain", "--untracked-files=all", "--"];
+        args.extend(&rels);
+        if !self.git(&args).await?.is_empty() {
             return Err(CommitError::LocalChanges);
         }
-        let file = self.path.join(rel);
-        let failed = |e: std::io::Error| GitError::Failed(format!("writing {rel}: {e}"));
-        if let Some(dir) = file.parent() {
-            tokio::fs::create_dir_all(dir).await.map_err(failed)?;
+        // Puts the files back as they were, after a failure.
+        let undo = async || {
+            for f in files {
+                if f.expected.is_some() {
+                    let _ = self.git(&["checkout", "HEAD", "--", f.rel]).await;
+                } else {
+                    let _ = self
+                        .git(&["rm", "--cached", "--quiet", "--ignore-unmatch", "--", f.rel])
+                        .await;
+                    let _ = tokio::fs::remove_file(self.path.join(f.rel)).await;
+                }
+            }
+        };
+        for f in files {
+            let file = self.path.join(f.rel);
+            let written = async {
+                if let Some(dir) = file.parent() {
+                    tokio::fs::create_dir_all(dir).await?;
+                }
+                tokio::fs::write(&file, f.bytes).await
+            }
+            .await;
+            if let Err(e) = written {
+                undo().await;
+                return Err(GitError::Failed(format!("writing {}: {e}", f.rel)).into());
+            }
         }
-        tokio::fs::write(&file, bytes).await.map_err(failed)?;
         let name = format!("user.name={}", self.identity.name);
         let email = format!("user.email={}", self.identity.email);
         let done = async {
-            self.git(&["add", "--", rel]).await?;
-            self.git(&[
+            let mut add = vec!["add", "--"];
+            add.extend(&rels);
+            self.git(&add).await?;
+            let mut commit = vec![
                 "-c",
                 &name,
                 "-c",
@@ -371,21 +423,13 @@ impl Repository {
                 "-m",
                 message,
                 "--",
-                rel,
-            ])
-            .await
+            ];
+            commit.extend(&rels);
+            self.git(&commit).await
         }
         .await;
         if let Err(e) = done {
-            // Put the file back as it was.
-            if expected.is_some() {
-                let _ = self.git(&["checkout", "HEAD", "--", rel]).await;
-            } else {
-                let _ = self
-                    .git(&["rm", "--cached", "--quiet", "--ignore-unmatch", "--", rel])
-                    .await;
-                let _ = tokio::fs::remove_file(&file).await;
-            }
+            undo().await;
             return Err(e.into());
         }
         let pushed = if self.push {

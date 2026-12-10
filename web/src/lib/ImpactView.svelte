@@ -25,8 +25,8 @@
   }: {
     id: number;
     index: ArchIndex | null;
-    /** The version shown: the check runs again when it moves. */
-    version: number | null;
+    /** The versions shown: the check runs again when they move. */
+    version: string;
     /** Files and copies that break, in all (an approval needs a reason). */
     breaking?: number;
   } = $props();

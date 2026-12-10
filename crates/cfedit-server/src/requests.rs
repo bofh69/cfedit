@@ -1,43 +1,46 @@
-//! Review requests: a proposal to commit a private copy's current version
-//! to its path. Reviewers see the changes against the copy's origin, the
-//! checks of the version, and a thread of comments; one approval from
-//! someone other than the author is enough.
+//! Review requests: a proposal to commit the current versions of one or
+//! more of a user's private copies to their paths, together. Reviewers see
+//! each file's changes against its copy's origin, the checks of the
+//! versions, and a thread of comments; one approval from someone other
+//! than the author is enough.
 //!
-//! Who sees a request: its author, administrators, and users with
-//! `review` on its path. Opening one needs `submit` on the path.
+//! Who sees a request: its author, administrators, and users with `review`
+//! on all its paths. Opening one needs `submit` on each path.
 //!
-//! While a request is submitted the copy stays open: the request follows
-//! its current version, and an approval names the version the reviewer
-//! looked at, so a save in between makes the approval fail instead of
-//! approving something unseen. An approved request locks the copy until
-//! it is committed or withdrawn. Approval is refused while the version has
-//! errors in its checks, or while the file has changed in git since the
-//! copy's origin.
+//! While a request is submitted the copies stay open: the request follows
+//! their current versions, and an approval names the versions the
+//! reviewer looked at, so a save in between makes the approval fail
+//! instead of approving something unseen. Until it is approved, the author
+//! may add copies to it and take files out of it. An approved request
+//! locks its copies until it is committed or withdrawn. Approval is
+//! refused while a version has errors in its checks, or while a file has
+//! changed in git since its copy's origin.
 //!
-//! An approval commits the approved version to the checked-out branch at
-//! once (and pushes, where the repository says so), then deletes the copy;
-//! the request keeps the record. When the commit fails the request stays
-//! approved and says why in its thread, and a reviewer or an administrator
-//! can try again; when the file changed in git meanwhile it goes back to
-//! the author.
+//! An approval commits the approved versions to the checked-out branches
+//! at once: one commit per repository (and a push, where the repository
+//! says so). Then the copies are deleted; the request keeps the record.
+//! When a commit fails the request stays approved and says why in its
+//! thread, and a reviewer or an administrator can try again, which commits
+//! what was not committed yet; when a file changed in git before anything
+//! was committed, it goes back to the author.
 //!
 //! A request that changes an `.arc`, `.trs` or `.face` file has the arch
-//! impact check ([`crate::impact`]): approving one that removes what files
-//! still use needs the reviewer's reason, which goes into the commit
-//! message.
+//! impact check ([`crate::impact`]), over all its files together:
+//! approving one that removes what files still use needs the reviewer's
+//! reason, which goes into the commit message.
 
 use crate::access::{Access, Permission};
 use crate::api::{ApiError, ApiResult, SharedState, resolve};
 use crate::audit;
 use crate::auth::CurrentUser;
 use crate::impact::{self, Affected, Limits, Own, Scan};
-use crate::repo::{CommitError, GitError, HistoryEntry};
+use crate::repo::{CommitError, FileChange, GitError, HistoryEntry};
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
     http::StatusCode,
     response::{IntoResponse, Response},
-    routing::{get, post},
+    routing::{delete, get, post},
 };
 use cf_formats::check::{Level, Problem};
 use serde::{Deserialize, Serialize};
@@ -46,6 +49,8 @@ pub fn router() -> Router<SharedState> {
     Router::new()
         .route("/requests", post(submit).get(list))
         .route("/requests/{id}", get(show))
+        .route("/requests/{id}/files", post(add_file))
+        .route("/requests/{id}/files/{position}", delete(remove_file))
         .route("/requests/{id}/diff", get(diff))
         .route("/requests/{id}/content", get(content))
         .route("/requests/{id}/map", get(map))
@@ -68,6 +73,9 @@ const OPEN: [&str; 3] = ["submitted", "changes_requested", "approved"];
 const MAX_TITLE: usize = 200;
 const MAX_TEXT: usize = 20_000;
 
+/// The most files in one request.
+const MAX_FILES: usize = 100;
+
 /// Files that use affected arches, listed per batch of the impact check.
 const IMPACT_BATCH: usize = 50;
 
@@ -77,33 +85,54 @@ const MAX_NEWER: usize = 20;
 #[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct RequestRow {
     pub id: i64,
-    pub copy_id: Option<i64>,
     pub author_id: Option<i64>,
     pub author: String,
+    /// The first file's path.
     pub path: String,
-    pub origin_commit: Option<String>,
     pub title: String,
     pub description: String,
     pub state: String,
-    pub version: Option<i64>,
-    #[serde(skip)]
-    pub blob_sha256: Option<String>,
     pub reviewer: Option<String>,
-    pub commit_hash: Option<String>,
     pub created_at: String,
     pub updated_at: String,
+    /// How many files it has.
+    pub files: i64,
 }
 
 /// `SELECT` of a [`RequestRow`], followed by the rest of the query.
 macro_rules! select_request {
     ($rest:literal) => {
         concat!(
-            "SELECT id, copy_id, author_id, author, path, origin_commit, title, description,
-                 state, version, blob_sha256, reviewer, commit_hash, created_at, updated_at
+            "SELECT id, author_id, author, path, title, description, state, reviewer,
+                 created_at, updated_at,
+                 (SELECT COUNT(*) FROM request_file f WHERE f.request_id = review_request.id)
+                     AS files
              FROM review_request ",
             $rest
         )
     };
+}
+
+/// A file of a request.
+#[derive(Debug, Clone, sqlx::FromRow)]
+struct FileRow {
+    position: i64,
+    copy_id: Option<i64>,
+    path: String,
+    origin_commit: Option<String>,
+    version: Option<i64>,
+    blob_sha256: Option<String>,
+    commit_hash: Option<String>,
+}
+
+async fn files_of(state: &SharedState, id: i64) -> ApiResult<Vec<FileRow>> {
+    Ok(sqlx::query_as(
+        "SELECT position, copy_id, path, origin_commit, version, blob_sha256, commit_hash
+         FROM request_file WHERE request_id = ? ORDER BY position",
+    )
+    .bind(id)
+    .fetch_all(&state.store.pool)
+    .await?)
 }
 
 fn not_found() -> ApiError {
@@ -114,42 +143,63 @@ fn is_open(state: &str) -> bool {
     OPEN.contains(&state)
 }
 
+fn plural(n: usize, one: &str, many: &str) -> String {
+    format!("{n} {}", if n == 1 { one } else { many })
+}
+
 /// What the user asking may do with a request.
 struct Rights {
     mine: bool,
-    /// `review` on the path, and not the author.
+    /// `review` on every path, and not the author.
     review: bool,
 }
 
-fn rights(user: &CurrentUser, access: &Access, r: &RequestRow) -> Option<Rights> {
+fn rights(user: &CurrentUser, access: &Access, r: &RequestRow, paths: &[&str]) -> Option<Rights> {
     let mine = r.author_id == Some(user.id);
-    let review =
-        !mine && access.can(&r.path, Permission::Read) && access.can(&r.path, Permission::Review);
+    let review = !mine
+        && !paths.is_empty()
+        && paths
+            .iter()
+            .all(|p| access.can(p, Permission::Read) && access.can(p, Permission::Review));
     (mine || review || user.is_admin).then_some(Rights { mine, review })
 }
 
-/// A request the user may see, with what they may do, or 404.
-async fn load(state: &SharedState, user: &CurrentUser, id: i64) -> ApiResult<(RequestRow, Rights)> {
+/// A request the user may see, with its files and what the user may do,
+/// or 404.
+async fn load(
+    state: &SharedState,
+    user: &CurrentUser,
+    id: i64,
+) -> ApiResult<(RequestRow, Vec<FileRow>, Rights)> {
     let r: RequestRow = sqlx::query_as(select_request!("WHERE id = ?"))
         .bind(id)
         .fetch_optional(&state.store.pool)
         .await?
         .ok_or_else(not_found)?;
+    let files = files_of(state, id).await?;
     let access = user.access(state).await?;
-    let rights = rights(user, &access, &r).ok_or_else(not_found)?;
-    Ok((r, rights))
+    let paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
+    let rights = rights(user, &access, &r, &paths).ok_or_else(not_found)?;
+    Ok((r, files, rights))
 }
 
-/// The copy behind an open request: its origin and current version.
-struct Live {
+/// What the request proposes for a file: the copy's current version while
+/// the request is open and not yet approved, else the version kept with
+/// it.
+struct Shown {
     origin_commit: Option<String>,
-    version: i64,
-    blob: String,
+    version: Option<i64>,
+    blob: Option<String>,
 }
 
-async fn live_copy(state: &SharedState, r: &RequestRow) -> ApiResult<Option<Live>> {
-    let Some(copy) = r.copy_id else {
-        return Ok(None);
+async fn shown(state: &SharedState, request_state: &str, f: &FileRow) -> ApiResult<Shown> {
+    let kept = || Shown {
+        origin_commit: f.origin_commit.clone(),
+        version: f.version,
+        blob: f.blob_sha256.clone(),
+    };
+    let Some(copy) = f.copy_id else {
+        return Ok(kept());
     };
     let origin: Option<Option<String>> =
         sqlx::query_scalar("SELECT origin_commit FROM copy WHERE id = ?")
@@ -157,46 +207,37 @@ async fn live_copy(state: &SharedState, r: &RequestRow) -> ApiResult<Option<Live
             .fetch_optional(&state.store.pool)
             .await?;
     let Some(origin_commit) = origin else {
-        return Ok(None);
+        return Ok(kept());
     };
+    let follows = matches!(request_state, "submitted" | "changes_requested");
+    if !follows {
+        // The copy's origin moves when its author brings in changes from
+        // git; the live one wins while the copy exists.
+        return Ok(Shown {
+            origin_commit,
+            ..kept()
+        });
+    }
     let Some(v) = crate::copies::current_version(state, copy).await? else {
-        return Ok(None);
+        return Ok(kept());
     };
-    Ok(Some(Live {
+    Ok(Shown {
         origin_commit,
-        version: v.number,
-        blob: v.blob_sha256,
-    }))
-}
-
-/// What the request proposes: the copy's current version while the
-/// request is open and not yet approved, else the version kept with it.
-struct Shown {
-    origin_commit: Option<String>,
-    version: Option<i64>,
-    blob: Option<String>,
-}
-
-async fn shown(state: &SharedState, r: &RequestRow) -> ApiResult<Shown> {
-    let live = live_copy(state, r).await?;
-    let follows = matches!(r.state.as_str(), "submitted" | "changes_requested");
-    Ok(match live {
-        Some(l) if follows => Shown {
-            origin_commit: l.origin_commit,
-            version: Some(l.version),
-            blob: Some(l.blob),
-        },
-        Some(l) => Shown {
-            origin_commit: l.origin_commit,
-            version: r.version,
-            blob: r.blob_sha256.clone(),
-        },
-        None => Shown {
-            origin_commit: r.origin_commit.clone(),
-            version: r.version,
-            blob: r.blob_sha256.clone(),
-        },
+        version: Some(v.number),
+        blob: Some(v.blob_sha256),
     })
+}
+
+async fn shown_all(
+    state: &SharedState,
+    r: &RequestRow,
+    files: &[FileRow],
+) -> ApiResult<Vec<Shown>> {
+    let mut out = Vec::with_capacity(files.len());
+    for f in files {
+        out.push(shown(state, &r.state, f).await?);
+    }
+    Ok(out)
 }
 
 /// The proposed content, or 410 when it is no longer kept.
@@ -237,35 +278,54 @@ async fn stale(state: &SharedState, path: &str, origin: Option<&str>) -> ApiResu
     Ok(now != then)
 }
 
-/// The checks of the proposed version, asked as its author would: their
+/// The checks of a proposed version, asked as its author would: their
 /// other open copies count as existing.
-async fn problems(state: &SharedState, r: &RequestRow, bytes: &[u8]) -> Vec<Problem> {
+async fn problems(state: &SharedState, r: &RequestRow, f: &FileRow, bytes: &[u8]) -> Vec<Problem> {
     crate::validate::check(
         state,
         r.author_id.unwrap_or(0),
-        r.copy_id.unwrap_or(0),
-        &r.path,
+        f.copy_id.unwrap_or(0),
+        &f.path,
         bytes,
     )
     .await
 }
 
-/// For a request that changes an `.arc`, `.trs` or `.face` file: what it
-/// removes or changes, and the proposed text. `None` for other files, and
-/// for a new file (nothing can use what it defines yet).
+/// The request's files as proposed, for the impact check.
+struct Proposed {
+    path: String,
+    text: String,
+}
+
+/// For a request that changes an `.arc`, `.trs` or `.face` file: what its
+/// files together remove or change, and each file's proposed text. `None`
+/// when it has no such file.
 async fn arch_change(
     state: &SharedState,
-    r: &RequestRow,
-    s: &Shown,
-) -> ApiResult<Option<(Vec<Affected>, String)>> {
-    if !impact::checks(&r.path) {
+    files: &[FileRow],
+    shown: &[Shown],
+) -> ApiResult<Option<(Vec<Affected>, Vec<Proposed>)>> {
+    if !files.iter().any(|f| impact::checks(&f.path)) {
         return Ok(None);
     }
-    let Some(old) = old_bytes(state, &r.path, s.origin_commit.as_deref()).await? else {
-        return Ok(None);
-    };
-    let new = String::from_utf8_lossy(&new_bytes(state, s).await?).into_owned();
-    let Some(mut affected) = impact::affected(&r.path, &String::from_utf8_lossy(&old), &new) else {
+    let mut olds = Vec::new();
+    let mut proposed = Vec::new();
+    for (f, s) in files.iter().zip(shown) {
+        let old = old_bytes(state, &f.path, s.origin_commit.as_deref())
+            .await?
+            .map(|b| String::from_utf8_lossy(&b).into_owned());
+        olds.push(old);
+        proposed.push(Proposed {
+            path: f.path.clone(),
+            text: String::from_utf8_lossy(&new_bytes(state, s).await?).into_owned(),
+        });
+    }
+    let all: Vec<(&str, Option<&str>, &str)> = proposed
+        .iter()
+        .zip(&olds)
+        .map(|(p, o)| (p.path.as_str(), o.as_deref(), p.text.as_str()))
+        .collect();
+    let Some(mut affected) = impact::affected_all(&all) else {
         return Ok(None);
     };
     // Maps hold arches, not faces or lists: the arches that use what
@@ -277,29 +337,52 @@ async fn arch_change(
         let through = impact::through_arches(&affected, &index.arches);
         affected.extend(through);
     }
-    Ok(Some((affected, new)))
+    Ok(Some((affected, proposed)))
+}
+
+fn owns(proposed: &[Proposed]) -> Vec<Own<'_>> {
+    proposed
+        .iter()
+        .map(|p| Own {
+            path: &p.path,
+            text: &p.text,
+        })
+        .collect()
+}
+
+fn copies(files: &[FileRow]) -> Vec<i64> {
+    files.iter().filter_map(|f| f.copy_id).collect()
+}
+
+/// What the request's checked files define, for messages: "arches",
+/// "treasure lists", or several of them.
+fn defines(files: &[FileRow]) -> String {
+    let mut kinds: Vec<&str> = Vec::new();
+    for f in files.iter().filter(|f| impact::checks(&f.path)) {
+        let d = impact::defines(&f.path);
+        if !kinds.contains(&d) {
+            kinds.push(d);
+        }
+    }
+    kinds.join(" and ")
 }
 
 /// How many files and copies use what the change removes, readable by
 /// the reviewer or not.
 async fn breaking(
     state: &SharedState,
-    r: &RequestRow,
+    files: &[FileRow],
     affected: &[Affected],
-    text: &str,
+    proposed: &[Proposed],
 ) -> ApiResult<usize> {
     let removed: Vec<Affected> = affected.iter().filter(|a| a.breaks()).cloned().collect();
     if removed.is_empty() {
         return Ok(0);
     }
-    let own = Own {
-        path: &r.path,
-        text,
-    };
     let mut all = Scan::default();
-    impact::scan(state, &removed, &own, &mut all, None).await?;
-    let copies = impact::in_copies(state, &removed, r.copy_id).await?;
-    Ok(all.rows.len() + copies.breaks)
+    impact::scan(state, &removed, &owns(proposed), &mut all, None).await?;
+    let in_copies = impact::in_copies(state, &removed, &copies(files)).await?;
+    Ok(all.rows.len() + in_copies.breaks)
 }
 
 #[derive(Deserialize)]
@@ -341,9 +424,9 @@ async fn impact(
     Path(id): Path<i64>,
     Query(q): Query<ImpactQuery>,
 ) -> ApiResult<Json<Impact>> {
-    let (r, _) = load(&state, &user, id).await?;
-    let s = shown(&state, &r).await?;
-    let Some((affected, text)) = arch_change(&state, &r, &s).await? else {
+    let (r, files, _) = load(&state, &user, id).await?;
+    let shown = shown_all(&state, &r, &files).await?;
+    let Some((affected, proposed)) = arch_change(&state, &files, &shown).await? else {
         return Ok(Json(Impact {
             affected: Vec::new(),
             scan: None,
@@ -355,12 +438,12 @@ async fn impact(
             scan: None,
         }));
     }
-    // What the scan read: the version proposed, and every repository head.
-    let key = format!(
-        "{} {}",
-        s.blob.as_deref().unwrap_or(""),
-        impact::heads(&state).await?
-    );
+    // What the scan read: the versions proposed, and every repository head.
+    let blobs: Vec<&str> = shown
+        .iter()
+        .map(|s| s.blob.as_deref().unwrap_or(""))
+        .collect();
+    let key = format!("{} {}", blobs.join(","), impact::heads(&state).await?);
     let saved: Option<(String, String)> =
         sqlx::query_as("SELECT key, scan FROM impact_scan WHERE request_id = ?")
             .bind(id)
@@ -372,18 +455,14 @@ async fn impact(
     let fresh = kept.is_none();
     let mut scan = kept.unwrap_or_else(Scan::started);
     if fresh || ((q.more || q.all) && scan.next.is_some()) {
-        let own = Own {
-            path: &r.path,
-            text: &text,
-        };
         let limits = Limits {
             rows: if q.all { usize::MAX } else { IMPACT_BATCH },
             time: std::time::Duration::from_secs(if q.all { 60 } else { 3 }),
         };
-        impact::scan(&state, &affected, &own, &mut scan, Some(limits)).await?;
+        impact::scan(&state, &affected, &owns(&proposed), &mut scan, Some(limits)).await?;
         if fresh {
-            scan.copies = impact::in_copies(&state, &affected, r.copy_id).await?;
-            scan.breaking = breaking(&state, &r, &affected, &text).await?;
+            scan.copies = impact::in_copies(&state, &affected, &copies(&files)).await?;
+            scan.breaking = breaking(&state, &files, &affected, &proposed).await?;
         }
         sqlx::query(
             "INSERT INTO impact_scan (request_id, key, scan) VALUES (?, ?, ?)
@@ -410,26 +489,43 @@ async fn impact(
 async fn blockers(
     state: &SharedState,
     r: &RequestRow,
-    s: &Shown,
-    problems: &[Problem],
+    files: &[FileRow],
+    shown: &[Shown],
+    problems: &[Vec<Problem>],
 ) -> ApiResult<Vec<String>> {
     let mut out = Vec::new();
     if r.state != "submitted" {
         return Ok(out);
     }
-    let errors = problems.iter().filter(|p| p.level == Level::Error).count();
-    if errors > 0 {
-        out.push(format!(
-            "The checks found {errors} error{} in version {}.",
-            if errors == 1 { "" } else { "s" },
-            s.version.unwrap_or_default()
-        ));
-    }
-    if stale(state, &r.path, s.origin_commit.as_deref()).await? {
-        out.push(
-            "The file has changed in git since the copy was started: the author must bring in those changes first."
-                .into(),
-        );
+    let many = files.len() > 1;
+    for ((f, s), p) in files.iter().zip(shown).zip(problems) {
+        let errors = p.iter().filter(|p| p.level == Level::Error).count();
+        if errors > 0 {
+            let version = s.version.unwrap_or_default();
+            out.push(if many {
+                format!(
+                    "The checks found {} in {} (version {version}).",
+                    plural(errors, "error", "errors"),
+                    f.path
+                )
+            } else {
+                format!(
+                    "The checks found {} in version {version}.",
+                    plural(errors, "error", "errors")
+                )
+            });
+        }
+        if f.commit_hash.is_none() && stale(state, &f.path, s.origin_commit.as_deref()).await? {
+            out.push(if many {
+                format!(
+                    "{} has changed in git since its copy was started: the author must bring in those changes first.",
+                    f.path
+                )
+            } else {
+                "The file has changed in git since the copy was started: the author must bring in those changes first."
+                    .into()
+            });
+        }
     }
     Ok(out)
 }
@@ -457,6 +553,58 @@ async fn add_event(
     Ok(())
 }
 
+/// The version an event is about: the file's, for a request of one file.
+fn event_version(shown: &[Shown]) -> Option<i64> {
+    match shown {
+        [s] => s.version,
+        _ => None,
+    }
+}
+
+/// Keeps what the request shows of each file with it (when its state
+/// changes), and whether it is still open.
+async fn snapshot(
+    tx: &mut sqlx::SqliteConnection,
+    id: i64,
+    files: &[FileRow],
+    shown: &[Shown],
+    open: bool,
+) -> ApiResult<()> {
+    for (f, s) in files.iter().zip(shown) {
+        sqlx::query(
+            "UPDATE request_file SET version = ?, blob_sha256 = ?, origin_commit = ?, open = ?
+             WHERE request_id = ? AND position = ?",
+        )
+        .bind(s.version)
+        .bind(&s.blob)
+        .bind(&s.origin_commit)
+        .bind(open)
+        .bind(id)
+        .bind(f.position)
+        .execute(&mut *tx)
+        .await?;
+    }
+    Ok(())
+}
+
+/// Sets the request's copies from one state to another.
+async fn set_copies(
+    tx: &mut sqlx::SqliteConnection,
+    files: &[FileRow],
+    from: &str,
+    to: &str,
+) -> ApiResult<()> {
+    for copy in copies(files) {
+        sqlx::query("UPDATE copy SET state = ? WHERE id = ? AND state = ?")
+            .bind(to)
+            .bind(copy)
+            .bind(from)
+            .execute(&mut *tx)
+            .await?;
+    }
+    Ok(())
+}
+
 fn clean_text(text: Option<String>, what: &str) -> ApiResult<String> {
     let text = text.unwrap_or_default().trim().to_string();
     if text.len() > MAX_TEXT {
@@ -465,60 +613,168 @@ fn clean_text(text: Option<String>, what: &str) -> ApiResult<String> {
     Ok(text)
 }
 
+/// A copy of the user's ready to go into a request: its path, origin and
+/// current version.
+struct Ready {
+    copy: i64,
+    path: String,
+    origin: Option<String>,
+    version: i64,
+    blob: String,
+}
+
+/// Checks that the copy is the user's, open, in no open request, may be
+/// submitted, and differs from git.
+async fn ready(
+    state: &SharedState,
+    user: &CurrentUser,
+    copy: i64,
+    alone: bool,
+) -> ApiResult<Result<Ready, Response>> {
+    let row: Option<(i64, String, Option<String>, String)> =
+        sqlx::query_as("SELECT owner_id, path, origin_commit, state FROM copy WHERE id = ?")
+            .bind(copy)
+            .fetch_optional(&state.store.pool)
+            .await?;
+    let Some((_, path, origin, copy_state)) = row.filter(|r| r.0 == user.id) else {
+        return Err(ApiError::not_found("no such copy"));
+    };
+    user.require(state, &path, Permission::Submit).await?;
+    if copy_state != "open" {
+        return Err(ApiError::conflict(format!(
+            "the copy of {path} is not open"
+        )));
+    }
+    if let Some((id, _)) = open_for_copy(&state.store.pool, copy).await? {
+        let error = if alone {
+            "this copy already has an open request".to_string()
+        } else {
+            format!("the copy of {path} already has an open request")
+        };
+        return Ok(Err((
+            StatusCode::CONFLICT,
+            Json(serde_json::json!({ "error": error, "request_id": id })),
+        )
+            .into_response()));
+    }
+    let current = crate::copies::current_version(state, copy)
+        .await?
+        .ok_or_else(|| ApiError::not_found("no such copy"))?;
+    let bytes = state.store.get_blob(&current.blob_sha256).await?;
+    if let Some(old) = old_bytes(state, &path, origin.as_deref()).await?
+        && old == bytes
+    {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            if alone {
+                "the copy is the same as the file in git: there is nothing to review".to_string()
+            } else {
+                format!(
+                    "the copy of {path} is the same as the file in git: there is nothing to review"
+                )
+            },
+        ));
+    }
+    Ok(Ok(Ready {
+        copy,
+        path,
+        origin,
+        version: current.number,
+        blob: current.blob_sha256,
+    }))
+}
+
+async fn insert_file(
+    tx: &mut sqlx::SqliteConnection,
+    id: i64,
+    position: i64,
+    c: &Ready,
+) -> ApiResult<()> {
+    let done = sqlx::query(
+        "INSERT INTO request_file (request_id, position, copy_id, path, origin_commit,
+             version, blob_sha256)
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(id)
+    .bind(position)
+    .bind(c.copy)
+    .bind(&c.path)
+    .bind(&c.origin)
+    .bind(c.version)
+    .bind(&c.blob)
+    .execute(&mut *tx)
+    .await;
+    match done {
+        Err(sqlx::Error::Database(e)) if e.is_unique_violation() => {
+            Err(ApiError::conflict(format!(
+                "{} is in the request already, or in another open one",
+                c.path
+            )))
+        }
+        r => {
+            r?;
+            Ok(())
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct SubmitRequest {
-    copy_id: i64,
+    /// The copy, for a request of one file …
+    copy_id: Option<i64>,
+    /// … or the copies, in the order they are shown and committed.
+    #[serde(default)]
+    copy_ids: Vec<i64>,
     title: Option<String>,
     description: Option<String>,
 }
 
-/// Opens a request for the user's copy.
+/// Opens a request for some of the user's copies.
 async fn submit(
     State(state): State<SharedState>,
     user: CurrentUser,
     Json(req): Json<SubmitRequest>,
 ) -> ApiResult<Response> {
-    let row: Option<(i64, String, Option<String>, String)> =
-        sqlx::query_as("SELECT owner_id, path, origin_commit, state FROM copy WHERE id = ?")
-            .bind(req.copy_id)
-            .fetch_optional(&state.store.pool)
-            .await?;
-    let Some((owner, path, origin, copy_state)) = row.filter(|r| r.0 == user.id) else {
-        return Err(ApiError::not_found("no such copy"));
-    };
-    user.require(&state, &path, Permission::Submit).await?;
-    if copy_state != "open" {
-        return Err(ApiError::conflict("the copy is not open"));
+    let mut ids = req.copy_ids;
+    if let Some(c) = req.copy_id {
+        ids.insert(0, c);
     }
-    let open: Option<i64> = sqlx::query_scalar(
-        "SELECT id FROM review_request WHERE copy_id = ?
-           AND state IN ('submitted', 'changes_requested', 'approved')",
-    )
-    .bind(req.copy_id)
-    .fetch_optional(&state.store.pool)
-    .await?;
-    if let Some(id) = open {
-        return Ok((
-            StatusCode::CONFLICT,
-            Json(serde_json::json!({ "error": "this copy already has an open request", "request_id": id })),
-        )
-            .into_response());
+    if ids.is_empty() {
+        return Err(ApiError::bad_request("name the copies to submit"));
     }
-    let current = crate::copies::current_version(&state, req.copy_id)
-        .await?
-        .ok_or_else(|| ApiError::not_found("no such copy"))?;
-    let bytes = state.store.get_blob(&current.blob_sha256).await?;
-    if let Some(old) = old_bytes(&state, &path, origin.as_deref()).await?
-        && old == bytes
-    {
-        return Err(ApiError::new(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "the copy is the same as the file in git: there is nothing to review",
-        ));
+    if ids.len() > MAX_FILES {
+        return Err(ApiError::bad_request(format!(
+            "a request has {MAX_FILES} files at most"
+        )));
     }
+    let mut seen = std::collections::HashSet::new();
+    if !ids.iter().all(|c| seen.insert(*c)) {
+        return Err(ApiError::bad_request("a copy is named twice"));
+    }
+    let alone = ids.len() == 1;
+    let mut ready_copies = Vec::new();
+    for c in &ids {
+        match ready(&state, &user, *c, alone).await? {
+            Ok(r) => ready_copies.push(r),
+            Err(response) => return Ok(response),
+        }
+    }
+    let first = &ready_copies[0];
     let title = req.title.unwrap_or_default().trim().to_string();
     let title = if title.is_empty() {
-        format!("{} {path}", if origin.is_some() { "Change" } else { "Add" })
+        let verb = if first.origin.is_some() {
+            "Change"
+        } else {
+            "Add"
+        };
+        match ready_copies.len() {
+            1 => format!("{verb} {}", first.path),
+            n => format!(
+                "{verb} {} and {}",
+                first.path,
+                plural(n - 1, "other file", "other files")
+            ),
+        }
     } else {
         title
     };
@@ -528,40 +784,162 @@ async fn submit(
     let description = clean_text(req.description, "description")?;
 
     let mut tx = state.store.pool.begin().await?;
-    let inserted: Result<i64, sqlx::Error> = sqlx::query_scalar(
-        "INSERT INTO review_request (copy_id, author_id, author, path, origin_commit,
-             title, description, version, blob_sha256)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO review_request (author_id, author, path, title, description)
+         VALUES (?, ?, ?, ?, ?) RETURNING id",
     )
-    .bind(req.copy_id)
-    .bind(owner)
+    .bind(user.id)
     .bind(&user.display_name)
-    .bind(&path)
-    .bind(&origin)
+    .bind(&first.path)
     .bind(&title)
     .bind(&description)
-    .bind(current.number)
-    .bind(&current.blob_sha256)
     .fetch_one(&mut *tx)
-    .await;
-    let id = match inserted {
-        Err(sqlx::Error::Database(e)) if e.is_unique_violation() => {
-            return Err(ApiError::conflict("this copy already has an open request"));
-        }
-        r => r?,
-    };
-    add_event(&mut tx, id, &user, "submit", "", Some(current.number)).await?;
+    .await?;
+    for (position, c) in ready_copies.iter().enumerate() {
+        insert_file(&mut tx, id, position as i64, c).await?;
+    }
+    let version = alone.then_some(first.version);
+    add_event(&mut tx, id, &user, "submit", "", version).await?;
     tx.commit().await?;
     audit::record(
         &state.store.pool,
         Some(&user),
         "request_submitted",
-        Some(&path),
-        serde_json::json!({ "request": id, "copy": req.copy_id, "version": current.number }),
+        Some(&first.path),
+        serde_json::json!({
+            "request": id,
+            "copies": ids,
+            "versions": ready_copies.iter().map(|c| c.version).collect::<Vec<_>>(),
+        }),
     )
     .await;
     let detail = detail(&state, &user, id).await?;
     Ok((StatusCode::CREATED, Json(detail)).into_response())
+}
+
+/// The author may change which files a request has until it is approved.
+fn may_change_files(r: &RequestRow, rights: &Rights) -> ApiResult<()> {
+    if !rights.mine {
+        return Err(ApiError::forbidden(
+            "only the author can change a request's files",
+        ));
+    }
+    if !matches!(r.state.as_str(), "submitted" | "changes_requested") {
+        return Err(ApiError::conflict(format!(
+            "the request is {}",
+            r.state.replace('_', " ")
+        )));
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+struct AddFile {
+    copy_id: i64,
+}
+
+/// Adds one of the author's copies to their request.
+async fn add_file(
+    State(state): State<SharedState>,
+    user: CurrentUser,
+    Path(id): Path<i64>,
+    Json(req): Json<AddFile>,
+) -> ApiResult<Response> {
+    let (r, files, rights) = load(&state, &user, id).await?;
+    may_change_files(&r, &rights)?;
+    if files.len() >= MAX_FILES {
+        return Err(ApiError::bad_request(format!(
+            "a request has {MAX_FILES} files at most"
+        )));
+    }
+    let c = match ready(&state, &user, req.copy_id, false).await? {
+        Ok(c) => c,
+        Err(response) => return Ok(response),
+    };
+    let position = files.last().map_or(0, |f| f.position + 1);
+    let mut tx = state.store.pool.begin().await?;
+    insert_file(&mut tx, id, position, &c).await?;
+    add_event(
+        &mut tx,
+        id,
+        &user,
+        "comment",
+        &format!("Added {}.", c.path),
+        None,
+    )
+    .await?;
+    sqlx::query(
+        "UPDATE review_request SET updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now') WHERE id = ?",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    audit::record(
+        &state.store.pool,
+        Some(&user),
+        "request_file_added",
+        Some(&c.path),
+        serde_json::json!({ "request": id, "copy": c.copy, "version": c.version }),
+    )
+    .await;
+    Ok((StatusCode::CREATED, Json(detail(&state, &user, id).await?)).into_response())
+}
+
+/// Takes a file out of the author's request; the copy stays. The last
+/// file cannot go: withdraw the request instead.
+async fn remove_file(
+    State(state): State<SharedState>,
+    user: CurrentUser,
+    Path((id, position)): Path<(i64, i64)>,
+) -> ApiResult<Response> {
+    let (r, files, rights) = load(&state, &user, id).await?;
+    may_change_files(&r, &rights)?;
+    let f = files
+        .iter()
+        .find(|f| f.position == position)
+        .ok_or_else(|| ApiError::not_found("no such file in the request"))?;
+    if files.len() == 1 {
+        return Err(ApiError::conflict(
+            "a request needs a file: withdraw it instead",
+        ));
+    }
+    let mut tx = state.store.pool.begin().await?;
+    sqlx::query("DELETE FROM request_file WHERE request_id = ? AND position = ?")
+        .bind(id)
+        .bind(position)
+        .execute(&mut *tx)
+        .await?;
+    // The request is listed by its first file.
+    sqlx::query(
+        "UPDATE review_request SET path = (SELECT path FROM request_file
+             WHERE request_id = ? ORDER BY position LIMIT 1),
+             updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+         WHERE id = ?",
+    )
+    .bind(id)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    add_event(
+        &mut tx,
+        id,
+        &user,
+        "comment",
+        &format!("Took out {}.", f.path),
+        None,
+    )
+    .await?;
+    tx.commit().await?;
+    audit::record(
+        &state.store.pool,
+        Some(&user),
+        "request_file_removed",
+        Some(&f.path),
+        serde_json::json!({ "request": id, "copy": f.copy_id }),
+    )
+    .await;
+    Ok(Json(detail(&state, &user, id).await?).into_response())
 }
 
 #[derive(Deserialize)]
@@ -602,7 +980,13 @@ async fn list(
     let access = user.access(&state).await?;
     let mut out = Vec::new();
     for r in rows {
-        let Some(rights) = rights(&user, &access, &r) else {
+        let paths: Vec<String> =
+            sqlx::query_scalar("SELECT path FROM request_file WHERE request_id = ?")
+                .bind(r.id)
+                .fetch_all(&state.store.pool)
+                .await?;
+        let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+        let Some(rights) = rights(&user, &access, &r, &paths) else {
             continue;
         };
         let comments: i64 = sqlx::query_scalar(
@@ -628,6 +1012,8 @@ struct Comment {
     author: String,
     kind: String,
     body: String,
+    /// The file a comment is about.
+    path: Option<String>,
     x: Option<i64>,
     y: Option<i64>,
     line: Option<i64>,
@@ -646,10 +1032,14 @@ struct Origin {
     last_change: Option<HistoryEntry>,
 }
 
+/// A file of a request, as the request shows it.
 #[derive(Serialize)]
-struct Detail {
-    #[serde(flatten)]
-    request: RequestRow,
+struct FileDetail {
+    /// Names the file in the request's other calls (`?file=`).
+    position: i64,
+    /// The copy, while it exists.
+    copy_id: Option<i64>,
+    path: String,
     /// The copy version the request shows (its current one while open).
     version: Option<i64>,
     origin: Option<Origin>,
@@ -659,10 +1049,21 @@ struct Detail {
     stale: bool,
     /// The checks of the version shown.
     problems: Vec<Problem>,
+    /// The commit that brought the file into git.
+    commit_hash: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Detail {
+    #[serde(flatten)]
+    request: RequestRow,
+    files: Vec<FileDetail>,
     mine: bool,
     /// The user may approve, request changes and reject (once nothing
     /// blocks the approval, for approving).
     can_review: bool,
+    /// The user may add copies and take files out.
+    can_change_files: bool,
     /// Why the request cannot be approved now.
     blockers: Vec<String>,
     /// The request is approved but not committed, and the user may try the
@@ -672,34 +1073,51 @@ struct Detail {
 }
 
 async fn detail(state: &SharedState, user: &CurrentUser, id: i64) -> ApiResult<Detail> {
-    let (r, rights) = load(state, user, id).await?;
-    let s = shown(state, &r).await?;
-    let (repo, rel) = resolve(state, &r.path)?;
-    let origin = match &s.origin_commit {
-        Some(c) => Some(Origin {
-            commit: c.clone(),
-            last_change: repo.last_change(c, rel).await.ok().flatten(),
-        }),
-        None => None,
-    };
-    let newer_commits = match &s.origin_commit {
-        Some(c) if is_open(&r.state) => repo
-            .changes_since(c, rel, MAX_NEWER)
-            .await
-            .unwrap_or_default(),
-        _ => Vec::new(),
-    };
-    let is_stale = is_open(&r.state) && stale(state, &r.path, s.origin_commit.as_deref()).await?;
-    let problems = match &s.blob {
-        Some(sha) => match state.store.get_blob(sha).await {
-            Ok(bytes) => problems(state, &r, &bytes).await,
-            Err(_) => Vec::new(),
-        },
-        None => Vec::new(),
-    };
-    let blockers = blockers(state, &r, &s, &problems).await?;
+    let (r, files, rights) = load(state, user, id).await?;
+    let shown = shown_all(state, &r, &files).await?;
+    let mut details = Vec::new();
+    let mut all_problems = Vec::new();
+    for (f, s) in files.iter().zip(&shown) {
+        let (repo, rel) = resolve(state, &f.path)?;
+        let origin = match &s.origin_commit {
+            Some(c) => Some(Origin {
+                commit: c.clone(),
+                last_change: repo.last_change(c, rel).await.ok().flatten(),
+            }),
+            None => None,
+        };
+        let pending = is_open(&r.state) && f.commit_hash.is_none();
+        let newer_commits = match &s.origin_commit {
+            Some(c) if pending => repo
+                .changes_since(c, rel, MAX_NEWER)
+                .await
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        };
+        let is_stale = pending && stale(state, &f.path, s.origin_commit.as_deref()).await?;
+        let problems = match &s.blob {
+            Some(sha) => match state.store.get_blob(sha).await {
+                Ok(bytes) => problems(state, &r, f, &bytes).await,
+                Err(_) => Vec::new(),
+            },
+            None => Vec::new(),
+        };
+        all_problems.push(problems.clone());
+        details.push(FileDetail {
+            position: f.position,
+            copy_id: f.copy_id,
+            path: f.path.clone(),
+            version: s.version,
+            origin,
+            newer_commits,
+            stale: is_stale,
+            problems,
+            commit_hash: f.commit_hash.clone(),
+        });
+    }
+    let blockers = blockers(state, &r, &files, &shown, &all_problems).await?;
     let mut comments: Vec<Comment> = sqlx::query_as(
-        "SELECT id, parent_id, author, kind, body, x, y, line, version, resolved, created_at
+        "SELECT id, parent_id, author, kind, body, path, x, y, line, version, resolved, created_at
          FROM review_comment WHERE request_id = ? ORDER BY id",
     )
     .bind(id)
@@ -717,13 +1135,11 @@ async fn detail(state: &SharedState, user: &CurrentUser, id: i64) -> ApiResult<D
             && (rights.mine || rights.review || mine_ids.contains(&c.id));
     }
     Ok(Detail {
-        version: s.version,
-        origin,
-        newer_commits,
-        stale: is_stale,
-        problems,
+        files: details,
         mine: rights.mine,
         can_review: rights.review && r.state == "submitted",
+        can_change_files: rights.mine
+            && matches!(r.state.as_str(), "submitted" | "changes_requested"),
         blockers,
         can_commit: r.state == "approved" && (rights.review || user.is_admin),
         comments,
@@ -739,22 +1155,48 @@ async fn show(
     Ok(Json(detail(&state, &user, id).await?).into_response())
 }
 
-/// The changes the request proposes, against the copy's origin.
+#[derive(Deserialize)]
+struct FileQuery {
+    /// The file's position (the first file without it).
+    file: Option<i64>,
+    /// `old` (the origin) or `new` (the proposed version, the default).
+    side: Option<String>,
+}
+
+/// The request, the file asked for, and what the request shows of it.
+async fn file_of(
+    state: &SharedState,
+    user: &CurrentUser,
+    id: i64,
+    file: Option<i64>,
+) -> ApiResult<(RequestRow, FileRow, Shown)> {
+    let (r, files, _) = load(state, user, id).await?;
+    let f = match file {
+        Some(p) => files.into_iter().find(|f| f.position == p),
+        None => files.into_iter().next(),
+    }
+    .ok_or_else(|| ApiError::not_found("no such file in the request"))?;
+    let s = shown(state, &r.state, &f).await?;
+    Ok((r, f, s))
+}
+
+/// The changes the request proposes to a file, against its copy's origin.
 async fn diff(
     State(state): State<SharedState>,
     user: CurrentUser,
     Path(id): Path<i64>,
+    Query(q): Query<FileQuery>,
 ) -> ApiResult<Response> {
-    let (r, _) = load(&state, &user, id).await?;
-    let s = shown(&state, &r).await?;
+    let (_, f, s) = file_of(&state, &user, id, q.file).await?;
     let new = new_bytes(&state, &s).await?;
-    let old = old_bytes(&state, &r.path, s.origin_commit.as_deref()).await?;
+    let old = old_bytes(&state, &f.path, s.origin_commit.as_deref()).await?;
     let git_diff = match &old {
         Some(o) => Some(crate::repo::Repository::diff_bytes(o, &new).await?),
         None => None,
     };
     let changes = crate::api::changes(old, Some(new), git_diff).await?;
     Ok(Json(serde_json::json!({
+        "path": f.path,
         "from": s.origin_commit,
         "version": s.version,
         "changes": changes,
@@ -762,47 +1204,40 @@ async fn diff(
     .into_response())
 }
 
-#[derive(Deserialize)]
-struct SideQuery {
-    /// `old` (the origin) or `new` (the proposed version, the default).
-    side: Option<String>,
-}
-
 async fn side_bytes(
     state: &SharedState,
     user: &CurrentUser,
     id: i64,
-    side: Option<&str>,
-) -> ApiResult<(RequestRow, Vec<u8>)> {
-    let (r, _) = load(state, user, id).await?;
-    let s = shown(state, &r).await?;
-    let bytes = match side.unwrap_or("new") {
+    q: &FileQuery,
+) -> ApiResult<(FileRow, Vec<u8>)> {
+    let (_, f, s) = file_of(state, user, id, q.file).await?;
+    let bytes = match q.side.as_deref().unwrap_or("new") {
         "new" => new_bytes(state, &s).await?,
-        "old" => old_bytes(state, &r.path, s.origin_commit.as_deref())
+        "old" => old_bytes(state, &f.path, s.origin_commit.as_deref())
             .await?
             .ok_or_else(|| ApiError::not_found("a new file has no old side"))?,
         _ => return Err(ApiError::bad_request("side is old or new")),
     };
-    Ok((r, bytes))
+    Ok((f, bytes))
 }
 
 async fn content(
     State(state): State<SharedState>,
     user: CurrentUser,
     Path(id): Path<i64>,
-    Query(q): Query<SideQuery>,
+    Query(q): Query<FileQuery>,
 ) -> ApiResult<Response> {
-    let (r, bytes) = side_bytes(&state, &user, id, q.side.as_deref()).await?;
-    Ok(crate::copies::bytes_response(bytes, &r.path))
+    let (f, bytes) = side_bytes(&state, &user, id, &q).await?;
+    Ok(crate::copies::bytes_response(bytes, &f.path))
 }
 
 async fn map(
     State(state): State<SharedState>,
     user: CurrentUser,
     Path(id): Path<i64>,
-    Query(q): Query<SideQuery>,
+    Query(q): Query<FileQuery>,
 ) -> ApiResult<Response> {
-    let (_, bytes) = side_bytes(&state, &user, id, q.side.as_deref()).await?;
+    let (_, bytes) = side_bytes(&state, &user, id, &q).await?;
     crate::api::map_response(bytes)
 }
 
@@ -810,6 +1245,9 @@ async fn map(
 struct NewComment {
     body: String,
     parent_id: Option<i64>,
+    /// The file it is about; needed with a place in a request of several
+    /// files.
+    path: Option<String>,
     x: Option<i64>,
     y: Option<i64>,
     line: Option<i64>,
@@ -823,7 +1261,7 @@ async fn comment(
     Path(id): Path<i64>,
     Json(c): Json<NewComment>,
 ) -> ApiResult<Response> {
-    let (r, _) = load(&state, &user, id).await?;
+    let (r, files, _) = load(&state, &user, id).await?;
     let body = clean_text(Some(c.body), "comment")?;
     if body.is_empty() {
         return Err(ApiError::bad_request("the comment is empty"));
@@ -834,6 +1272,20 @@ async fn comment(
     if [c.x, c.y, c.line].into_iter().flatten().any(|n| n < 0) || c.line == Some(0) {
         return Err(ApiError::bad_request("invalid place"));
     }
+    let placed = c.x.is_some() || c.line.is_some();
+    let file = match (&c.path, files.as_slice()) {
+        (Some(p), _) => Some(
+            files
+                .iter()
+                .find(|f| &f.path == p)
+                .ok_or_else(|| ApiError::bad_request("no such file in the request"))?,
+        ),
+        (None, [only]) if placed => Some(only),
+        (None, _) if placed => {
+            return Err(ApiError::bad_request("say which file the place is in"));
+        }
+        (None, _) => None,
+    };
     if let Some(parent) = c.parent_id {
         let ok: Option<Option<i64>> = sqlx::query_scalar(
             "SELECT parent_id FROM review_comment WHERE id = ? AND request_id = ? AND kind = 'comment'",
@@ -847,16 +1299,21 @@ async fn comment(
             return Err(ApiError::bad_request("no such comment to reply to"));
         }
     }
-    let version = shown(&state, &r).await?.version;
+    let version = match file {
+        Some(f) => shown(&state, &r.state, f).await?.version,
+        None => event_version(&shown_all(&state, &r, &files).await?),
+    };
     let cid: i64 = sqlx::query_scalar(
-        "INSERT INTO review_comment (request_id, parent_id, author_id, author, body, x, y, line, version)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+        "INSERT INTO review_comment (request_id, parent_id, author_id, author, body, path,
+             x, y, line, version)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(id)
     .bind(c.parent_id)
     .bind(user.id)
     .bind(&user.display_name)
     .bind(&body)
+    .bind(file.map(|f| &f.path))
     .bind(c.x)
     .bind(c.y)
     .bind(c.line)
@@ -890,7 +1347,7 @@ async fn resolve_comment(
     Path((id, cid)): Path<(i64, i64)>,
     Json(req): Json<Resolve>,
 ) -> ApiResult<StatusCode> {
-    let (_, rights) = load(&state, &user, id).await?;
+    let (_, _, rights) = load(&state, &user, id).await?;
     let row: Option<(Option<i64>, Option<i64>, String)> = sqlx::query_as(
         "SELECT author_id, parent_id, kind FROM review_comment WHERE id = ? AND request_id = ?",
     )
@@ -928,8 +1385,11 @@ struct Review {
     action: Action,
     #[serde(default)]
     body: Option<String>,
-    /// The version the reviewer looked at; an approval is refused when
-    /// the copy has been saved since.
+    /// The versions the reviewer looked at, one per file in order (or
+    /// `version`, for a request of one file); an approval is refused when
+    /// a copy has been saved since, or the files changed.
+    #[serde(default)]
+    versions: Option<Vec<i64>>,
     version: Option<i64>,
     /// Why to approve a change that removes arches files still use.
     #[serde(default)]
@@ -943,14 +1403,18 @@ async fn review(
     Path(id): Path<i64>,
     Json(req): Json<Review>,
 ) -> ApiResult<Response> {
-    let (r, rights) = load(&state, &user, id).await?;
+    let (r, files, rights) = load(&state, &user, id).await?;
     if rights.mine {
         return Err(ApiError::forbidden("you cannot review your own request"));
     }
     if !rights.review {
         return Err(ApiError::forbidden(format!(
             "you do not have review access to {}",
-            r.path
+            if files.len() == 1 {
+                r.path.clone()
+            } else {
+                "all of its files".into()
+            }
         )));
     }
     let body = clean_text(req.body, "comment")?;
@@ -967,44 +1431,54 @@ async fn review(
     if req.action == Action::RequestChanges && body.is_empty() {
         return Err(ApiError::bad_request("say what should change"));
     }
-    let s = shown(&state, &r).await?;
+    let shown = shown_all(&state, &r, &files).await?;
     let mut breaks_reason: Option<String> = None;
     let mut body = body;
     if req.action == Action::Approve {
-        if req.version.is_none() || req.version != s.version {
-            return Err(ApiError::conflict(
-                "the copy has been saved since you looked at it; look at the new version first",
-            ));
+        let seen = req.versions.or(req.version.map(|v| vec![v]));
+        let now: Vec<Option<i64>> = shown.iter().map(|s| s.version).collect();
+        let same = seen.is_some_and(|seen| {
+            seen.len() == now.len() && seen.iter().zip(&now).all(|(a, b)| Some(*a) == *b)
+        });
+        if !same {
+            return Err(ApiError::conflict(if files.len() == 1 {
+                "the copy has been saved since you looked at it; look at the new version first"
+            } else {
+                "the files have changed since you looked at them; look at the new versions first"
+            }));
         }
-        let bytes = new_bytes(&state, &s).await?;
-        let problems = problems(&state, &r, &bytes).await;
-        let blockers = blockers(&state, &r, &s, &problems).await?;
+        let mut all_problems = Vec::new();
+        for (f, s) in files.iter().zip(&shown) {
+            let bytes = new_bytes(&state, s).await?;
+            all_problems.push(problems(&state, &r, f, &bytes).await);
+        }
+        let blockers = blockers(&state, &r, &files, &shown, &all_problems).await?;
         if !blockers.is_empty() {
             return Err(ApiError::new(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 blockers.join(" "),
             ));
         }
-        if let Some((affected, text)) = arch_change(&state, &r, &s).await? {
-            let n = breaking(&state, &r, &affected, &text).await?;
+        if let Some((affected, proposed)) = arch_change(&state, &files, &shown).await? {
+            let n = breaking(&state, &files, &affected, &proposed).await?;
             if n > 0 {
                 let reason = clean_text(req.breaks_reason, "reason")?;
                 if reason.is_empty() {
                     return Err(ApiError::new(
                         StatusCode::UNPROCESSABLE_ENTITY,
                         format!(
-                            "It removes {} that {n} file{} still use{}: say why to approve it anyway.",
-                            impact::defines(&r.path),
-                            if n == 1 { "" } else { "s" },
+                            "It removes {} that {} still use{}: say why to approve it anyway.",
+                            defines(&files),
+                            plural(n, "file", "files"),
                             if n == 1 { "s" } else { "" },
                         ),
                     ));
                 }
                 let note = format!(
-                    "Approved although it breaks {n} file{} that use{} {} it removes: {reason}",
-                    if n == 1 { "" } else { "s" },
+                    "Approved although it breaks {} that use{} {} it removes: {reason}",
+                    plural(n, "file", "files"),
                     if n == 1 { "s" } else { "" },
-                    impact::defines(&r.path),
+                    defines(&files),
                 );
                 body = if body.is_empty() {
                     note
@@ -1027,14 +1501,11 @@ async fn review(
     let mut tx = state.store.pool.begin().await?;
     // The state is checked again here: two reviewers at once.
     let done = sqlx::query(
-        "UPDATE review_request SET state = ?, version = ?, blob_sha256 = ?,
-             reviewer_id = ?, reviewer = ?, breaks_reason = ?,
+        "UPDATE review_request SET state = ?, reviewer_id = ?, reviewer = ?, breaks_reason = ?,
              updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
          WHERE id = ? AND state = ?",
     )
     .bind(next)
-    .bind(s.version)
-    .bind(&s.blob)
     .bind(user.id)
     .bind(&user.display_name)
     .bind(&breaks_reason)
@@ -1047,23 +1518,22 @@ async fn review(
             "the request changed meanwhile; reload it",
         ));
     }
-    if req.action == Action::Approve
-        && let Some(copy) = r.copy_id
-    {
-        // Locked until it is committed, or the request is withdrawn.
-        sqlx::query("UPDATE copy SET state = 'in_review' WHERE id = ? AND state = 'open'")
-            .bind(copy)
-            .execute(&mut *tx)
-            .await?;
+    snapshot(&mut tx, id, &files, &shown, req.action != Action::Reject).await?;
+    if req.action == Action::Approve {
+        // Locked until they are committed, or the request is withdrawn.
+        set_copies(&mut tx, &files, "open", "in_review").await?;
     }
-    add_event(&mut tx, id, &user, kind, &body, s.version).await?;
+    add_event(&mut tx, id, &user, kind, &body, event_version(&shown)).await?;
     tx.commit().await?;
     audit::record(
         &state.store.pool,
         Some(&user),
         event,
         Some(&r.path),
-        serde_json::json!({ "request": id, "version": s.version }),
+        serde_json::json!({
+            "request": id,
+            "versions": shown.iter().map(|s| s.version).collect::<Vec<_>>(),
+        }),
     )
     .await;
     if req.action == Action::Approve {
@@ -1079,14 +1549,14 @@ struct Note {
 }
 
 /// The author closes the request. An approved, not yet committed request
-/// can be withdrawn too, which opens the copy again.
+/// can be withdrawn too, which opens the copies again.
 async fn withdraw(
     State(state): State<SharedState>,
     user: CurrentUser,
     Path(id): Path<i64>,
     note: Option<Json<Note>>,
 ) -> ApiResult<Response> {
-    let (r, rights) = load(&state, &user, id).await?;
+    let (r, files, rights) = load(&state, &user, id).await?;
     if !rights.mine {
         return Err(ApiError::forbidden(
             "only the author can withdraw a request",
@@ -1096,15 +1566,13 @@ async fn withdraw(
         return Err(ApiError::conflict("the request is closed"));
     }
     let body = clean_text(note.unwrap_or_default().0.body, "comment")?;
-    let s = shown(&state, &r).await?;
+    let shown = shown_all(&state, &r, &files).await?;
     let mut tx = state.store.pool.begin().await?;
     let done = sqlx::query(
-        "UPDATE review_request SET state = 'withdrawn', version = ?, blob_sha256 = ?,
+        "UPDATE review_request SET state = 'withdrawn',
              updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
          WHERE id = ? AND state = ?",
     )
-    .bind(s.version)
-    .bind(&s.blob)
     .bind(id)
     .bind(&r.state)
     .execute(&mut *tx)
@@ -1114,13 +1582,9 @@ async fn withdraw(
             "the request changed meanwhile; reload it",
         ));
     }
-    if let Some(copy) = r.copy_id {
-        sqlx::query("UPDATE copy SET state = 'open' WHERE id = ? AND state = 'in_review'")
-            .bind(copy)
-            .execute(&mut *tx)
-            .await?;
-    }
-    add_event(&mut tx, id, &user, "withdraw", &body, s.version).await?;
+    snapshot(&mut tx, id, &files, &shown, false).await?;
+    set_copies(&mut tx, &files, "in_review", "open").await?;
+    add_event(&mut tx, id, &user, "withdraw", &body, event_version(&shown)).await?;
     tx.commit().await?;
     audit::record(
         &state.store.pool,
@@ -1140,7 +1604,7 @@ async fn resubmit(
     Path(id): Path<i64>,
     note: Option<Json<Note>>,
 ) -> ApiResult<Response> {
-    let (r, rights) = load(&state, &user, id).await?;
+    let (r, files, rights) = load(&state, &user, id).await?;
     if !rights.mine {
         return Err(ApiError::forbidden(
             "only the author can resubmit a request",
@@ -1151,17 +1615,17 @@ async fn resubmit(
             "only a request with changes requested can be resubmitted",
         ));
     }
-    user.require(&state, &r.path, Permission::Submit).await?;
+    for f in &files {
+        user.require(&state, &f.path, Permission::Submit).await?;
+    }
     let body = clean_text(note.unwrap_or_default().0.body, "comment")?;
-    let s = shown(&state, &r).await?;
+    let shown = shown_all(&state, &r, &files).await?;
     let mut tx = state.store.pool.begin().await?;
     let done = sqlx::query(
-        "UPDATE review_request SET state = 'submitted', version = ?, blob_sha256 = ?,
+        "UPDATE review_request SET state = 'submitted',
              updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
          WHERE id = ? AND state = 'changes_requested'",
     )
-    .bind(s.version)
-    .bind(&s.blob)
     .bind(id)
     .execute(&mut *tx)
     .await?;
@@ -1170,27 +1634,31 @@ async fn resubmit(
             "the request changed meanwhile; reload it",
         ));
     }
-    add_event(&mut tx, id, &user, "resubmit", &body, s.version).await?;
+    snapshot(&mut tx, id, &files, &shown, true).await?;
+    add_event(&mut tx, id, &user, "resubmit", &body, event_version(&shown)).await?;
     tx.commit().await?;
     audit::record(
         &state.store.pool,
         Some(&user),
         "request_resubmitted",
         Some(&r.path),
-        serde_json::json!({ "request": id, "version": s.version }),
+        serde_json::json!({
+            "request": id,
+            "versions": shown.iter().map(|s| s.version).collect::<Vec<_>>(),
+        }),
     )
     .await;
     Ok(Json(detail(&state, &user, id).await?).into_response())
 }
 
-/// The open request for a copy, if any: its id and state.
+/// The open request a copy is in, if any: its id and state.
 pub async fn open_for_copy(
     pool: &sqlx::SqlitePool,
     copy: i64,
 ) -> sqlx::Result<Option<(i64, String)>> {
     sqlx::query_as(
-        "SELECT id, state FROM review_request WHERE copy_id = ?
-           AND state IN ('submitted', 'changes_requested', 'approved')",
+        "SELECT r.id, r.state FROM request_file f JOIN review_request r ON r.id = f.request_id
+         WHERE f.copy_id = ? AND f.open = 1",
     )
     .bind(copy)
     .fetch_optional(pool)
@@ -1203,7 +1671,7 @@ async fn commit(
     user: CurrentUser,
     Path(id): Path<i64>,
 ) -> ApiResult<Response> {
-    let (r, rights) = load(&state, &user, id).await?;
+    let (r, _, rights) = load(&state, &user, id).await?;
     if !(rights.review || user.is_admin) {
         return Err(ApiError::forbidden(
             "only a reviewer or an administrator can commit a request",
@@ -1250,12 +1718,23 @@ fn trailer(key: &str, (name, email): &(String, Option<String>)) -> String {
     }
 }
 
-/// The commit message for a request: its title and description, the file,
-/// a link to the request, and who asked and who approved.
+/// `a`, `a and b`, `a, b and c`.
+fn and_list(items: &[&str]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => (*one).to_string(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// The commit message for a request: its title and description, the files
+/// in this commit (and the request's others, in other repositories), a
+/// link to the request, and who asked and who approved.
 pub fn commit_message(
     title: &str,
     description: &str,
-    path: &str,
+    paths: &[&str],
+    elsewhere: &[&str],
     link: &str,
     author: String,
     reviewer: String,
@@ -1266,16 +1745,23 @@ pub fn commit_message(
         m.push_str(description.trim());
         m.push_str("\n\n");
     }
-    m.push_str(&format!(
-        "Changes {path}.\nReview: {link}\n\n{author}\n{reviewer}\n"
-    ));
+    m.push_str(&format!("Changes {}.\n", and_list(paths)));
+    if !elsewhere.is_empty() {
+        m.push_str(&format!(
+            "With {}, in another repository.\n",
+            and_list(elsewhere)
+        ));
+    }
+    m.push_str(&format!("Review: {link}\n\n{author}\n{reviewer}\n"));
     m
 }
 
-/// Commits an approved request's version to its repository. On success
-/// the request is committed and the copy deleted; on failure the thread
-/// says why (and a file changed in git sends the request back to the
-/// author). Fails only on database errors.
+/// Commits an approved request's versions: one commit per repository, in
+/// the order of the files. On success the request is committed and the
+/// copies deleted; on failure the thread says why (and a file changed in
+/// git before anything was committed sends the request back to the
+/// author). A retry commits only what is not committed yet. Fails only on
+/// database errors.
 async fn commit_request(state: &SharedState, user: &CurrentUser, id: i64) -> ApiResult<()> {
     // One commit at a time: a retry racing an approval must find the
     // request committed, not a changed file.
@@ -1289,17 +1775,28 @@ async fn commit_request(state: &SharedState, user: &CurrentUser, id: i64) -> Api
     if r.state != "approved" {
         return Ok(());
     }
-    let s = shown(state, &r).await?;
-    let bytes = new_bytes(state, &s).await?;
-    let (repo, rel) = resolve(state, &r.path)?;
-    let expected = match &s.origin_commit {
-        Some(c) => repo.blob_id(c, rel).await?,
-        None => None,
-    };
+    let files = files_of(state, id).await?;
+    let shown = shown_all(state, &r, &files).await?;
+    let pool = &state.store.pool;
+
+    // The files still to commit, by repository in the order they come.
+    let mut groups: Vec<(&crate::repo::Repository, Vec<usize>)> = Vec::new();
+    for (i, f) in files.iter().enumerate() {
+        if f.commit_hash.is_some() {
+            continue;
+        }
+        let (repo, _) = resolve(state, &f.path)?;
+        match groups.iter_mut().find(|(r, _)| r.name == repo.name) {
+            Some((_, v)) => v.push(i),
+            None => groups.push((repo, vec![i])),
+        }
+    }
+    let before = files.iter().filter(|f| f.commit_hash.is_some()).count();
+
     let (reviewer_id, breaks_reason): (Option<i64>, Option<String>) =
         sqlx::query_as("SELECT reviewer_id, breaks_reason FROM review_request WHERE id = ?")
             .bind(id)
-            .fetch_one(&state.store.pool)
+            .fetch_one(pool)
             .await?;
     let mut description = r.description.trim().to_string();
     if let Some(reason) = breaks_reason {
@@ -1308,73 +1805,135 @@ async fn commit_request(state: &SharedState, user: &CurrentUser, id: i64) -> Api
         }
         description.push_str(&format!(
             "It removes {} that other files still use: {reason}",
-            impact::defines(&r.path)
+            defines(&files)
         ));
     }
     let author = trailer_identity(state, r.author_id, &r.author).await?;
     let reviewer =
         trailer_identity(state, reviewer_id, r.reviewer.as_deref().unwrap_or("")).await?;
-    let message = commit_message(
-        &r.title,
-        &description,
-        &r.path,
-        &format!("{}/#request={id}", state.base_url),
-        trailer("Co-authored-by", &author),
-        trailer("Reviewed-by", &reviewer),
-    );
-    let outcome = repo
-        .commit_file(rel, expected.as_deref(), &bytes, &message)
-        .await;
-    let pool = &state.store.pool;
-    match outcome {
-        Ok(done) => {
-            let mut note = done.commit.clone();
-            if let Some(Err(e)) = &done.pushed {
-                note.push_str(&format!("\nNot pushed: {e}"));
-                tracing::error!("{}: push after {} failed: {e}", repo.name, done.commit);
+    let link = format!("{}/#request={id}", state.base_url);
+
+    let mut made: Vec<(String, String)> = Vec::new();
+    let mut failure: Option<CommitError> = None;
+    for (repo, idx) in &groups {
+        let mut contents = Vec::new();
+        let mut expected = Vec::new();
+        for &i in idx {
+            let (_, rel) = resolve(state, &files[i].path)?;
+            contents.push(new_bytes(state, &shown[i]).await?);
+            expected.push(match &shown[i].origin_commit {
+                Some(c) => repo.blob_id(c, rel).await?,
+                None => None,
+            });
+        }
+        let changes: Vec<FileChange> = idx
+            .iter()
+            .enumerate()
+            .map(|(k, &i)| FileChange {
+                rel: resolve(state, &files[i].path)
+                    .map(|(_, rel)| rel)
+                    .unwrap_or(""),
+                expected: expected[k].as_deref(),
+                bytes: &contents[k],
+            })
+            .collect();
+        let paths: Vec<&str> = idx.iter().map(|&i| files[i].path.as_str()).collect();
+        let elsewhere: Vec<&str> = files
+            .iter()
+            .filter(|f| !paths.contains(&f.path.as_str()))
+            .filter(|f| resolve(state, &f.path).is_ok_and(|(r, _)| r.name != repo.name))
+            .map(|f| f.path.as_str())
+            .collect();
+        let message = commit_message(
+            &r.title,
+            &description,
+            &paths,
+            &elsewhere,
+            &link,
+            trailer("Co-authored-by", &author),
+            trailer("Reviewed-by", &reviewer),
+        );
+        match repo.commit_files(&changes, &message).await {
+            Ok(done) => {
+                let mut note = format!("{}: {}", repo.name, done.commit);
+                if let Some(Err(e)) = &done.pushed {
+                    note.push_str(&format!(" (not pushed: {e})"));
+                    tracing::error!("{}: push after {} failed: {e}", repo.name, done.commit);
+                    audit::record(
+                        pool,
+                        Some(user),
+                        "push_failed",
+                        Some(&r.path),
+                        serde_json::json!({ "request": id, "commit": done.commit, "error": e }),
+                    )
+                    .await;
+                }
+                for &i in idx {
+                    sqlx::query(
+                        "UPDATE request_file SET commit_hash = ? WHERE request_id = ? AND position = ?",
+                    )
+                    .bind(&done.commit)
+                    .bind(id)
+                    .bind(files[i].position)
+                    .execute(pool)
+                    .await?;
+                }
                 audit::record(
                     pool,
                     Some(user),
-                    "push_failed",
-                    Some(&r.path),
-                    serde_json::json!({ "request": id, "commit": done.commit, "error": e }),
+                    "request_committed",
+                    Some(paths[0]),
+                    serde_json::json!({
+                        "request": id,
+                        "commit": done.commit,
+                        "files": paths,
+                        "pushed": done.pushed.as_ref().map(|p| p.is_ok()),
+                    }),
                 )
                 .await;
+                made.push((repo.name.clone(), note));
             }
+            Err(e) => {
+                tracing::error!("committing request {id} ({}): {e:?}", paths.join(", "));
+                failure = Some(e);
+                break;
+            }
+        }
+    }
+
+    let version = event_version(&shown);
+    let notes: Vec<String> = made.iter().map(|(_, n)| n.clone()).collect();
+    match failure {
+        None => {
+            // A single commit is told by its hash, as it always was.
+            let note = match made.as_slice() {
+                [(_, n)] => n.split_once(": ").map_or(n.clone(), |(_, h)| h.to_string()),
+                _ => notes.join("\n"),
+            };
             let mut tx = pool.begin().await?;
             sqlx::query(
-                "UPDATE review_request SET state = 'committed', commit_hash = ?, copy_id = NULL,
+                "UPDATE review_request SET state = 'committed',
                      updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
                  WHERE id = ?",
             )
-            .bind(&done.commit)
             .bind(id)
             .execute(&mut *tx)
             .await?;
-            // The copy is done with: its versions and overlay go with it.
-            if let Some(copy) = r.copy_id {
+            sqlx::query("UPDATE request_file SET open = 0, copy_id = NULL WHERE request_id = ?")
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            // The copies are done with: their versions and overlays go too.
+            for copy in copies(&files) {
                 sqlx::query("DELETE FROM copy WHERE id = ?")
                     .bind(copy)
                     .execute(&mut *tx)
                     .await?;
             }
-            add_event(&mut tx, id, user, "commit", &note, s.version).await?;
+            add_event(&mut tx, id, user, "commit", &note, version).await?;
             tx.commit().await?;
-            audit::record(
-                pool,
-                Some(user),
-                "request_committed",
-                Some(&r.path),
-                serde_json::json!({
-                    "request": id,
-                    "commit": done.commit,
-                    "copy": r.copy_id,
-                    "pushed": done.pushed.as_ref().map(|p| p.is_ok()),
-                }),
-            )
-            .await;
         }
-        Err(CommitError::Stale) => {
+        Some(CommitError::Stale) if before == 0 && made.is_empty() => {
             let mut tx = pool.begin().await?;
             sqlx::query(
                 "UPDATE review_request SET state = 'changes_requested',
@@ -1384,21 +1943,13 @@ async fn commit_request(state: &SharedState, user: &CurrentUser, id: i64) -> Api
             .bind(id)
             .execute(&mut *tx)
             .await?;
-            if let Some(copy) = r.copy_id {
-                sqlx::query("UPDATE copy SET state = 'open' WHERE id = ? AND state = 'in_review'")
-                    .bind(copy)
-                    .execute(&mut *tx)
-                    .await?;
-            }
-            add_event(
-                &mut tx,
-                id,
-                user,
-                "commit_failed",
-                "The file has changed in git since the copy was started, so nothing was committed. Bring the changes into the copy and submit it again.",
-                s.version,
-            )
-            .await?;
+            set_copies(&mut tx, &files, "in_review", "open").await?;
+            let text = if files.len() == 1 {
+                "The file has changed in git since the copy was started, so nothing was committed. Bring the changes into the copy and submit it again."
+            } else {
+                "A file has changed in git since its copy was started, so nothing was committed. Bring the changes into the copies and submit the request again."
+            };
+            add_event(&mut tx, id, user, "commit_failed", text, version).await?;
             tx.commit().await?;
             audit::record(
                 pool,
@@ -1409,24 +1960,35 @@ async fn commit_request(state: &SharedState, user: &CurrentUser, id: i64) -> Api
             )
             .await;
         }
-        Err(e) => {
-            let (reason, text) = match &e {
+        Some(e) => {
+            let (reason, mut text) = match &e {
+                CommitError::Stale => (
+                    "stale".to_string(),
+                    "Not all was committed: a file has changed in git since its copy was started. An administrator must deal with it, then commit the request again.".to_string(),
+                ),
                 CommitError::LocalChanges => (
                     "local_changes".to_string(),
-                    format!(
-                        "Nothing was committed: {} has changes in cfedit's working clone that are not committed. An administrator must deal with them, then commit the request again.",
-                        r.path
-                    ),
+                    "Nothing more was committed: a file has changes in cfedit's working clone that are not committed. An administrator must deal with them, then commit the request again.".to_string(),
                 ),
                 CommitError::Git(g) => (
                     g.to_string(),
-                    "Nothing was committed: git failed (see the server's log). Try again, or ask an administrator.".to_string(),
+                    "Nothing more was committed: git failed (see the server's log). Try again, or ask an administrator.".to_string(),
                 ),
-                CommitError::Stale => unreachable!(),
             };
-            tracing::error!("committing request {id} ({}): {reason}", r.path);
+            if before == 0 && made.is_empty() {
+                text = text.replace("Nothing more was committed", "Nothing was committed");
+            }
+            if !notes.is_empty() {
+                text.push_str(&format!("\nCommitted so far: {}", notes.join(", ")));
+            }
+            if files.len() == 1 && matches!(e, CommitError::LocalChanges) {
+                text = format!(
+                    "Nothing was committed: {} has changes in cfedit's working clone that are not committed. An administrator must deal with them, then commit the request again.",
+                    r.path
+                );
+            }
             let mut tx = pool.begin().await?;
-            add_event(&mut tx, id, user, "commit_failed", &text, s.version).await?;
+            add_event(&mut tx, id, user, "commit_failed", &text, version).await?;
             tx.commit().await?;
             touch(state, id).await?;
             audit::record(

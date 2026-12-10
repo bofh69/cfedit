@@ -9,6 +9,7 @@ function c(over: Partial<ReviewComment>): ReviewComment {
     author: "bob",
     kind: "comment",
     body: "",
+    path: null,
     x: null,
     y: null,
     line: null,

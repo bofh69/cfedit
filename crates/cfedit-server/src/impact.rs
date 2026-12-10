@@ -335,6 +335,62 @@ pub fn defines(path: &str) -> &'static str {
     }
 }
 
+/// What the file at `path` defines, given its text: a request that
+/// removes an arch from one file and defines it in another only moves it.
+pub fn defined(path: &str, text: &str) -> BTreeSet<(Kind, String)> {
+    if path.ends_with(".arc") {
+        match cf_formats::parse_as(text, FileKind::Arch) {
+            Ok(doc) => arches(&doc).into_keys().map(|n| (Kind::Arch, n)).collect(),
+            Err(_) => BTreeSet::new(),
+        }
+    } else if path.ends_with(".trs") {
+        treasure_lists(text)
+            .map(|l| l.into_keys().collect())
+            .unwrap_or_default()
+    } else if path.ends_with(".face") {
+        face_blocks(text).into_keys().collect()
+    } else {
+        BTreeSet::new()
+    }
+}
+
+/// What the request's files remove or alter together: each file's
+/// changes, less what one removes and another (as proposed) defines.
+/// `files` are (path, old text, new text), with no old text for a new
+/// file. `None` when no file is one the check looks at.
+pub fn affected_all(files: &[(&str, Option<&str>, &str)]) -> Option<Vec<Affected>> {
+    let mut out: Vec<Affected> = Vec::new();
+    let mut any = false;
+    for (path, old, new) in files {
+        if !checks(path) {
+            continue;
+        }
+        any = true;
+        let Some(old) = old else { continue };
+        if let Some(a) = affected(path, old, new) {
+            for a in a {
+                if !out.iter().any(|b| b.kind == a.kind && b.name == a.name) {
+                    out.push(a);
+                }
+            }
+        }
+    }
+    if !any {
+        return None;
+    }
+    let mut moved: BTreeSet<(Kind, String)> = BTreeSet::new();
+    for a in out.iter().filter(|a| a.removed) {
+        if files
+            .iter()
+            .any(|(p, _, new)| defined(p, new).contains(&(a.kind, a.name.clone())))
+        {
+            moved.insert((a.kind, a.name.clone()));
+        }
+    }
+    out.retain(|a| !moved.contains(&(a.kind, a.name.clone())));
+    Some(out)
+}
+
 /// Whether the check looks at changes to the file at `path`.
 pub fn checks(path: &str) -> bool {
     [".arc", ".trs", ".face"].iter().any(|e| path.ends_with(e))
@@ -645,8 +701,8 @@ pub struct Limits {
     pub time: Duration,
 }
 
-/// The file the request changes, with its proposed text: scanned in
-/// place of the version in git.
+/// A file the request changes, with its proposed text: scanned in place
+/// of the version in git.
 pub struct Own<'a> {
     pub path: &'a str,
     pub text: &'a str,
@@ -717,21 +773,24 @@ pub async fn heads(state: &SharedState) -> ApiResult<String> {
 
 /// Checks the files that mention `affected` names, from `scan.next` on,
 /// until `limits` (or to the end without them), adding what it finds to
-/// `scan`. A new scan (`scanned` 0) checks the changed file first, as
-/// proposed.
+/// `scan`. A new scan (`scanned` 0) checks the request's own files first,
+/// as proposed.
 pub async fn scan(
     state: &SharedState,
     affected: &[Affected],
-    own: &Own<'_>,
+    own: &[Own<'_>],
     scan: &mut Scan,
     limits: Option<Limits>,
 ) -> ApiResult<()> {
     let wanted = Wanted::new(affected);
     let mut files = candidates(state, &wanted.words()).await?;
-    // The changed file itself counts as proposed: its own references to
-    // what it removes break.
+    // The request's files count as proposed: their own references to what
+    // it removes break, and those it drops do not.
     files.retain(|(place, rel)| match place {
-        Place::Repo(k, _) => format!("{}/{rel}", state.repositories[*k].mount) != own.path,
+        Place::Repo(k, _) => {
+            let path = format!("{}/{rel}", state.repositories[*k].mount);
+            !own.iter().any(|o| o.path == path)
+        }
         Place::Source(_) => true,
     });
     scan.total = files.len() + 1;
@@ -739,14 +798,16 @@ pub async fn scan(
     let mut pos = scan.next.unwrap_or(scan.scanned).min(scan.total);
     let mut found = 0;
     if pos == 0 {
-        if let Some(uses) = uses_in(own.path, own.text, &wanted) {
-            scan.rows.push(Row {
-                file: own.path.to_string(),
-                breaks: uses.breaks,
-                external: false,
-                uses,
-            });
-            found += 1;
+        for o in own {
+            if let Some(uses) = uses_in(o.path, o.text, &wanted) {
+                scan.rows.push(Row {
+                    file: o.path.to_string(),
+                    breaks: uses.breaks,
+                    external: false,
+                    uses,
+                });
+                found += 1;
+            }
         }
         pos = 1;
     }
@@ -814,11 +875,12 @@ pub async fn scan(
 }
 
 /// Uses in other people's open copies (and the reviewer's own, which are
-/// not shown here either): counted per copy. `own_copy` is the request's.
+/// not shown here either): counted per copy. `own_copies` are the
+/// request's.
 pub async fn in_copies(
     state: &SharedState,
     affected: &[Affected],
-    own_copy: Option<i64>,
+    own_copies: &[i64],
 ) -> ApiResult<Unnamed> {
     let wanted = Wanted::new(affected);
     let mut out = Unnamed::default();
@@ -834,7 +896,7 @@ pub async fn in_copies(
     .fetch_all(&state.store.pool)
     .await?;
     for (id, path, blob) in copies {
-        if Some(id) == own_copy {
+        if own_copies.contains(&id) {
             continue;
         }
         let Ok(bytes) = state.store.get_blob(&blob).await else {
@@ -1079,5 +1141,23 @@ animation flame\nfacings 2\nflame.111\ngrass_S.111\nmina\n";
         let w = wanted(&[(Kind::Arch, "grass", false)]);
         let u = uses_in("maps/c", &decode(map), &w).unwrap();
         assert_eq!(u.tiles, vec![(1, 0)]);
+    }
+
+    #[test]
+    fn an_arch_moved_to_another_file_is_not_removed() {
+        let old_a = "Object sword\nface sword.111\nend\nObject axe\nface axe.111\nend\n";
+        let new_a = "Object axe\nface axe.111\nend\n";
+        let new_b = "Object sword\nface sword.111\nend\n";
+        let got = affected_all(&[
+            ("arch/a.arc", Some(old_a), new_a),
+            ("arch/b.arc", None, new_b),
+        ])
+        .unwrap();
+        assert!(got.is_empty(), "{got:?}");
+        // Without the new file, it is gone.
+        let got = affected_all(&[("arch/a.arc", Some(old_a), new_a)]).unwrap();
+        assert_eq!(got, vec![arch("sword", true)]);
+        // Maps alone are not checked.
+        assert!(affected_all(&[("maps/x", Some("a"), "b")]).is_none());
     }
 }

@@ -1,16 +1,20 @@
 <script lang="ts">
-  // A review request: where the copy came from, the checks of the version
-  // proposed, the changes against its origin (for maps also drawn, before
-  // and after, with the changed tiles marked), the thread of comments, and
-  // what the reader may do: review it, or, as its author, withdraw or
-  // resubmit it.
+  // A review request: its files and, for the one picked, where the copy
+  // came from, the checks of the version proposed, and the changes against
+  // its origin (for maps also drawn, before and after, with the changed
+  // tiles marked); the arch impact check of them all, the thread of
+  // comments, and what the reader may do: review it, or, as its author,
+  // change its files, withdraw or resubmit it.
   import { untrack } from "svelte";
   import DiffBody from "./DiffBody.svelte";
   import ImpactView from "./ImpactView.svelte";
   import MapCanvas from "./MapCanvas.svelte";
   import {
     addComment,
+    addRequestFile,
     commitRequest,
+    listCopies,
+    removeRequestFile,
     requestContentUrl,
     requestDetail,
     requestDiff,
@@ -21,8 +25,10 @@
     withdrawRequest,
     type ArchIndex,
     type Changes,
+    type CopyInfo,
     type MapView,
     type RequestDetail,
+    type RequestFile,
     type ReviewComment,
   } from "./api";
   import { listKeys } from "./keys";
@@ -53,9 +59,16 @@
   const tab = tabContext();
 
   let detail = $state<RequestDetail | null>(null);
+  /** The file shown (its position). */
+  let picked = $state<number | null>(null);
+  const file = $derived<RequestFile | null>(
+    detail?.files.find((f) => f.position === picked) ??
+      detail?.files[0] ??
+      null,
+  );
   let changes = $state.raw<Changes | null>(null);
-  /** The version the changes were read for. */
-  let changesVersion = $state<number | null>(null);
+  /** The file and version the changes were read for. */
+  let changesFor = $state<string | null>(null);
   let maps = $state.raw<{ old: MapView | null; new: MapView } | null>(null);
   let error = $state<string | null>(null);
   let busy = $state(false);
@@ -86,21 +99,42 @@
   async function load() {
     const d = await requestDetail(id);
     detail = d;
-    tab.describe(d.path, false);
-    // The changes are read again only when the version shown moves.
-    if (changes && changesVersion === d.version) return;
-    const diff = await requestDiff(id);
-    changes = diff.changes;
-    changesVersion = diff.version;
+    tab.describe(d.title, false);
+    if (!d.files.some((f) => f.position === picked)) {
+      picked = d.files[0]?.position ?? null;
+    }
+    await loadFile();
+  }
+
+  /** Reads the picked file's changes, unless they are read already. */
+  async function loadFile() {
+    const f = file;
+    if (!f) return;
+    const key = `${f.position}:${f.version}`;
+    if (changes && changesFor === key) return;
+    const diff = await requestDiff(id, f.position);
+    let m: typeof maps = null;
     if (diff.changes.structure?.kind === "map") {
       const [n, o] = await Promise.all([
-        requestMap(id, "new"),
-        diff.from ? requestMap(id, "old").catch(() => null) : null,
+        requestMap(id, "new", f.position),
+        diff.from ? requestMap(id, "old", f.position).catch(() => null) : null,
       ]);
-      maps = { old: o, new: n };
-    } else {
-      maps = null;
+      m = { old: o, new: n };
     }
+    // Another file may have been picked meanwhile.
+    if (file?.position !== f.position) return;
+    changes = diff.changes;
+    changesFor = key;
+    maps = m;
+  }
+
+  function pick(position: number) {
+    if (picked === position) return;
+    picked = position;
+    focus = null;
+    line = null;
+    if (anchor !== "request") anchor = "request";
+    loadFile().catch((e: Error) => (error = e.message));
   }
 
   $effect(() => {
@@ -139,8 +173,13 @@
       ? changes.structure.tiles.map((t) => ({ x: t.x, y: t.y }))
       : [],
   );
+  const many = $derived((detail?.files.length ?? 0) > 1);
+  /** Whether a comment is about the picked file. */
+  function onFile(c: ReviewComment): boolean {
+    return c.path === null ? !many : c.path === file?.path;
+  }
   const commented = $derived(
-    commentedTiles(detail?.comments ?? []).map((t) => ({
+    commentedTiles((detail?.comments ?? []).filter(onFile)).map((t) => ({
       ...t,
       colour: "rgba(255, 196, 0, 0.45)",
     })),
@@ -151,10 +190,68 @@
       ["submitted", "changes_requested", "approved"].includes(detail.state),
   );
   const errors = $derived(
-    detail?.problems.filter((p) => p.level === "error").length ?? 0,
+    file?.problems.filter((p) => p.level === "error").length ?? 0,
+  );
+  /** Errors in a file's checks. */
+  function errorsIn(f: RequestFile): number {
+    return f.problems.filter((p) => p.level === "error").length;
+  }
+  /** The versions shown, for the impact check to follow. */
+  const versions = $derived(
+    detail?.files.map((f) => `${f.position}:${f.version}`).join(",") ?? "",
+  );
+  const checked = $derived(
+    detail?.files.some(
+      (f) =>
+        [".arc", ".trs", ".face"].some((e) => f.path.endsWith(e)) && f.origin,
+    ) ?? false,
   );
 
-  function show(t: { x: number; y: number }) {
+  /** Your copies that could go into the request. */
+  let candidates = $state.raw<CopyInfo[]>([]);
+  let adding = $state<number | "">("");
+  $effect(() => {
+    if (!detail?.can_change_files) return;
+    const inIt = new Set(detail.files.map((f) => f.copy_id));
+    listCopies()
+      .then(
+        (all) =>
+          (candidates = all.filter(
+            (c) =>
+              c.state === "open" &&
+              c.request_id === undefined &&
+              !inIt.has(c.id),
+          )),
+      )
+      .catch(() => (candidates = []));
+  });
+
+  function addFile() {
+    if (adding === "") return;
+    const copy = adding;
+    return run(async () => {
+      detail = await addRequestFile(id, copy);
+      adding = "";
+      const added = detail.files.at(-1);
+      if (added) pick(added.position);
+      onchange();
+    });
+  }
+
+  function removeFile(f: RequestFile) {
+    if (!confirm(`Take ${f.path} out of this request? Your copy stays.`))
+      return;
+    return run(async () => {
+      detail = await removeRequestFile(id, f.position);
+      const first = detail.files[0];
+      if (picked === f.position && first) pick(first.position);
+      onchange();
+    });
+  }
+
+  function show(t: { x: number; y: number }, path?: string | null) {
+    const f = path ? detail?.files.find((f) => f.path === path) : null;
+    if (f) pick(f.position);
     focus = { ...t };
     anchor = "tile";
   }
@@ -178,8 +275,9 @@
         : anchor === "line" && line !== null
           ? { line }
           : {};
+    const path = "x" in at || "line" in at ? file?.path : undefined;
     return run(async () => {
-      await addComment(id, { body, ...at });
+      await addComment(id, { body, ...at, ...(path ? { path } : {}) });
       commentText = "";
       await load();
       onchange();
@@ -219,13 +317,13 @@
       !confirm("Reject this request? The author keeps their copy.")
     )
       return;
-    const version = detail.version;
+    const versions = detail.files.map((f) => f.version);
     return run(async () => {
       detail = await reviewRequest(
         id,
         action,
         reviewText,
-        version,
+        versions,
         action === "approve" && breaking > 0 ? breaksReason : "",
       );
       reviewText = "";
@@ -265,10 +363,8 @@
     return s.slice(0, 16).replace("T", " ");
   }
 
-  function commitLink(commit: string): string {
-    return detail
-      ? formatRoute({ kind: "file", path: detail.path, at: commit })
-      : "#";
+  function commitLink(commit: string, path = file?.path): string {
+    return path ? formatRoute({ kind: "file", path, at: commit }) : "#";
   }
 </script>
 
@@ -279,14 +375,15 @@
     {#if anchorOf(c)}
       on
       {#if c.x !== null && c.y !== null}
-        <button class="link" onclick={() => show({ x: c.x!, y: c.y! })}>
+        <button class="link" onclick={() => show({ x: c.x!, y: c.y! }, c.path)}>
           {anchorOf(c)}
         </button>
       {:else}
         {anchorOf(c)}
       {/if}
+      {#if many && c.path}of <code>{c.path}</code>{/if}
     {/if}
-    {#if c.version !== null && detail && c.version !== detail.version}
+    {#if c.version !== null && c.path && detail && c.version !== detail.files.find((f) => f.path === c.path)?.version}
       <span class="muted">(version {c.version})</span>
     {/if}
     <span class="muted">{date(c.created_at)}</span>
@@ -307,46 +404,25 @@
       <span class="badge state {d.state}">{STATE_NAMES[d.state]}</span>
       <span class="muted">#{d.id}</span>
     </div>
-    <p class="provenance">
-      {d.mine ? "Your" : `${d.author}'s`} copy →
-      <a href={formatRoute({ kind: "file", path: d.path })}>
-        <code>{d.path}</code>
-      </a>.
-      {#if d.origin}
-        Started from
-        {#if d.origin.last_change}
-          <a href={commitLink(d.origin.last_change.commit)}>
-            <code>{d.origin.last_change.commit.slice(0, 9)}</code>
-          </a>
-          ({d.origin.last_change.date.slice(0, 10)}, “{d.origin.last_change
-            .subject}”).
-        {:else}
-          <code>{d.origin.commit.slice(0, 9)}</code>.
-        {/if}
-      {:else}
-        A new file, with no origin.
-      {/if}
-      Version {d.version ?? "?"}.
-      {#if d.mine && d.copy_id !== null}
-        <a href={formatRoute({ kind: "copy", id: d.copy_id })}>
-          Open your copy
-        </a>
-      {/if}
-    </p>
     {#if d.reviewer && d.state !== "submitted"}
       <p class="muted">Last reviewed by {d.reviewer}.</p>
     {/if}
-    {#if d.state === "committed" && d.commit_hash}
+    {#if d.state === "committed"}
       <p class="ok">
-        Committed to git as
-        <a href={commitLink(d.commit_hash)}>
-          <code>{d.commit_hash.slice(0, 9)}</code>
-        </a>; the copy is gone.
+        {#if !many && d.files[0]?.commit_hash}
+          Committed to git as
+          <a href={commitLink(d.files[0].commit_hash, d.files[0].path)}>
+            <code>{d.files[0].commit_hash.slice(0, 9)}</code>
+          </a>; the copy is gone.
+        {:else}
+          Committed to git; the copies are gone.
+        {/if}
       </p>
     {:else if d.state === "approved"}
       <div class="warn-box">
         <p>
-          Approved, but not committed: the conversation below says why.
+          Approved, but not {many ? "all" : ""} committed: the conversation below
+          says why.
           {d.can_commit ? "" : "A reviewer or an administrator can try again."}
         </p>
         {#if d.can_commit}
@@ -358,131 +434,227 @@
     {/if}
     {#if d.description}<p class="description">{d.description}</p>{/if}
 
-    {#if d.stale}
-      <div class="warn-box">
-        <p>
-          The file has changed in git since the copy was started:
-          {d.newer_commits.length}{d.newer_commits.length >= 20 ? "+" : ""} newer
-          commit{d.newer_commits.length === 1 ? "" : "s"}.
-          {d.mine
-            ? "Bring them into your copy (in the copy's page) before it can be approved."
-            : "The author must bring them into the copy before it can be approved."}
-        </p>
-        {#if d.newer_commits.length}
-          <ul>
-            {#each d.newer_commits as c (c.commit)}
-              <li>
-                <a href={commitLink(c.commit)}>
-                  <code>{c.commit.slice(0, 9)}</code>
+    {#if many || d.can_change_files}
+      <section class="files" aria-labelledby={`files-${id}`}>
+        <h3 id={`files-${id}`}>Files</h3>
+        <ul>
+          {#each d.files as f (f.position)}
+            <li class:picked={f.position === file?.position}>
+              <button
+                class="link"
+                aria-current={f.position === file?.position}
+                onclick={() => pick(f.position)}
+              >
+                <code>{f.path}</code>
+              </button>
+              <span class="muted">
+                {f.origin ? "changed" : "new"}, version {f.version ?? "?"}
+              </span>
+              {#if errorsIn(f)}
+                <span class="bad">
+                  {errorsIn(f)} error{errorsIn(f) === 1 ? "" : "s"}
+                </span>
+              {/if}
+              {#if f.stale}<span class="bad">changed in git</span>{/if}
+              {#if f.commit_hash}
+                <a href={commitLink(f.commit_hash, f.path)}>
+                  <code>{f.commit_hash.slice(0, 9)}</code>
                 </a>
-                {c.date.slice(0, 10)}
-                {c.author}: {c.subject}
-              </li>
-            {/each}
-          </ul>
-        {/if}
-      </div>
-    {/if}
-
-    {#if d.problems.length}
-      <details class="report" open={errors > 0}>
-        <summary>
-          Checks of version {d.version}:
-          {errors} error{errors === 1 ? "" : "s"},
-          {d.problems.length - errors} warning{d.problems.length - errors === 1
-            ? ""
-            : "s"}
-        </summary>
-        <ul aria-label="Problems in the version proposed">
-          {#each d.problems as p, i (i)}
-            <li class={p.level}>
-              {#if p.line}line {p.line}:{/if}
-              {p.message}
+              {/if}
+              {#if d.can_change_files && many}
+                <button
+                  class="link"
+                  onclick={() => removeFile(f)}
+                  disabled={busy}
+                  aria-label={`Take ${f.path} out`}
+                >
+                  Take out
+                </button>
+              {/if}
             </li>
           {/each}
         </ul>
-      </details>
-    {:else}
-      <p class="ok">The checks found nothing wrong in version {d.version}.</p>
-    {/if}
-
-    {#if maps}
-      <section aria-label="The map before and after">
-        <div class="views" role="group" aria-label="Show">
-          <button aria-pressed={view === "new"} onclick={() => (view = "new")}>
-            After
-          </button>
-          <button
-            aria-pressed={view === "old"}
-            disabled={!maps.old}
-            onclick={() => (view = "old")}
-          >
-            Before
-          </button>
-          <button
-            aria-pressed={view === "both"}
-            disabled={!maps.old}
-            onclick={() => (view = "both")}
-          >
-            Side by side
-          </button>
-          <span class="muted">
-            Changed tiles are outlined; tiles with open comments are yellow.
-            Click a tile to comment on it.
-          </span>
-        </div>
-        <div class:both={view === "both"}>
-          {#if view !== "old"}
-            <div class="side">
-              <MapCanvas
-                map={maps.new}
-                {index}
-                path={d.path}
-                label={`The map as proposed, ${maps.new.width} by ${maps.new.height}.`}
-                heading={false}
-                inspector={view === "new"}
-                marks={changedTiles}
-                overlay={commented}
-                {focus}
-                {onpointer}
-              />
-            </div>
-          {/if}
-          {#if view !== "new" && maps.old}
-            <div class="side">
-              <MapCanvas
-                map={maps.old}
-                {index}
-                path={d.path}
-                label={`The map before, ${maps.old.width} by ${maps.old.height}.`}
-                heading={false}
-                controls={view === "old"}
-                inspector={view === "old"}
-                marks={changedTiles}
-                overlay={commented}
-                {focus}
-                {onpointer}
-              />
-            </div>
-          {/if}
-        </div>
+        {#if d.can_change_files}
+          <div class="row">
+            <label>
+              Add one of your copies
+              <select bind:value={adding} disabled={!candidates.length}>
+                <option value="">
+                  {candidates.length ? "Pick a copy…" : "(no other copies)"}
+                </option>
+                {#each candidates as c (c.id)}
+                  <option value={c.id}>{c.path}</option>
+                {/each}
+              </select>
+            </label>
+            <button onclick={addFile} disabled={busy || adding === ""}>
+              Add
+            </button>
+          </div>
+        {/if}
       </section>
     {/if}
 
-    {#if changes}
-      <h3>Changes</h3>
-      <DiffBody
-        result={changes}
-        path={d.path}
-        oldUrl={d.origin ? requestContentUrl(d.id, "old") : null}
-        newUrl={requestContentUrl(d.id, "new")}
-        onshow={show}
-        online={pickLine}
-      />
+    {#if file}
+      {@const f = file}
+      {#if many}<h3><code>{f.path}</code></h3>{/if}
+      <p class="provenance">
+        {d.mine ? "Your" : `${d.author}'s`} copy →
+        <a href={formatRoute({ kind: "file", path: f.path })}>
+          <code>{f.path}</code>
+        </a>.
+        {#if f.origin}
+          Started from
+          {#if f.origin.last_change}
+            <a href={commitLink(f.origin.last_change.commit)}>
+              <code>{f.origin.last_change.commit.slice(0, 9)}</code>
+            </a>
+            ({f.origin.last_change.date.slice(0, 10)}, “{f.origin.last_change
+              .subject}”).
+          {:else}
+            <code>{f.origin.commit.slice(0, 9)}</code>.
+          {/if}
+        {:else}
+          A new file, with no origin.
+        {/if}
+        Version {f.version ?? "?"}.
+        {#if d.mine && f.copy_id !== null}
+          <a href={formatRoute({ kind: "copy", id: f.copy_id })}>
+            Open your copy
+          </a>
+        {/if}
+      </p>
+
+      {#if f.stale}
+        <div class="warn-box">
+          <p>
+            The file has changed in git since the copy was started:
+            {f.newer_commits.length}{f.newer_commits.length >= 20 ? "+" : ""} newer
+            commit{f.newer_commits.length === 1 ? "" : "s"}.
+            {d.mine
+              ? "Bring them into your copy (in the copy's page) before it can be approved."
+              : "The author must bring them into the copy before it can be approved."}
+          </p>
+          {#if f.newer_commits.length}
+            <ul>
+              {#each f.newer_commits as c (c.commit)}
+                <li>
+                  <a href={commitLink(c.commit)}>
+                    <code>{c.commit.slice(0, 9)}</code>
+                  </a>
+                  {c.date.slice(0, 10)}
+                  {c.author}: {c.subject}
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </div>
+      {/if}
+
+      {#if f.problems.length}
+        <details class="report" open={errors > 0}>
+          <summary>
+            Checks of version {f.version}:
+            {errors} error{errors === 1 ? "" : "s"},
+            {f.problems.length - errors} warning{f.problems.length - errors ===
+            1
+              ? ""
+              : "s"}
+          </summary>
+          <ul aria-label="Problems in the version proposed">
+            {#each f.problems as p, i (i)}
+              <li class={p.level}>
+                {#if p.line}line {p.line}:{/if}
+                {p.message}
+              </li>
+            {/each}
+          </ul>
+        </details>
+      {:else}
+        <p class="ok">The checks found nothing wrong in version {f.version}.</p>
+      {/if}
+
+      {#if maps}
+        <section aria-label="The map before and after">
+          <div class="views" role="group" aria-label="Show">
+            <button
+              aria-pressed={view === "new"}
+              onclick={() => (view = "new")}
+            >
+              After
+            </button>
+            <button
+              aria-pressed={view === "old"}
+              disabled={!maps.old}
+              onclick={() => (view = "old")}
+            >
+              Before
+            </button>
+            <button
+              aria-pressed={view === "both"}
+              disabled={!maps.old}
+              onclick={() => (view = "both")}
+            >
+              Side by side
+            </button>
+            <span class="muted">
+              Changed tiles are outlined; tiles with open comments are yellow.
+              Click a tile to comment on it.
+            </span>
+          </div>
+          <div class:both={view === "both"}>
+            {#if view !== "old"}
+              <div class="side">
+                <MapCanvas
+                  map={maps.new}
+                  {index}
+                  path={f.path}
+                  label={`The map as proposed, ${maps.new.width} by ${maps.new.height}.`}
+                  heading={false}
+                  inspector={view === "new"}
+                  marks={changedTiles}
+                  overlay={commented}
+                  {focus}
+                  {onpointer}
+                />
+              </div>
+            {/if}
+            {#if view !== "new" && maps.old}
+              <div class="side">
+                <MapCanvas
+                  map={maps.old}
+                  {index}
+                  path={f.path}
+                  label={`The map before, ${maps.old.width} by ${maps.old.height}.`}
+                  heading={false}
+                  controls={view === "old"}
+                  inspector={view === "old"}
+                  marks={changedTiles}
+                  overlay={commented}
+                  {focus}
+                  {onpointer}
+                />
+              </div>
+            {/if}
+          </div>
+        </section>
+      {/if}
+
+      {#if changes}
+        <h3>Changes</h3>
+        <DiffBody
+          result={changes}
+          path={f.path}
+          oldUrl={f.origin ? requestContentUrl(d.id, "old", f.position) : null}
+          newUrl={requestContentUrl(d.id, "new", f.position)}
+          onshow={show}
+          online={pickLine}
+        />
+      {/if}
     {/if}
 
-    {#if [".arc", ".trs", ".face"].some((e) => d.path.endsWith(e)) && d.origin}
-      <ImpactView {id} version={d.version} {index} bind:breaking />
+    {#if checked}
+      <ImpactView {id} version={versions} {index} bind:breaking />
     {/if}
 
     <h3>Conversation</h3>
@@ -629,7 +801,9 @@
               class="primary"
               onclick={() => act("approve")}
               disabled={busy || d.blockers.length > 0}
-              title={`Approve version ${d.version}`}
+              title={many
+                ? "Approve the versions shown of all its files"
+                : `Approve version ${d.files[0]?.version}`}
             >
               Approve
             </button>
@@ -652,14 +826,17 @@
             <button class="danger" onclick={withdraw} disabled={busy}>
               Withdraw
             </button>
-            {#if d.state !== "approved" && d.copy_id !== null}
+            {#if d.state !== "approved" && file?.copy_id != null}
+              {@const copy = file.copy_id}
               <button
                 class="link"
-                onclick={() => go({ kind: "copy", id: d.copy_id! })}
+                onclick={() => go({ kind: "copy", id: copy })}
               >
-                Edit your copy
+                Edit your copy{many ? ` of ${file.path}` : ""}
               </button>
-              <span class="muted"> Saving the copy updates the request. </span>
+              <span class="muted">
+                Saving {many ? "a" : "the"} copy updates the request.
+              </span>
             {/if}
           {/if}
         </div>
@@ -712,6 +889,25 @@
   }
   .badge.resolved {
     font-size: 11px;
+  }
+  .files ul {
+    list-style: none;
+    padding: 0;
+    margin: 4px 0;
+  }
+  .files li {
+    display: flex;
+    gap: 8px;
+    align-items: baseline;
+    flex-wrap: wrap;
+    padding: 2px 6px;
+    border-radius: 4px;
+  }
+  .files li.picked {
+    background: color-mix(in srgb, var(--accent) 15%, transparent);
+  }
+  .bad {
+    color: var(--error, #cf222e);
   }
   .provenance code {
     font-size: 13px;

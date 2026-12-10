@@ -124,6 +124,10 @@ pub struct CopyInfo {
     /// otherwise (the server checks again on every change).
     #[sqlx(skip)]
     pub can_edit: bool,
+    /// The open review request the copy is in, if any (in the list).
+    #[sqlx(skip)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<i64>,
 }
 
 fn not_found() -> ApiError {
@@ -389,6 +393,9 @@ async fn list(
     for c in &mut copies {
         c.current = current_version(&state, c.id).await?;
         c.can_edit = can_edit(&access, &c.path);
+        c.request_id = crate::requests::open_for_copy(&state.store.pool, c.id)
+            .await?
+            .map(|(id, _)| id);
     }
     Ok(Json(copies))
 }

@@ -87,7 +87,8 @@ impl Store {
     pub async fn collect_garbage(&self, min_age: std::time::Duration) -> anyhow::Result<usize> {
         let used: std::collections::HashSet<String> = sqlx::query_scalar(
             "SELECT blob_sha256 FROM copy_version
-             UNION SELECT blob_sha256 FROM review_request WHERE blob_sha256 IS NOT NULL",
+             UNION SELECT blob_sha256 FROM review_request WHERE blob_sha256 IS NOT NULL
+             UNION SELECT blob_sha256 FROM request_file WHERE blob_sha256 IS NOT NULL",
         )
         .fetch_all(&self.pool)
         .await?

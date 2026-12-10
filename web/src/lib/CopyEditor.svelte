@@ -23,6 +23,7 @@
     type SavedProblem,
     copyText,
     discardCopy,
+    listCopies,
     rebaseCopy,
     restoreVersion,
     startCopy,
@@ -31,6 +32,7 @@
     saveCopy,
     type ArchIndex,
     type CopyDetail,
+    type CopyInfo,
     type MapInfo,
   } from "./api";
   import { go } from "./route";
@@ -141,14 +143,36 @@
   let submitting = $state(false);
   let requestTitle = $state("");
   let requestDescription = $state("");
+  /** Your other copies that may go into the request with this one. */
+  let others = $state.raw<CopyInfo[]>([]);
+  /** Those picked to go with it. */
+  let along = $state<number[]>([]);
+  $effect(() => {
+    if (!submitting) return;
+    const self = id;
+    listCopies()
+      .then(
+        (all) =>
+          (others = all.filter(
+            (c) =>
+              c.id !== self && c.state === "open" && c.request_id === undefined,
+          )),
+      )
+      .catch(() => (others = []));
+  });
 
   function submitForReview() {
     if (!detail || dirty) return;
     return run(async () => {
-      const r = await submitRequest(id, requestTitle, requestDescription);
+      const r = await submitRequest(
+        [id, ...along],
+        requestTitle,
+        requestDescription,
+      );
       submitting = false;
       requestTitle = "";
       requestDescription = "";
+      along = [];
       detail = await copyDetail(id);
       onchange();
       go({ kind: "request", id: r.id });
@@ -934,6 +958,20 @@
           What changed, and why
           <textarea bind:value={requestDescription} rows="3"></textarea>
         </label>
+        {#if others.length}
+          <fieldset class="along">
+            <legend>
+              With your other copies (committed together, such as a map and the
+              arches it needs)
+            </legend>
+            {#each others as c (c.id)}
+              <label>
+                <input type="checkbox" bind:group={along} value={c.id} />
+                <code>{c.path}</code>
+              </label>
+            {/each}
+          </fieldset>
+        {/if}
         {#if report?.problems.some((p) => p.level === "error")}
           <p class="muted">
             The checks found errors in this version: it can be reviewed, but not
@@ -985,6 +1023,16 @@
     padding: 4px 10px;
     border-left: 3px solid var(--accent);
     background: var(--panel);
+  }
+  .along {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+  .along label {
+    font-weight: normal;
   }
   .submit {
     display: flex;

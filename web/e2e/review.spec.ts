@@ -245,3 +245,88 @@ test("renaming an arch shows what it breaks, and approving needs a reason", asyn
   );
   expect(withdrawn.ok(), await withdrawn.text()).toBe(true);
 });
+
+test("a request of two files is built, reviewed file by file and committed", async ({
+  browser,
+}) => {
+  const admin = await adminApi();
+  const author = await invite(admin, "author");
+  const reviewer = await invite(admin, "reviewer");
+  const grant = await admin.send("POST", "/api/v1/grants", {
+    user_id: reviewer.id,
+    pattern: "maps/**",
+    permissions: ["read", "review"],
+  });
+  expect(grant.status(), await grant.text()).toBe(201);
+  const title = `Two rooms from ${author.name}`;
+
+  // Two new maps, files of their own.
+  const a = await userPage(browser, author.token);
+  const headers = { "X-CSRF-Token": a.csrf };
+  const start = async (name: string, arch: string) => {
+    const res = await a.page.request.post(`${ACCOUNTS}/api/v1/copies`, {
+      data: {
+        path: `maps/test/${name}-${author.name}`,
+        new: true,
+        content: `arch map\nname ${name}\nwidth 3\nheight 3\nend\narch ${arch}\nx 1\ny 1\nend\n`,
+      },
+      headers,
+    });
+    expect(res.status(), await res.text()).toBe(201);
+    return ((await res.json()) as { id: number }).id;
+  };
+  const hall = await start("hall", "chest");
+  await start("cellar", "chest");
+  const cellarPath = `maps/test/cellar-${author.name}`;
+
+  // Submitted together from the hall's page.
+  await a.page.goto(`${ACCOUNTS}/#copy=${hall}`);
+  await a.page.getByRole("button", { name: "Submit for review…" }).click();
+  await a.page.getByLabel("Title").fill(title);
+  await a.page.getByRole("checkbox", { name: cellarPath }).check();
+  await a.page
+    .getByRole("button", { name: "Submit version 1 for review" })
+    .click();
+  await expect(a.page.getByRole("heading", { name: title })).toBeVisible();
+  const files = a.page.getByRole("region", { name: "Files" });
+  await expect(files.getByRole("listitem")).toHaveCount(2);
+
+  // The cellar taken out, and put back.
+  a.page.once("dialog", (d) => void d.accept());
+  await files.getByRole("button", { name: `Take ${cellarPath} out` }).click();
+  await expect(files.getByRole("listitem")).toHaveCount(1);
+  await files.getByLabel("Add one of your copies").selectOption(cellarPath);
+  await files.getByRole("button", { name: "Add", exact: true }).click();
+  await expect(files.getByRole("listitem")).toHaveCount(2);
+
+  // The reviewer looks at the cellar, and comments on its chest.
+  const r = await userPage(browser, reviewer.token);
+  await r.page.goto(ACCOUNTS);
+  await r.page.getByRole("button", { name: "Requests" }).click();
+  await r.page.getByRole("button", { name: new RegExp(title) }).click();
+  await expect(r.page.getByText("and 1 other file").first()).toBeVisible();
+  await r.page
+    .getByRole("region", { name: "Files" })
+    .getByRole("button", { name: cellarPath })
+    .click();
+  await expect(r.page.getByText("added chest")).toBeVisible();
+  await r.page.getByRole("button", { name: "Show tile 1, 1" }).click();
+  await r.page.getByLabel("Comment", { exact: true }).fill("Locked?");
+  await r.page.getByRole("button", { name: "Comment", exact: true }).click();
+  const thread = r.page.locator(".timeline > li", { hasText: "Locked?" });
+  await expect(thread).toContainText(`on tile 1, 1 of ${cellarPath}`);
+
+  // Approved: both files go into git.
+  await r.page.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(r.page.getByText("committed", { exact: true })).toBeVisible();
+  await expect(
+    r.page.getByText("Committed to git; the copies are gone."),
+  ).toBeVisible();
+  for (const [p, arch] of [
+    [`maps/test/hall-${author.name}`, "chest"],
+    [cellarPath, "chest"],
+  ]) {
+    const inGit = await r.page.request.get(`${ACCOUNTS}/api/v1/content/${p}`);
+    expect(await inGit.text()).toContain(`arch ${arch}`);
+  }
+});

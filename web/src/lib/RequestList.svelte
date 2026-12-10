@@ -72,6 +72,11 @@
           </span>
           <span class="meta">
             <span class="path">{r.path}</span>
+            {#if r.files > 1}
+              <span>
+                and {r.files - 1} other file{r.files === 2 ? "" : "s"}
+              </span>
+            {/if}
           </span>
           <span class="meta">
             #{r.id} · {r.mine ? "yours" : r.author} · {STATE_NAMES[r.state]}

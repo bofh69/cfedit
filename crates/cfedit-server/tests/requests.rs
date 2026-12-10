@@ -206,7 +206,7 @@ async fn a_request_is_reviewed_and_approved() {
     let id = d["id"].as_i64().unwrap();
     assert_eq!(d["state"], "submitted");
     assert_eq!(d["title"], "Change maps/test/small");
-    assert_eq!(d["version"], 2);
+    assert_eq!(d["files"][0]["version"], 2);
     assert_eq!(d["mine"], true);
     assert_eq!(d["can_review"], false);
     assert_eq!(d["comments"][0]["kind"], "submit");
@@ -257,7 +257,7 @@ async fn a_request_is_reviewed_and_approved() {
     let d = w.bob.get(&w.app, &uri).await.json();
     assert_eq!(d["can_review"], true);
     assert_eq!(d["blockers"], json!([]));
-    assert_eq!(d["stale"], false);
+    assert_eq!(d["files"][0]["stale"], false);
 
     // The changes, against the origin, and both sides of the map.
     let diff = w.bob.get(&w.app, &format!("{uri}/diff")).await.json();
@@ -342,12 +342,12 @@ async fn a_request_is_reviewed_and_approved() {
     // Approved, and committed at once.
     assert_eq!(d["state"], "committed", "{d}");
     assert_eq!(d["reviewer"], "bob");
-    assert_eq!(d["version"], 3);
+    assert_eq!(d["files"][0]["version"], 3);
     assert_eq!(d["can_review"], false);
-    assert!(d["copy_id"].is_null());
+    assert!(d["files"][0]["copy_id"].is_null());
     let repo = w.repo();
     let head = git(&repo, &["rev-parse", "HEAD"]);
-    assert_eq!(d["commit_hash"], head);
+    assert_eq!(d["files"][0]["commit_hash"], head);
     let kinds: Vec<&str> = d["comments"]
         .as_array()
         .unwrap()
@@ -516,7 +516,7 @@ async fn commits_are_pushed_and_rebased_when_the_remote_moved() {
     let d = r.json();
     assert_eq!(d["state"], "committed", "{d}");
     let pushed = git(&w.remote(), &["rev-parse", "HEAD"]);
-    assert_eq!(d["commit_hash"], pushed);
+    assert_eq!(d["files"][0]["commit_hash"], pushed);
     // On top of the other commit.
     assert_eq!(
         git(&w.remote(), &["log", "--format=%s", "-2"]),
@@ -561,7 +561,7 @@ async fn changes_are_asked_for_and_resubmitted() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let d = r.json();
     assert_eq!(d["state"], "submitted");
-    assert_eq!(d["version"], 3);
+    assert_eq!(d["files"][0]["version"], 3);
     let kinds: Vec<&str> = d["comments"]
         .as_array()
         .unwrap()
@@ -597,7 +597,7 @@ async fn errors_and_newer_commits_block_approval() {
     assert_eq!(r.status, StatusCode::CREATED);
     let d = w.bob.get(&w.app, &uri).await.json();
     assert!(
-        d["problems"]
+        d["files"][0]["problems"]
             .as_array()
             .unwrap()
             .iter()
@@ -618,9 +618,9 @@ async fn errors_and_newer_commits_block_approval() {
         "Rename",
     );
     let d = w.bob.get(&w.app, &uri).await.json();
-    assert_eq!(d["stale"], true);
-    assert_eq!(d["newer_commits"][0]["subject"], "Rename");
-    assert_eq!(d["origin"]["last_change"]["subject"], "Add map");
+    assert_eq!(d["files"][0]["stale"], true);
+    assert_eq!(d["files"][0]["newer_commits"][0]["subject"], "Rename");
+    assert_eq!(d["files"][0]["origin"]["last_change"]["subject"], "Add map");
     let r = review(&w, &w.bob, id, json!({ "action": "approve", "version": 4 })).await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
 
@@ -631,7 +631,7 @@ async fn errors_and_newer_commits_block_approval() {
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let d = w.bob.get(&w.app, &uri).await.json();
-    assert_eq!(d["stale"], false);
+    assert_eq!(d["files"][0]["stale"], false);
     assert_eq!(d["blockers"], json!([]));
     let r = review(&w, &w.bob, id, json!({ "action": "approve", "version": 5 })).await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
@@ -657,7 +657,7 @@ async fn a_file_changed_in_git_before_the_commit_goes_back_to_the_author() {
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
     let d = r.json();
     assert_eq!(d["state"], "changes_requested");
-    assert_eq!(d["stale"], true);
+    assert_eq!(d["files"][0]["stale"], true);
     let last = d["comments"].as_array().unwrap().last().unwrap().clone();
     assert_eq!(last["kind"], "commit_failed");
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "local edit\n");
@@ -1018,4 +1018,237 @@ async fn the_impact_check_follows_faces_into_maps_keeps_its_scan_and_reads_sourc
     );
     let r = w.bob.get(&w.app, &uri).await;
     assert_eq!(r.json()["rows"].as_array().unwrap().len(), 3, "{}", r.body);
+}
+
+#[tokio::test]
+async fn a_request_of_several_files_is_committed_per_repository() {
+    // A second repository, for the arches.
+    let arch_dir = tempfile::tempdir().unwrap();
+    let arch = arch_dir.path().join("arch");
+    std::fs::create_dir(&arch).unwrap();
+    git(&arch, &["init", "-q"]);
+    commit_file(
+        &arch,
+        "ground/grass.arc",
+        "Object grass\nface grass.111\nend\n",
+        "Grass",
+    );
+    let extra = format!(
+        "[[repository]]\nname = \"crossfire-arch\"\npath = {:?}\nmount = \"arch\"\n",
+        arch.display().to_string()
+    );
+    let w = setup_full(false, &extra).await;
+    make_reviewer(&w).await;
+    let r = w
+        .admin
+        .post(
+            &w.app,
+            "/api/v1/grants",
+            json!({ "user_id": w.bob_id, "pattern": "arch/**", "permissions": ["read", "review"] }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+
+    // Alice renames the grass arch, and fixes the map that uses it.
+    let new_copy = |path: &'static str| {
+        let w = &w;
+        async move {
+            let r = w
+                .alice
+                .post(&w.app, "/api/v1/copies", json!({ "path": path }))
+                .await;
+            assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+            r.json()["id"].as_i64().unwrap()
+        }
+    };
+    let arc = new_copy("arch/ground/grass.arc").await;
+    let r = save(&w, &w.alice, arc, 1, "Object turf\nface grass.111\nend\n").await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let map = new_copy("maps/test/small").await;
+    let r = save(&w, &w.alice, map, 1, &MAP.replace("grass", "turf")).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+
+    // With only the arch, the map breaks.
+    let r = w
+        .alice
+        .post(&w.app, "/api/v1/requests", json!({ "copy_ids": [arc] }))
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let id = r.json()["id"].as_i64().unwrap();
+    assert_eq!(r.json()["title"], "Change arch/ground/grass.arc");
+    let r = review(
+        &w,
+        &w.bob,
+        id,
+        json!({ "action": "approve", "versions": [2] }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    assert!(
+        r.body.contains("It removes arches that 1 file still uses"),
+        "{}",
+        r.body
+    );
+
+    // Adding the map fixes that; the copy knows its request.
+    let files = format!("/api/v1/requests/{id}/files");
+    let r = w
+        .alice
+        .post(&w.app, &files, json!({ "copy_id": map }))
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let d = r.json();
+    assert_eq!(d["files"].as_array().unwrap().len(), 2);
+    assert_eq!(d["files"][1]["path"], "maps/test/small");
+    assert_eq!(d["files"][1]["position"], 1);
+    let r = w.alice.get(&w.app, &format!("/api/v1/copies/{map}")).await;
+    assert_eq!(r.json()["request"]["id"], id);
+    // Only the author adds files, and a copy goes in one request.
+    let r = w.bob.post(&w.app, &files, json!({ "copy_id": map })).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    let r = w
+        .alice
+        .post(&w.app, "/api/v1/requests", json!({ "copy_ids": [map] }))
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert_eq!(r.json()["request_id"], id);
+
+    // Each file has its diff; the impact check sees both as proposed.
+    let r = w
+        .bob
+        .get(&w.app, &format!("/api/v1/requests/{id}/diff?file=1"))
+        .await;
+    assert_eq!(r.json()["path"], "maps/test/small", "{}", r.body);
+    let r = w
+        .bob
+        .get(&w.app, &format!("/api/v1/requests/{id}/impact"))
+        .await;
+    assert_eq!(r.json()["breaking"], 0, "{}", r.body);
+    assert_eq!(r.json()["affected"][0]["name"], "grass");
+
+    // A comment on a tile says which file.
+    let comments = format!("/api/v1/requests/{id}/comments");
+    let r = w
+        .bob
+        .post(&w.app, &comments, json!({ "body": "Nice", "x": 1, "y": 0 }))
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    let r = w
+        .bob
+        .post(
+            &w.app,
+            &comments,
+            json!({ "body": "Nice", "x": 1, "y": 0, "path": "maps/test/small" }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+
+    // The approval names both versions.
+    let r = review(
+        &w,
+        &w.bob,
+        id,
+        json!({ "action": "approve", "versions": [2] }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    let r = review(
+        &w,
+        &w.bob,
+        id,
+        json!({ "action": "approve", "versions": [2, 2] }),
+    )
+    .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let d = r.json();
+    assert_eq!(d["state"], "committed", "{}", r.body);
+    let arch_head = git(&arch, &["rev-parse", "HEAD"]);
+    let maps_head = git(&w.repo(), &["rev-parse", "HEAD"]);
+    assert_eq!(d["files"][0]["commit_hash"], arch_head);
+    assert_eq!(d["files"][1]["commit_hash"], maps_head);
+    assert!(d["files"][0]["copy_id"].is_null());
+    let message = git(&arch, &["log", "-1", "--format=%B"]);
+    assert!(
+        message.contains("Changes arch/ground/grass.arc.\n"),
+        "{message}"
+    );
+    assert!(
+        message.contains("With maps/test/small, in another repository."),
+        "{message}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(w.repo().join("test/small")).unwrap(),
+        MAP.replace("grass", "turf")
+    );
+    // The copies are gone.
+    let r = w.alice.get(&w.app, &format!("/api/v1/copies/{arc}")).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn files_are_taken_out_of_a_request_until_it_is_approved() {
+    let w = setup().await;
+    make_reviewer(&w).await;
+    let copy = changed_copy(&w).await;
+    let d = submit(&w, copy).await;
+    let id = d["id"].as_i64().unwrap();
+    // The last file stays: withdraw the request instead.
+    let r = w
+        .alice
+        .send(
+            &w.app,
+            "DELETE",
+            &format!("/api/v1/requests/{id}/files/0"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+
+    let r = w
+        .alice
+        .post(
+            &w.app,
+            "/api/v1/copies",
+            json!({ "path": "maps/test/new", "new": true, "content": MAP }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let other = r.json()["id"].as_i64().unwrap();
+    let r = w
+        .alice
+        .post(
+            &w.app,
+            &format!("/api/v1/requests/{id}/files"),
+            json!({ "copy_id": other }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    // The first goes; the request is listed by the other now.
+    let r = w
+        .alice
+        .send(
+            &w.app,
+            "DELETE",
+            &format!("/api/v1/requests/{id}/files/0"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.json()["path"], "maps/test/new");
+    assert_eq!(r.json()["files"].as_array().unwrap().len(), 1);
+    let r = w.alice.get(&w.app, &format!("/api/v1/copies/{copy}")).await;
+    assert!(r.json()["request"].is_null(), "{}", r.body);
+    let r = review(&w, &w.bob, id, json!({ "action": "approve", "version": 1 })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.json()["state"], "committed", "{}", r.body);
+    // Not once approved.
+    let r = w
+        .alice
+        .post(
+            &w.app,
+            &format!("/api/v1/requests/{id}/files"),
+            json!({ "copy_id": copy }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
 }

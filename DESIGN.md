@@ -39,7 +39,7 @@ Crossfire Map Editor (working name **cfedit**) is a browser-based workbench wher
 | Private copy     | A user's working copy of one file, started from an official version or empty                                                                                                       |
 | Copy version     | A saved state of a private copy, numbered 1, 2, 3 …; one of them is the copy's current version                                                                                     |
 | Origin           | The (path, commit) a private copy was started from                                                                                                                                 |
-| Review request   | A proposal to commit a private copy's current version to its path                                                                                                                  |
+| Review request   | A proposal to commit the current versions of one or more private copies to their paths, together                                                                                   |
 | Sync profile     | The set of files one sync agent mirrors: a branch head, overlaid with chosen private copies                                                                                        |
 
 ## Architecture
@@ -172,17 +172,18 @@ As soon as cfedit's commit for a copy is made, the copy and all its versions are
 
 ### Data model (core tables)
 
-| Table            | Key columns                                                                                                                                                                                                    |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `repository`     | id, name, url, branch, path\_prefix, credentials ref, last\_fetched\_commit                                                                                                                                    |
-| `file_history`   | repository\_id, path, commit, parent\_commit, author, date, message, git\_blob\_id (derived index, rebuildable from git)                                                                                       |
-| `copy`           | id, owner\_id, path, kind, origin\_commit (null for new files), rebased\_onto\_commit, current\_version\_id, state (`open` / `in_review` / `committed`)                                                        |
-| `copy_version`   | id, copy\_id, number, parent\_version\_id, blob\_sha256, size, created\_at, message                                                                                                                            |
-| `review_request` | id, copy\_id (null once the copy is gone), author\_id, path, origin\_commit, title, description, state, version and blob\_sha256 (as of its last change; what an approval commits), reviewer\_id, commit\_hash |
-| `review_comment` | id, request\_id, parent\_id (a reply), author\_id, kind (`comment`, or what happened: `submit`, `approve`, `request_changes`, …), body, x and y or line, version, resolved                                     |
-| `event`          | id, at, actor\_id, type, path, payload (JSON) — audit log and notification feed                                                                                                                                |
-| `arch_usage`     | arch\_name, path, commit or copy\_id, count, tiles (derived index for the impact check)                                                                                                                        |
-| `editor_object`  | id, owner\_id, kind (shape\_group / random\_group / prefab / palette / content\_type / example), name, shared, copied\_from\_id, definition (JSON), updated\_at                                                |
+| Table            | Key columns                                                                                                                                                                                                                          |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `repository`     | id, name, url, branch, path\_prefix, credentials ref, last\_fetched\_commit                                                                                                                                                          |
+| `file_history`   | repository\_id, path, commit, parent\_commit, author, date, message, git\_blob\_id (derived index, rebuildable from git)                                                                                                             |
+| `copy`           | id, owner\_id, path, kind, origin\_commit (null for new files), rebased\_onto\_commit, current\_version\_id, state (`open` / `in_review` / `committed`)                                                                              |
+| `copy_version`   | id, copy\_id, number, parent\_version\_id, blob\_sha256, size, created\_at, message                                                                                                                                                  |
+| `review_request` | id, author\_id, path (its first file's), title, description, state, reviewer\_id, breaks\_reason                                                                                                                                     |
+| `request_file`   | request\_id, position, copy\_id (null once the copy is gone), path, origin\_commit, version and blob\_sha256 (as of the request's last change; what an approval commits), commit\_hash, open (a copy is in one open request at most) |
+| `review_comment` | id, request\_id, parent\_id (a reply), author\_id, kind (`comment`, or what happened: `submit`, `approve`, `request_changes`, …), body, path with x and y or line, version, resolved                                                 |
+| `event`          | id, at, actor\_id, type, path, payload (JSON) — audit log and notification feed                                                                                                                                                      |
+| `arch_usage`     | arch\_name, path, commit or copy\_id, count, tiles (derived index for the impact check)                                                                                                                                              |
+| `editor_object`  | id, owner\_id, kind (shape\_group / random\_group / prefab / palette / content\_type / example), name, shared, copied\_from\_id, definition (JSON), updated\_at                                                                      |
 
 ## Users and access rights
 
@@ -256,7 +257,7 @@ This gives per-text-file control directly, e.g.:
 
 ## Review and approval
 
-A map reaches git only through a review request; one approval from someone other than the author makes cfedit commit the copy to the repository and remove the copy.
+A map reaches git only through a review request; one approval from someone other than the author makes cfedit commit the copy to the repository and remove the copy. A request may hold several copies (a new map with the `.arc` and `.png` files it needs, even across repositories): they are reviewed together, file by file, and committed together, one commit per repository. Until it is approved, the author can add copies to it and take files out. When a later repository's commit fails, the earlier ones stay, and “Commit again” commits the rest.
 
 ### Request lifecycle
 

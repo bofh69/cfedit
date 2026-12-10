@@ -273,6 +273,8 @@ export interface CopyInfo {
    * `edit` on its path. Shown read-only otherwise.
    */
   can_edit: boolean;
+  /** The open review request the copy is in (in the list of copies). */
+  request_id?: number;
 }
 
 export interface CopyDetail extends CopyInfo {
@@ -692,24 +694,43 @@ export type RequestState =
   | "rejected"
   | "withdrawn";
 
-/** A proposal to commit a private copy's version to its path. */
+/** A proposal to commit the versions of private copies to their paths,
+ * together. */
 export interface ReviewRequest {
   id: number;
-  /** Gone once the copy is (after the commit, or discarded). */
-  copy_id: number | null;
   author_id: number | null;
   author: string;
+  /** The first file's path. */
   path: string;
+  /** How many files it has. */
+  files: number;
   title: string;
   description: string;
   state: RequestState;
-  /** The copy version the request shows. */
-  version: number | null;
   /** Who approved, asked for changes or rejected last. */
   reviewer: string | null;
-  commit_hash: string | null;
   created_at: string;
   updated_at: string;
+}
+
+/** A file of a request. */
+export interface RequestFile {
+  /** Names the file in the request's other calls. */
+  position: number;
+  /** Gone once the copy is (after the commit, or discarded). */
+  copy_id: number | null;
+  path: string;
+  /** The copy version the request shows. */
+  version: number | null;
+  origin: { commit: string; last_change: HistoryEntry | null } | null;
+  /** Commits to the file since the origin, newest first. */
+  newer_commits: HistoryEntry[];
+  /** The file in git differs from the copy's origin. */
+  stale: boolean;
+  /** The checks of the version shown. */
+  problems: SavedProblem[];
+  /** The commit that brought it into git. */
+  commit_hash: string | null;
 }
 
 export interface RequestListEntry extends ReviewRequest {
@@ -737,6 +758,8 @@ export interface ReviewComment {
     | "commit"
     | "commit_failed";
   body: string;
+  /** The file a comment on a tile or a line is about. */
+  path: string | null;
   x: number | null;
   y: number | null;
   line: number | null;
@@ -746,15 +769,11 @@ export interface ReviewComment {
   can_resolve: boolean;
 }
 
-export interface RequestDetail extends ReviewRequest {
-  origin: { commit: string; last_change: HistoryEntry | null } | null;
-  /** Commits to the file since the origin, newest first. */
-  newer_commits: HistoryEntry[];
-  /** The file in git differs from the copy's origin. */
-  stale: boolean;
-  /** The checks of the version shown. */
-  problems: SavedProblem[];
+export interface RequestDetail extends Omit<ReviewRequest, "files"> {
+  files: RequestFile[];
   mine: boolean;
+  /** You may add copies to it and take files out. */
+  can_change_files: boolean;
   /** You may approve, ask for changes and reject. */
   can_review: boolean;
   /** Why it cannot be approved now. */
@@ -772,13 +791,40 @@ function postJson(url: string, body: unknown): Promise<Response> {
   });
 }
 
+/** Opens a request for some of your copies, the first one first. */
 export async function submitRequest(
-  copy: number,
+  copies: number[],
   title: string,
   description: string,
 ): Promise<RequestDetail> {
   return (
-    await postJson(`${BASE}/requests`, { copy_id: copy, title, description })
+    await postJson(`${BASE}/requests`, {
+      copy_ids: copies,
+      title,
+      description,
+    })
+  ).json() as Promise<RequestDetail>;
+}
+
+/** Adds one of your copies to your request. */
+export async function addRequestFile(
+  id: number,
+  copy: number,
+): Promise<RequestDetail> {
+  return (
+    await postJson(`${BASE}/requests/${id}/files`, { copy_id: copy })
+  ).json() as Promise<RequestDetail>;
+}
+
+/** Takes a file out of your request; the copy stays. */
+export async function removeRequestFile(
+  id: number,
+  position: number,
+): Promise<RequestDetail> {
+  return (
+    await request(`${BASE}/requests/${id}/files/${position}`, {
+      method: "DELETE",
+    })
   ).json() as Promise<RequestDetail>;
 }
 
@@ -796,29 +842,37 @@ export async function requestDetail(id: number): Promise<RequestDetail> {
   ).json() as Promise<RequestDetail>;
 }
 
-/** The changes a request proposes, against its copy's origin. */
+/** The changes a request proposes to a file, against its copy's origin. */
 export async function requestDiff(
   id: number,
+  file: number,
 ): Promise<{ from: string | null; version: number | null; changes: Changes }> {
-  return (await request(`${BASE}/requests/${id}/diff`)).json() as Promise<{
+  return (
+    await request(`${BASE}/requests/${id}/diff?file=${file}`)
+  ).json() as Promise<{
     from: string | null;
     version: number | null;
     changes: Changes;
   }>;
 }
 
-/** A side of a request: `old` (the origin) or `new` (the proposal). */
+/** A side of a request's file: `old` (the origin) or `new` (the proposal). */
 export async function requestMap(
   id: number,
   side: "old" | "new",
+  file: number,
 ): Promise<MapView> {
   return (
-    await request(`${BASE}/requests/${id}/map?side=${side}`)
+    await request(`${BASE}/requests/${id}/map?side=${side}&file=${file}`)
   ).json() as Promise<MapView>;
 }
 
-export function requestContentUrl(id: number, side: "old" | "new"): string {
-  return `${BASE}/requests/${id}/content?side=${side}`;
+export function requestContentUrl(
+  id: number,
+  side: "old" | "new",
+  file: number,
+): string {
+  return `${BASE}/requests/${id}/content?side=${side}&file=${file}`;
 }
 
 export async function addComment(
@@ -826,6 +880,8 @@ export async function addComment(
   c: {
     body: string;
     parent_id?: number;
+    /** The file, for a comment on a tile or a line. */
+    path?: string;
     x?: number;
     y?: number;
     line?: number;
@@ -848,7 +904,8 @@ export async function reviewRequest(
   id: number,
   action: "approve" | "request_changes" | "reject",
   body: string,
-  version: number | null,
+  /** The versions you looked at, one per file. */
+  versions: (number | null)[],
   /** Why to approve a change that removes arches files still use. */
   breaksReason = "",
 ): Promise<RequestDetail> {
@@ -856,7 +913,7 @@ export async function reviewRequest(
     await postJson(`${BASE}/requests/${id}/review`, {
       action,
       body,
-      version,
+      versions,
       ...(breaksReason ? { breaks_reason: breaksReason } : {}),
     })
   ).json() as Promise<RequestDetail>;
