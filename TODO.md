@@ -24,12 +24,12 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
 ## Files
 
-- [ ] Files that are not UTF-8 cannot be opened: `maps/darcap/darcap/circus/fz_lobby`
-      is Latin-1 (every other text file in crossfire-maps and
-      crossfire-arch is ASCII or UTF-8). Show them, and keep their
-      encoding when a copy is saved, or convert them to UTF-8 upstream.
-      Exits, quest and animation references in such files are not found
-      either.
+- [ ] Files that are not UTF-8 cannot be opened, and exits, quest and
+      animation references in them are not found. The only one in
+      crossfire-maps and crossfire-arch, `maps/darcap/darcap/circus/fz_lobby`
+      (Latin-1), has a patch upstream to make it UTF-8; this matters again
+      only if such a file turns up, so say so clearly instead of "not a
+      text file".
 
 ## Sync
 
