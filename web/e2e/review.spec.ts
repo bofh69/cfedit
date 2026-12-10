@@ -5,6 +5,19 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { ACCOUNTS, adminApi, invite, signInAsAdmin } from "./accounts";
 
+/**
+ * Opens a copy's page once its check has come back: the problems it lists
+ * go above the Review section, and a button clicked while they arrive
+ * would have moved from under the click.
+ */
+async function openCopy(page: Page, id: number) {
+  const checked = page.waitForResponse((r) =>
+    new URL(r.url()).pathname.endsWith(`/api/v1/copies/${id}/check`),
+  );
+  await page.goto(`${ACCOUNTS}/#copy=${id}`);
+  await checked;
+}
+
 /** A page signed in as a newly invited user, and their CSRF token. */
 async function userPage(
   browser: Browser,
@@ -51,7 +64,7 @@ test("a copy is submitted, commented on and approved", async ({ browser }) => {
   const copy = ((await started.json()) as { id: number }).id;
 
   // Submitted from the copy's page.
-  await a.page.goto(`${ACCOUNTS}/#copy=${copy}`);
+  await openCopy(a.page, copy);
   await a.page.getByRole("button", { name: "Submit for review…" }).click();
   await a.page.getByLabel("Title").fill(title);
   await a.page.getByLabel("What changed, and why").fill("Loot for the hall.");
@@ -299,7 +312,7 @@ test("a request of two files is built, reviewed file by file and committed", asy
   const cellarPath = `maps/test/cellar-${author.name}`;
 
   // Submitted together from the hall's page.
-  await a.page.goto(`${ACCOUNTS}/#copy=${hall}`);
+  await openCopy(a.page, hall);
   await a.page.getByRole("button", { name: "Submit for review…" }).click();
   await a.page.getByLabel("Title").fill(title);
   await a.page.getByRole("checkbox", { name: cellarPath }).check();
@@ -488,7 +501,7 @@ test("a file where review is optional is committed without review", async ({
   });
   expect(started.status(), await started.text()).toBe(201);
   const copy = ((await started.json()) as { id: number }).id;
-  await a.page.goto(`${ACCOUNTS}/#copy=${copy}`);
+  await openCopy(a.page, copy);
   await a.page.getByRole("button", { name: "Submit for review…" }).click();
   const title = `Notes from ${author.name}`;
   await a.page.getByLabel("Title").fill(title);
@@ -582,7 +595,7 @@ test("a direct commit of an arch file shows what it breaks first", async ({
     },
   );
   expect(res.ok(), await res.text()).toBe(true);
-  await a.page.goto(`${ACCOUNTS}/#copy=${copy.id}`);
+  await openCopy(a.page, copy.id);
   await a.page.getByRole("button", { name: "Submit for review…" }).click();
   await expect(
     a.page.getByRole("heading", { name: "Arch impact" }),
