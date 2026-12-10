@@ -8,9 +8,6 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
       it gets slow. On the real repositories (December 2026) checking all
       1,933 files that mention `grass` took 3.5 s, and the first batch
       under a second.
-- [ ] The impact check sends everything found so far with every batch,
-      uncompressed: 1.2 MB for the 1,419 maps that use `grass`. Send only
-      what is new, or compress the API's responses.
 - [ ] Requests with several files (a new map with the `.arc` and `.png`
       files it needs, even across repositories), committed together.
 - [ ] Notifications of new requests, reviews and comments: in the app,

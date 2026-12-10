@@ -985,6 +985,23 @@ async fn the_impact_check_follows_faces_into_maps_keeps_its_scan_and_reads_sourc
         }
     };
     let before = stamp(&w).await;
+    // A page that has rows of this scan gets only those after them; one
+    // that names another scan gets them all.
+    let scan = i["id"].as_str().unwrap().to_string();
+    assert!(!scan.is_empty());
+    let r = w
+        .bob
+        .get(&w.app, &format!("{uri}?more=true&scan={scan}&known=2"))
+        .await;
+    assert_eq!(r.json()["from"], 2, "{}", r.body);
+    assert_eq!(r.json()["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(r.json()["rows"][0]["file"], "localdir/scorn/inn");
+    let r = w
+        .bob
+        .get(&w.app, &format!("{uri}?more=true&scan=other&known=2"))
+        .await;
+    assert_eq!(r.json()["from"], 0);
+    assert_eq!(r.json()["rows"].as_array().unwrap().len(), 3);
     std::fs::remove_file(local.join("scorn/inn")).unwrap();
     let r = w.bob.get(&w.app, &uri).await;
     assert_eq!(r.json()["rows"].as_array().unwrap().len(), 3);

@@ -28,6 +28,7 @@ pub mod webhook;
 
 use axum::Router;
 use std::sync::Arc;
+use tower_http::compression::CompressionLayer;
 use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 
@@ -129,5 +130,10 @@ pub async fn app(config: &config::Config) -> anyhow::Result<Router> {
         let index = ServeFile::new(dir.join("index.html"));
         app = app.fallback_service(ServeDir::new(dir).not_found_service(index));
     }
-    Ok(app.layer(TraceLayer::new_for_http()))
+    // gzip or brotli, as the client asks: the impact check's lists, the
+    // arch index and the web client's files shrink to a fraction. Images
+    // (already compressed) and small responses are sent as they are.
+    Ok(app
+        .layer(CompressionLayer::new())
+        .layer(TraceLayer::new_for_http()))
 }

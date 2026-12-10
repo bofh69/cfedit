@@ -33,6 +33,8 @@
 
   let affected = $state.raw<AffectedArch[]>([]);
   let rows = $state.raw<ImpactRow[]>([]);
+  /** The scan `rows` are of: going on with it, only new rows are sent. */
+  let scanId: string | undefined;
   let hidden = $state<Unnamed>({ breaks: 0, changes: 0 });
   let copies = $state<Unnamed>({ breaks: 0, changes: 0 });
   let scanned = $state(0);
@@ -75,9 +77,15 @@
     busy = true;
     error = null;
     try {
-      const i = await requestImpact(id, step);
+      const have =
+        step && scanId ? { scan: scanId, known: rows.length } : undefined;
+      const i = await requestImpact(id, step, have);
       affected = i.affected;
-      rows = i.rows ?? [];
+      rows =
+        i.from && have && i.from === have.known
+          ? [...rows, ...(i.rows ?? [])]
+          : (i.rows ?? []);
+      scanId = i.id;
       hidden = i.hidden ?? { breaks: 0, changes: 0 };
       copies = i.copies ?? { breaks: 0, changes: 0 };
       breaking = i.breaking ?? 0;

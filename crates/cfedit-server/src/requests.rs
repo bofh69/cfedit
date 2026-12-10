@@ -313,6 +313,12 @@ struct ImpactQuery {
     /// Throw away what was found and start over.
     #[serde(default)]
     restart: bool,
+    /// The scan the page has rows of, and how many: only the rows after
+    /// those are sent.
+    #[serde(default)]
+    scan: Option<String>,
+    #[serde(default)]
+    known: usize,
 }
 
 #[derive(Serialize)]
@@ -364,7 +370,7 @@ async fn impact(
         .filter(|(k, _)| *k == key && !q.restart)
         .and_then(|(_, scan)| serde_json::from_str::<Scan>(&scan).ok());
     let fresh = kept.is_none();
-    let mut scan = kept.unwrap_or_default();
+    let mut scan = kept.unwrap_or_else(Scan::started);
     if fresh || ((q.more || q.all) && scan.next.is_some()) {
         let own = Own {
             path: &r.path,
@@ -396,7 +402,7 @@ async fn impact(
     let access = user.access(&state).await?;
     Ok(Json(Impact {
         affected,
-        scan: Some(scan.shown(&access)),
+        scan: Some(scan.shown(&access).since(q.scan.as_deref(), q.known)),
     }))
 }
 

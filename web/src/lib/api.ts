@@ -904,6 +904,10 @@ export interface Unnamed {
  * scan fields are missing when nothing is affected. */
 export interface Impact {
   affected: AffectedArch[];
+  /** Names the scan: pass it back with the rows you have (`known`). */
+  id?: string;
+  /** Where `rows` start: 0 for all of them, else the `known` passed. */
+  from?: number;
   rows?: ImpactRow[];
   /** Files found that you cannot read. */
   hidden?: Unnamed;
@@ -919,12 +923,20 @@ export interface Impact {
 }
 
 /** The arch impact check so far; with `more` it checks the next batch of
- * files, with `all` the rest, and `restart` starts it over. */
+ * files, with `all` the rest, and `restart` starts it over. With `have`,
+ * the scan and how many of its rows the page has, only the rest are sent. */
 export async function requestImpact(
   id: number,
   step: "" | "more" | "all" | "restart" = "",
+  have?: { scan: string; known: number },
 ): Promise<Impact> {
-  const q = step ? `?${step}=true` : "";
+  const p = new URLSearchParams();
+  if (step) p.set(step, "true");
+  if (have && step !== "restart") {
+    p.set("scan", have.scan);
+    p.set("known", String(have.known));
+  }
+  const q = p.size ? `?${p}` : "";
   return (
     await request(`${BASE}/requests/${id}/impact${q}`)
   ).json() as Promise<Impact>;

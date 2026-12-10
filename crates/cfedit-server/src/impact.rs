@@ -545,6 +545,10 @@ impl Unnamed {
 /// and shown to each reader as their access allows ([`Scan::shown`]).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Scan {
+    /// Names this scan: a page that has its first rows asks for the rest
+    /// only while it is the same scan.
+    #[serde(default)]
+    pub id: String,
     /// Every file found, readable by the reader or not.
     pub rows: Vec<Row>,
     /// Files checked so far.
@@ -562,6 +566,10 @@ pub struct Scan {
 /// A scan as one reader sees it.
 #[derive(Debug, Clone, Serialize)]
 pub struct Shown {
+    pub id: String,
+    /// Where `rows` start in the reader's list: 0 for all of it, or the
+    /// number of rows the page said it had (see [`Shown::since`]).
+    pub from: usize,
     pub rows: Vec<Row>,
     pub hidden: Unnamed,
     pub scanned: usize,
@@ -589,6 +597,8 @@ impl Scan {
             .cloned()
             .collect();
         Shown {
+            id: self.id.clone(),
+            from: 0,
             rows,
             hidden,
             scanned: self.scanned,
@@ -596,6 +606,32 @@ impl Scan {
             next: self.next,
             copies: self.copies,
             breaking: self.breaking,
+        }
+    }
+}
+
+impl Shown {
+    /// Only the rows after the first `known`, when the page has those of
+    /// this scan (`id`); else all of them. A scan only ever adds rows, so
+    /// the reader's first `known` rows are the ones the page has.
+    pub fn since(mut self, id: Option<&str>, known: usize) -> Self {
+        if id == Some(self.id.as_str()) && !self.id.is_empty() && known <= self.rows.len() {
+            self.rows.drain(..known);
+            self.from = known;
+        }
+        self
+    }
+}
+
+impl Scan {
+    /// A new, empty scan with an id of its own.
+    pub fn started() -> Self {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        Scan {
+            id: format!("{nanos:x}"),
+            ..Scan::default()
         }
     }
 }
