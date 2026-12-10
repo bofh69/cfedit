@@ -222,9 +222,42 @@
       {/each}
     {/if}
   </form>
+  <a
+    class="fork"
+    href="https://github.com/bofh69/cfedit"
+    target="_blank"
+    rel="noopener noreferrer"
+  >
+    Fork me on GitHub
+  </a>
 </div>
 
 <style>
+  /* A ribbon across the top right corner. */
+  .fork {
+    position: fixed;
+    top: 38px;
+    right: -52px;
+    width: 220px;
+    padding: 6px 0;
+    transform: rotate(45deg);
+    background: var(--accent);
+    color: #fff;
+    text-align: center;
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+    box-shadow: 0 2px 4px rgb(0 0 0 / 30%);
+    z-index: 1;
+  }
+  .fork:hover,
+  .fork:focus-visible {
+    filter: brightness(1.15);
+  }
+  .fork:focus-visible {
+    outline: 2px solid var(--text);
+    outline-offset: 2px;
+  }
   .page {
     min-height: 100vh;
     display: grid;
