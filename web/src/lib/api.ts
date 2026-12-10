@@ -843,12 +843,15 @@ export async function requestDetail(id: number): Promise<RequestDetail> {
 }
 
 /** The changes a request proposes to a file, against its copy's origin. */
+/** A file's changes in a request (origin → proposed version), or with `of`
+ * "git" those made in git since its copy's origin (origin → git now). */
 export async function requestDiff(
   id: number,
   file: number,
+  of: "request" | "git" = "request",
 ): Promise<{ from: string | null; version: number | null; changes: Changes }> {
   return (
-    await request(`${BASE}/requests/${id}/diff?file=${file}`)
+    await request(`${BASE}/requests/${id}/diff?file=${file}&of=${of}`)
   ).json() as Promise<{
     from: string | null;
     version: number | null;
@@ -856,10 +859,13 @@ export async function requestDiff(
   }>;
 }
 
-/** A side of a request's file: `old` (the origin) or `new` (the proposal). */
+/** A side of a request's file: `old` (the origin), `new` (the proposal) or
+ * `git` (the file in git now). */
+export type RequestSide = "old" | "new" | "git";
+
 export async function requestMap(
   id: number,
-  side: "old" | "new",
+  side: RequestSide,
   file: number,
 ): Promise<MapView> {
   return (
@@ -869,7 +875,7 @@ export async function requestMap(
 
 export function requestContentUrl(
   id: number,
-  side: "old" | "new",
+  side: RequestSide,
   file: number,
 ): string {
   return `${BASE}/requests/${id}/content?side=${side}&file=${file}`;

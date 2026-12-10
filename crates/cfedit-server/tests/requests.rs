@@ -624,6 +624,23 @@ async fn errors_and_newer_commits_block_approval() {
     let r = review(&w, &w.bob, id, json!({ "action": "approve", "version": 4 })).await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
 
+    // The reviewer sees what changed in git beside what the request
+    // changes: the header there, the floor here.
+    let git = w.bob.get(&w.app, &format!("{uri}/diff?of=git")).await;
+    assert_eq!(git.status, StatusCode::OK, "{}", git.body);
+    let git = git.json();
+    let header = &git["changes"]["structure"]["header"];
+    assert_eq!(header[0]["key"], "name", "{git}");
+    assert_eq!(git["changes"]["structure"]["tiles"], json!([]), "{git}");
+    let mine = w.bob.get(&w.app, &format!("{uri}/diff")).await.json();
+    assert_ne!(mine["changes"]["structure"]["tiles"], json!([]), "{mine}");
+    let now = w.bob.get(&w.app, &format!("{uri}/content?side=git")).await;
+    assert!(now.body.contains("name Renamed"), "{}", now.body);
+    let map = w.bob.get(&w.app, &format!("{uri}/map?side=git")).await;
+    assert_eq!(map.status, StatusCode::OK, "{}", map.body);
+    let r = w.bob.get(&w.app, &format!("{uri}/diff?of=other")).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+
     // The author brings the change in: now it can be approved.
     let r = w
         .alice

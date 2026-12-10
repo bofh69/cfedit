@@ -1162,8 +1162,23 @@ async fn show(
 struct FileQuery {
     /// The file's position (the first file without it).
     file: Option<i64>,
-    /// `old` (the origin) or `new` (the proposed version, the default).
+    /// `old` (the origin), `new` (the proposed version, the default) or
+    /// `git` (the file in git now, which may have moved on since the
+    /// origin).
     side: Option<String>,
+    /// For the diff: `request` (origin → proposed version, the default) or
+    /// `git` (origin → the file in git now: what changed in git meanwhile).
+    of: Option<String>,
+}
+
+/// The file in git now (on its branch), if it is there.
+async fn git_bytes(state: &SharedState, path: &str) -> ApiResult<Option<Vec<u8>>> {
+    let (repo, rel) = resolve(state, path)?;
+    match repo.content(rel, Some("HEAD")).await {
+        Ok(b) => Ok(Some(b)),
+        Err(GitError::NotFound) => Ok(None),
+        Err(e) => Err(e.into()),
+    }
 }
 
 /// The request, the file asked for, and what the request shows of it.
@@ -1183,7 +1198,8 @@ async fn file_of(
     Ok((r, f, s))
 }
 
-/// The changes the request proposes to a file, against its copy's origin.
+/// The changes the request proposes to a file, against its copy's origin;
+/// or (`of=git`) those made in git since that origin.
 async fn diff(
     State(state): State<SharedState>,
     user: CurrentUser,
@@ -1191,13 +1207,18 @@ async fn diff(
     Query(q): Query<FileQuery>,
 ) -> ApiResult<Response> {
     let (_, f, s) = file_of(&state, &user, id, q.file).await?;
-    let new = new_bytes(&state, &s).await?;
-    let old = old_bytes(&state, &f.path, s.origin_commit.as_deref()).await?;
-    let git_diff = match &old {
-        Some(o) => Some(crate::repo::Repository::diff_bytes(o, &new).await?),
-        None => None,
+    let new = match q.of.as_deref().unwrap_or("request") {
+        "request" => Some(new_bytes(&state, &s).await?),
+        "git" => git_bytes(&state, &f.path).await?,
+        _ => return Err(ApiError::bad_request("of is request or git")),
     };
-    let changes = crate::api::changes(old, Some(new), git_diff).await?;
+    let old = old_bytes(&state, &f.path, s.origin_commit.as_deref()).await?;
+    let git_diff = match (&old, &new) {
+        (Some(o), Some(n)) => Some(crate::repo::Repository::diff_bytes(o, n).await?),
+        (Some(o), None) => Some(crate::repo::Repository::diff_bytes(o, b"").await?),
+        _ => None,
+    };
+    let changes = crate::api::changes(old, new, git_diff).await?;
     Ok(Json(serde_json::json!({
         "path": f.path,
         "from": s.origin_commit,
@@ -1219,7 +1240,10 @@ async fn side_bytes(
         "old" => old_bytes(state, &f.path, s.origin_commit.as_deref())
             .await?
             .ok_or_else(|| ApiError::not_found("a new file has no old side"))?,
-        _ => return Err(ApiError::bad_request("side is old or new")),
+        "git" => git_bytes(state, &f.path)
+            .await?
+            .ok_or_else(|| ApiError::not_found("the file is not in git"))?,
+        _ => return Err(ApiError::bad_request("side is old, new or git")),
     };
     Ok((f, bytes))
 }

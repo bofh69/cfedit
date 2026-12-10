@@ -34,6 +34,7 @@
   import { listKeys } from "./keys";
   import { openedRequest } from "./notifications.svelte";
   import { refreshProblems } from "./problems.svelte";
+  import { bothChanged, changedTiles as tilesOf, runs } from "./threeway";
   import { formatRoute, go } from "./route";
   import {
     EVENT_NAMES,
@@ -70,7 +71,14 @@
   let changes = $state.raw<Changes | null>(null);
   /** The file and version the changes were read for. */
   let changesFor = $state<string | null>(null);
-  let maps = $state.raw<{ old: MapView | null; new: MapView } | null>(null);
+  let maps = $state.raw<{
+    old: MapView | null;
+    new: MapView;
+    /** The file in git now, when it moved on since the origin. */
+    git: MapView | null;
+  } | null>(null);
+  /** For a file changed in git since its origin: what git changed. */
+  let gitChanges = $state.raw<Changes | null>(null);
   let error = $state<string | null>(null);
   let busy = $state(false);
 
@@ -78,7 +86,7 @@
   let focus = $state<{ x: number; y: number } | null>(null);
   /** A line of the newer text, offered to comment on. */
   let line = $state<number | null>(null);
-  let view = $state<"new" | "old" | "both">("new");
+  let view = $state<"new" | "old" | "both" | "three">("new");
 
   let commentText = $state("");
   /** What a new comment is about. */
@@ -113,22 +121,29 @@
   async function loadFile() {
     const f = file;
     if (!f) return;
-    const key = `${f.position}:${f.version}`;
+    const key = `${f.position}:${f.version}:${f.stale}`;
     if (changes && changesFor === key) return;
-    const diff = await requestDiff(id, f.position);
+    const [diff, git] = await Promise.all([
+      requestDiff(id, f.position),
+      f.stale ? requestDiff(id, f.position, "git") : null,
+    ]);
     let m: typeof maps = null;
     if (diff.changes.structure?.kind === "map") {
-      const [n, o] = await Promise.all([
+      const [n, o, g] = await Promise.all([
         requestMap(id, "new", f.position),
         diff.from ? requestMap(id, "old", f.position).catch(() => null) : null,
+        // Gone from git, or no longer a map there: none.
+        f.stale ? requestMap(id, "git", f.position).catch(() => null) : null,
       ]);
-      m = { old: o, new: n };
+      m = { old: o, new: n, git: g };
     }
     // Another file may have been picked meanwhile.
     if (file?.position !== f.position) return;
     changes = diff.changes;
+    gitChanges = git?.changes ?? null;
     changesFor = key;
     maps = m;
+    if (view === "three" && !m?.git) view = "new";
   }
 
   function pick(position: number) {
@@ -171,10 +186,11 @@
     }
   }
 
-  const changedTiles = $derived(
-    changes?.structure?.kind === "map"
-      ? changes.structure.tiles.map((t) => ({ x: t.x, y: t.y }))
-      : [],
+  const changedTiles = $derived(tilesOf(changes));
+  const gitTiles = $derived(tilesOf(gitChanges));
+  /** What both the request and git changed since the origin. */
+  const both = $derived(
+    changes && gitChanges ? bothChanged(changes, gitChanges) : null,
   );
   const many = $derived((detail?.files.length ?? 0) > 1);
   /** Whether a comment is about the picked file. */
@@ -538,6 +554,33 @@
               ? "Bring them into your copy (in the copy's page) before it can be approved."
               : "The author must bring them into the copy before it can be approved."}
           </p>
+          {#if both}
+            <p aria-label="Changed by both">
+              {#if both.tiles.length || both.header.length || both.lines.length}
+                <strong>Changed both in git and in this request:</strong>
+                {#if both.header.length}
+                  the header ({both.header.join(", ")}){both.tiles.length
+                    ? ";"
+                    : "."}
+                {/if}
+                {#if both.tiles.length}
+                  {both.tiles.length === 1 ? "tile" : "tiles"}
+                  {#each both.tiles as t, i (`${t.x},${t.y}`)}{i
+                      ? ", "
+                      : ""}<button class="link" onclick={() => show(t)}>
+                      ({t.x}, {t.y})
+                    </button>{/each}.
+                {/if}
+                {#if both.lines.length}
+                  {both.lines.length === 1 ? "line" : "lines"}
+                  {runs(both.lines).join(", ")} of the origin.
+                {/if}
+              {:else}
+                Git and this request changed different parts of the file.
+              {/if}
+              The changes in git are below the request's.
+            </p>
+          {/if}
           {#if f.newer_commits.length}
             <ul>
               {#each f.newer_commits as c (c.commit)}
@@ -600,12 +643,47 @@
             >
               Side by side
             </button>
+            {#if maps.git}
+              <button
+                aria-pressed={view === "three"}
+                onclick={() => (view = "three")}
+                title="The origin, the file in git now, and the request's version"
+              >
+                Three-way
+              </button>
+            {/if}
             <span class="muted">
               Changed tiles are outlined; tiles with open comments are yellow.
               Click a tile to comment on it.
             </span>
           </div>
-          <div class:both={view === "both"}>
+          {#if view === "three" && maps.git}
+            <div class="three">
+              {#each [{ map: maps.old, what: "Origin", marks: [...changedTiles, ...gitTiles] }, { map: maps.git, what: "In git now", marks: gitTiles }, { map: maps.new, what: "This request", marks: changedTiles }] as side (side.what)}
+                <div class="side">
+                  <h4>{side.what}</h4>
+                  {#if side.map}
+                    <MapCanvas
+                      map={side.map}
+                      {index}
+                      path={f.path}
+                      label={`${side.what}: the map, ${side.map.width} by ${side.map.height}.`}
+                      heading={false}
+                      controls={false}
+                      inspector={false}
+                      marks={side.marks}
+                      overlay={commented}
+                      {focus}
+                      {onpointer}
+                    />
+                  {:else}
+                    <p class="muted">Not there.</p>
+                  {/if}
+                </div>
+              {/each}
+            </div>
+          {/if}
+          <div class:both={view === "both"} hidden={view === "three"}>
             {#if view !== "old"}
               <div class="side">
                 <MapCanvas
@@ -653,6 +731,25 @@
           onshow={show}
           online={pickLine}
         />
+      {/if}
+
+      {#if gitChanges}
+        <section aria-label="Changes in git since the origin">
+          <h3>Changes in git since the origin</h3>
+          <p class="muted">
+            What the newer commits did to the file; the author brings them into
+            the copy before it can be approved.
+          </p>
+          <DiffBody
+            result={gitChanges}
+            path={f.path}
+            oldUrl={f.origin
+              ? requestContentUrl(d.id, "old", f.position)
+              : null}
+            newUrl={requestContentUrl(d.id, "git", f.position)}
+            onshow={show}
+          />
+        </section>
       {/if}
     {/if}
 
@@ -968,6 +1065,15 @@
   }
   .side {
     min-width: 0;
+  }
+  .three {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  .three h4 {
+    margin: 0 0 4px;
+    font-size: 13px;
   }
   .timeline {
     list-style: none;

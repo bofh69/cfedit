@@ -8,9 +8,6 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
       it gets slow. On the real repositories (December 2026) checking all
       1,933 files that mention `grass` took 3.5 s, and the first batch
       under a second.
-- [ ] A three-way diff on a request whose file changed in git since the
-      copy's origin (approval is blocked until the author brings the
-      changes in, but the reviewer cannot see them side by side).
 - [ ] Comments on an object, not just a tile or a line.
 - [ ] Review required or optional per path pattern for arch, treasure,
       image and text files, with a direct commit for users with `commit`.

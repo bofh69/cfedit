@@ -346,3 +346,108 @@ test("a request of two files is built, reviewed file by file and committed", asy
     expect(await inGit.text()).toContain(`arch ${arch}`);
   }
 });
+
+test("a request whose map changed in git shows the three ways", async ({
+  browser,
+}) => {
+  const admin = await adminApi();
+  const author = await invite(admin, "author");
+  const other = await invite(admin, "builder");
+  const reviewer = await invite(admin, "reviewer");
+  const grant = await admin.send("POST", "/api/v1/grants", {
+    user_id: reviewer.id,
+    pattern: "maps/**",
+    permissions: ["read", "review"],
+  });
+  expect(grant.status(), await grant.text()).toBe(201);
+  const a = await userPage(browser, author.token);
+  const b = await userPage(browser, other.token);
+  const r = await userPage(browser, reviewer.token);
+  const as = (u: { page: Page; csrf: string }) => ({
+    post: async (url: string, data: unknown) => {
+      const res = await u.page.request.post(`${ACCOUNTS}/api/v1${url}`, {
+        data,
+        headers: { "X-CSRF-Token": u.csrf },
+      });
+      expect(res.ok(), await res.text()).toBe(true);
+      return res.json() as Promise<{ id: number }>;
+    },
+    save: async (copy: number, version: number, content: string) => {
+      const res = await u.page.request.post(
+        `${ACCOUNTS}/api/v1/copies/${copy}/versions`,
+        {
+          data: content,
+          headers: {
+            "X-CSRF-Token": u.csrf,
+            "content-type": "text/plain",
+            "if-match": `${version}`,
+          },
+        },
+      );
+      expect(res.ok(), await res.text()).toBe(true);
+    },
+  });
+  const author_ = as(a),
+    other_ = as(b),
+    reviewer_ = as(r);
+  const path = `maps/test/three-${author.name}`;
+  const map = (name: string, x: number, y: number) =>
+    `arch map\nname ${name}\nwidth 3\nheight 3\nend\narch chest\nx ${x}\ny ${y}\nend\n`;
+  const commit = async (
+    who: ReturnType<typeof as>,
+    copy: number,
+    title: string,
+    version: number,
+  ) => {
+    const { id } = await who.post("/requests", {
+      copy_id: copy,
+      title,
+      description: "",
+    });
+    await reviewer_.post(`/requests/${id}/review`, {
+      action: "approve",
+      versions: [version],
+    });
+  };
+
+  // The map goes into git.
+  const first = await author_.post("/copies", {
+    path,
+    new: true,
+    content: map("Hall", 1, 1),
+  });
+  await commit(author_, first.id, `Hall from ${author.name}`, 1);
+
+  // Two copies of it: the author's moves the chest, and asks for a review;
+  // another builder's renames the map and changes the chest's tile too,
+  // and is committed.
+  const mine = await author_.post("/copies", { path });
+  await author_.save(mine.id, 1, map("Hall", 2, 2));
+  const theirs = await other_.post("/copies", { path });
+  await other_.save(
+    theirs.id,
+    1,
+    map("Great hall", 1, 1).replace("x 1", "x 0"),
+  );
+  const title = `Chest moved by ${author.name}`;
+  const request = await author_.post("/requests", {
+    copy_id: mine.id,
+    title,
+    description: "",
+  });
+  await commit(other_, theirs.id, `Great hall from ${author.name}`, 2);
+
+  await r.page.goto(`${ACCOUNTS}/#request=${request.id}`);
+  await expect(r.page.getByRole("heading", { name: title })).toBeVisible();
+  const both = r.page.getByLabel("Changed by both");
+  await expect(both).toContainText("Changed both in git and in this request");
+  await expect(both.getByRole("button", { name: "(1, 1)" })).toBeVisible();
+  await expect(
+    r.page.getByRole("heading", { name: "Changes in git since the origin" }),
+  ).toBeVisible();
+  await r.page.getByRole("button", { name: "Three-way" }).click();
+  for (const side of ["Origin", "In git now", "This request"])
+    await expect(
+      r.page.getByRole("heading", { name: side, exact: true }),
+    ).toBeVisible();
+});
