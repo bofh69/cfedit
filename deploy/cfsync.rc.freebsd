@@ -1,0 +1,32 @@
+#!/bin/sh
+#
+# PROVIDE: cfsync
+# REQUIRE: LOGIN NETWORKING
+# KEYWORD: shutdown
+#
+# FreeBSD rc.d script for cfsync. Install as /usr/local/etc/rc.d/cfsync
+# (mode 0555) and enable it in /etc/rc.conf:
+#   cfsync_enable="YES"
+#   cfsync_user="crossfire"                          # who owns the files
+#   cfsync_config="/usr/local/etc/cfsync/cfsync.toml"
+# It logs to /var/log/cfsync.log.
+
+. /etc/rc.subr
+
+name=cfsync
+rcvar=cfsync_enable
+
+load_rc_config $name
+
+: ${cfsync_enable:="NO"}
+: ${cfsync_user:="crossfire"}
+: ${cfsync_config:="/usr/local/etc/cfsync/cfsync.toml"}
+
+pidfile="/var/run/${name}.pid"
+procname="/usr/local/bin/cfsync"
+command="/usr/sbin/daemon"
+# daemon(8) restarts it if it stops, and keeps the pid file.
+command_args="-r -P ${pidfile} -o /var/log/cfsync.log -u ${cfsync_user} ${procname} --config ${cfsync_config} watch"
+cfsync_user=""  # daemon(8) changes the user itself (-u)
+
+run_rc_command "$1"

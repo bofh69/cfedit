@@ -1,0 +1,32 @@
+#!/bin/sh
+#
+# PROVIDE: cfsync
+# REQUIRE: DAEMON NETWORKING
+# KEYWORD: shutdown
+#
+# NetBSD rc.d script for cfsync. Install as /etc/rc.d/cfsync (mode 0555)
+# and enable it in /etc/rc.conf:
+#   cfsync=YES
+#   cfsync_user="crossfire"                          # who owns the files
+#   cfsync_config="/usr/pkg/etc/cfsync/cfsync.toml"
+# It logs to /var/log/cfsync.log (made writable by cfsync_user).
+
+$_rc_subr_loaded . /etc/rc.subr
+
+name="cfsync"
+rcvar=$name
+command="/usr/local/bin/cfsync"
+start_precmd="cfsync_precmd"
+
+load_rc_config $name
+
+: ${cfsync_user:="crossfire"}
+: ${cfsync_config:="/usr/pkg/etc/cfsync/cfsync.toml"}
+command_args="--config ${cfsync_config} watch </dev/null >>/var/log/cfsync.log 2>&1 &"
+
+cfsync_precmd()
+{
+	touch /var/log/cfsync.log && chown "${cfsync_user}" /var/log/cfsync.log
+}
+
+run_rc_command "$1"

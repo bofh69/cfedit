@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  launchd job for cfsync on macOS. Install as
+  /Library/LaunchDaemons/cfsync.plist (root:wheel, 0644), set UserName to
+  who owns the Crossfire server's files, then:
+    sudo launchctl bootstrap system /Library/LaunchDaemons/cfsync.plist
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>cfsync</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/cfsync</string>
+    <string>--config</string>
+    <string>/usr/local/etc/cfsync/cfsync.toml</string>
+    <string>watch</string>
+  </array>
+  <key>UserName</key>
+  <string>crossfire</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>10</integer>
+  <key>StandardOutPath</key>
+  <string>/usr/local/var/log/cfsync.log</string>
+  <key>StandardErrorPath</key>
+  <string>/usr/local/var/log/cfsync.log</string>
+</dict>
+</plist>

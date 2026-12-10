@@ -1,0 +1,21 @@
+#!/bin/ksh
+#
+# OpenBSD rc.d script for cfsync. Install as /etc/rc.d/cfsync (mode 0555),
+# then:
+#   rcctl enable cfsync
+#   rcctl set cfsync user _crossfire     # who owns the files
+#   rcctl start cfsync
+# The configuration is /etc/cfsync/cfsync.toml unless flags name another:
+#   rcctl set cfsync flags --config /path/cfsync.toml watch
+
+daemon="/usr/local/bin/cfsync"
+daemon_flags="--config /etc/cfsync/cfsync.toml watch"
+daemon_user="_crossfire"
+
+. /etc/rc.d/rc.subr
+
+# It does not detach itself.
+rc_bg=YES
+rc_reload=NO
+
+rc_cmd $1

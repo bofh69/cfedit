@@ -136,7 +136,16 @@ CFSYNC_TOKEN=cfe_… cfsync --config /etc/cfsync/cfsync.toml init --server https
 cfsync --config /etc/cfsync/cfsync.toml watch
 ```
 
-`init` writes the configuration (readable by its owner only): where each tree goes (`maps` to `<datadir>/maps`, `arch` to `<datadir>/arch`, `lib/help` to `<datadir>/help`, `lib/config` to `<confdir>`; files under none are not synced), the state directory, and hooks. `watch` syncs, then waits for the profile to change (a save to a copy shows within a second, new commits within seconds) and syncs again; `once` syncs once, for cron or Task Scheduler. `deploy/cfsync.service` runs `watch` under systemd.
+`init` writes the configuration (readable by its owner only): where each tree goes (`maps` to `<datadir>/maps`, `arch` to `<datadir>/arch`, `lib/help` to `<datadir>/help`, `lib/config` to `<confdir>`; files under none are not synced), the state directory, and hooks. `watch` syncs, then waits for the profile to change (a save to a copy shows within a second, new commits within seconds) and syncs again; `once` syncs once, for cron or Task Scheduler.
+
+`cfsync` is one static binary with no other files. A tag `cfsync-v<version>` makes a GitHub release of it for Linux (x86_64 and aarch64, static with musl), FreeBSD, NetBSD and OpenBSD (x86_64), macOS (universal) and Windows (x86_64), with these files to run `watch` as a service, each with how to install it at its top:
+
+- `deploy/cfsync.service`: systemd;
+- `deploy/cfsync.rc.freebsd`, `deploy/cfsync.rc.netbsd`, `deploy/cfsync.rc.openbsd`: the BSDs' `rc.d`;
+- `deploy/cfsync.plist`: launchd on macOS;
+- `deploy/cfsync-task.xml`: a Windows Task Scheduler task, started at boot and restarted if it stops.
+
+To build it yourself: `cargo build --release -p cfsync`.
 
 A sync fetches only the files it does not have (a cache in the state directory keeps each file's content by its git blob id, so switching back to a version is free), checks each against its id, writes it to a temporary file beside its place and renames it over (deletes come last). It touches only files it wrote: someone else's file at a path is left alone and reported, and a file of its own that was changed there is kept as `<file>.local-<time>` before it is replaced. Hooks run after a sync that changed a file they match, with the changed paths in `CFSYNC_CHANGED` and in the file `CFSYNC_CHANGED_FILE`:
 

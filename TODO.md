@@ -11,9 +11,6 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
 ## Sync
 
-- [ ] `cfsync` release binaries for every platform, built in CI (Linux
-      x86_64/aarch64 musl, the BSDs, macOS, Windows), with `rc.d`, launchd
-      and Windows service files beside `deploy/cfsync.service`.
 - [ ] Sync over a WebSocket, and a zstd-compressed batch, if the long poll
       and plain batches turn out too slow.
 - [ ] API tokens scoped to sync profiles.

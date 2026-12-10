@@ -1,0 +1,146 @@
+name: cfsync binaries
+
+# Builds cfsync for every platform it runs on. A tag `cfsync-v*` also makes
+# a GitHub release of them; other runs keep the binaries as artifacts, so a
+# change to cfsync is built everywhere before it is released.
+on:
+  push:
+    tags: ["cfsync-v*"]
+    branches: [main]
+    paths:
+      - "crates/cfsync/**"
+      - "deploy/cfsync*"
+      - ".github/workflows/cfsync.yml"
+      - "Cargo.lock"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  native:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-24.04-arm }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: cargo test -p cfsync --lib
+      - run: cargo build --release --locked -p cfsync --target ${{ matrix.target }}
+        env:
+          # No runtime DLLs to install beside it on Windows.
+          RUSTFLAGS: ${{ runner.os == 'Windows' && '-C target-feature=+crt-static' || '' }}
+      - name: Collect
+        shell: bash
+        run: |
+          mkdir dist
+          ext=""; [ "${{ runner.os }}" = Windows ] && ext=.exe
+          cp "target/${{ matrix.target }}/release/cfsync$ext" "dist/cfsync-${{ matrix.target }}$ext"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cfsync-${{ matrix.target }}
+          path: dist/*
+
+  macos:
+    name: macOS (universal)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - run: cargo test -p cfsync --lib
+      - run: |
+          cargo build --release --locked -p cfsync --target aarch64-apple-darwin
+          cargo build --release --locked -p cfsync --target x86_64-apple-darwin
+          mkdir dist
+          lipo -create -output dist/cfsync-universal-apple-darwin \
+            target/aarch64-apple-darwin/release/cfsync \
+            target/x86_64-apple-darwin/release/cfsync
+          lipo -info dist/cfsync-universal-apple-darwin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cfsync-universal-apple-darwin
+          path: dist/*
+
+  # FreeBSD and NetBSD have prebuilt Rust standard libraries: cross builds
+  # them in Docker images with each system's C toolchain (for ring).
+  cross:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [x86_64-unknown-freebsd, x86_64-unknown-netbsd]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cross
+      - run: cross build --release --locked -p cfsync --target ${{ matrix.target }}
+      - run: |
+          mkdir dist
+          cp target/${{ matrix.target }}/release/cfsync dist/cfsync-${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cfsync-${{ matrix.target }}
+          path: dist/*
+
+  # OpenBSD has none (it is a tier 3 target), so it is built on OpenBSD,
+  # in a virtual machine, with the system's own Rust.
+  openbsd:
+    name: x86_64-unknown-openbsd
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: vmactions/openbsd-vm@v1
+        with:
+          usesh: true
+          prepare: pkg_add rust
+          run: |
+            cargo build --release --locked -p cfsync
+            mkdir dist
+            cp target/release/cfsync dist/cfsync-x86_64-unknown-openbsd
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cfsync-x86_64-unknown-openbsd
+          path: dist/*
+
+  release:
+    name: Release
+    if: startsWith(github.ref, 'refs/tags/cfsync-v')
+    needs: [native, macos, cross, openbsd]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp deploy/cfsync.service deploy/cfsync.rc.freebsd deploy/cfsync.rc.netbsd \
+            deploy/cfsync.rc.openbsd deploy/cfsync.plist deploy/cfsync-task.xml dist/
+          cd dist
+          sha256sum * > SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --title "cfsync ${GITHUB_REF_NAME#cfsync-v}" \
+            --notes "Static cfsync binaries and service files; see Syncing to your own server in README.md." \
+            *
