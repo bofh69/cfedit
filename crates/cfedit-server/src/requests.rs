@@ -1019,6 +1019,10 @@ struct Comment {
     path: Option<String>,
     x: Option<i64>,
     y: Option<i64>,
+    /// One object of the tile: its place among the tile's objects (0 at
+    /// the bottom), and its arch.
+    object: Option<i64>,
+    arch: Option<String>,
     line: Option<i64>,
     version: Option<i64>,
     resolved: bool,
@@ -1120,7 +1124,8 @@ async fn detail(state: &SharedState, user: &CurrentUser, id: i64) -> ApiResult<D
     }
     let blockers = blockers(state, &r, &files, &shown, &all_problems).await?;
     let mut comments: Vec<Comment> = sqlx::query_as(
-        "SELECT id, parent_id, author, kind, body, path, x, y, line, version, resolved, created_at
+        "SELECT id, parent_id, author, kind, body, path, x, y, object, arch, line, version,
+             resolved, created_at
          FROM review_comment WHERE request_id = ? ORDER BY id",
     )
     .bind(id)
@@ -1277,7 +1282,27 @@ struct NewComment {
     path: Option<String>,
     x: Option<i64>,
     y: Option<i64>,
+    /// One object of the tile at `x`, `y` in the version shown: its place
+    /// among the tile's objects, 0 at the bottom.
+    object: Option<i64>,
     line: Option<i64>,
+}
+
+/// The arch of the `object`th object (0 at the bottom) on tile `x`, `y` of
+/// a map.
+fn object_at(bytes: &[u8], x: i64, y: i64, object: i64) -> ApiResult<String> {
+    let view = std::str::from_utf8(bytes)
+        .ok()
+        .and_then(|t| cf_formats::parse(t).ok().flatten())
+        .as_ref()
+        .and_then(cf_formats::map_view)
+        .ok_or_else(|| ApiError::bad_request("objects can be commented on in maps only"))?;
+    view.objects
+        .into_iter()
+        .filter(|o| o.x == x && o.y == y)
+        .nth(usize::try_from(object).unwrap_or(usize::MAX))
+        .map(|o| o.arch)
+        .ok_or_else(|| ApiError::bad_request("no such object on that tile"))
 }
 
 /// Adds a comment, or a reply to one. Comments stay possible on closed
@@ -1296,7 +1321,15 @@ async fn comment(
     if c.x.is_some() != c.y.is_some() {
         return Err(ApiError::bad_request("give both x and y, or neither"));
     }
-    if [c.x, c.y, c.line].into_iter().flatten().any(|n| n < 0) || c.line == Some(0) {
+    if c.object.is_some() && c.x.is_none() {
+        return Err(ApiError::bad_request("an object needs its tile's x and y"));
+    }
+    if [c.x, c.y, c.line, c.object]
+        .into_iter()
+        .flatten()
+        .any(|n| n < 0)
+        || c.line == Some(0)
+    {
         return Err(ApiError::bad_request("invalid place"));
     }
     let placed = c.x.is_some() || c.line.is_some();
@@ -1326,14 +1359,23 @@ async fn comment(
             return Err(ApiError::bad_request("no such comment to reply to"));
         }
     }
-    let version = match file {
-        Some(f) => shown(&state, &r.state, f).await?.version,
-        None => event_version(&shown_all(&state, &r, &files).await?),
+    let (version, arch) = match file {
+        Some(f) => {
+            let s = shown(&state, &r.state, f).await?;
+            let arch = match (c.object, c.x, c.y) {
+                (Some(o), Some(x), Some(y)) => {
+                    Some(object_at(&new_bytes(&state, &s).await?, x, y, o)?)
+                }
+                _ => None,
+            };
+            (s.version, arch)
+        }
+        None => (event_version(&shown_all(&state, &r, &files).await?), None),
     };
     let cid: i64 = sqlx::query_scalar(
         "INSERT INTO review_comment (request_id, parent_id, author_id, author, body, path,
-             x, y, line, version)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+             x, y, object, arch, line, version)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(id)
     .bind(c.parent_id)
@@ -1343,6 +1385,8 @@ async fn comment(
     .bind(file.map(|f| &f.path))
     .bind(c.x)
     .bind(c.y)
+    .bind(c.object)
+    .bind(&arch)
     .bind(c.line)
     .bind(version)
     .fetch_one(&state.store.pool)

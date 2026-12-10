@@ -762,6 +762,10 @@ export interface ReviewComment {
   path: string | null;
   x: number | null;
   y: number | null;
+  /** One object of the tile: its place among the tile's objects in the
+   * version commented on (0 at the bottom), and its arch. */
+  object?: number | null;
+  arch?: string | null;
   line: number | null;
   version: number | null;
   resolved: boolean;
@@ -890,6 +894,8 @@ export async function addComment(
     path?: string;
     x?: number;
     y?: number;
+    /** One object of the tile: 0 at the bottom. */
+    object?: number;
     line?: number;
   },
 ): Promise<void> {

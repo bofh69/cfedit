@@ -283,6 +283,42 @@ async fn a_request_is_reviewed_and_approved() {
         .await;
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
     let cid = r.json()["id"].as_i64().unwrap();
+
+    // One on an object of a tile: named by its arch.
+    let r = w
+        .bob
+        .post(
+            &w.app,
+            &format!("{uri}/comments"),
+            json!({ "body": "Polished?", "x": 0, "y": 0, "object": 0 }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let oid = r.json()["id"].as_i64().unwrap();
+    let d = w.bob.get(&w.app, &uri).await.json();
+    let c = d["comments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"] == oid)
+        .unwrap();
+    assert_eq!(
+        (&c["object"], &c["arch"]),
+        (&json!(0), &json!("stone")),
+        "{c}"
+    );
+    for wrong in [
+        json!({ "body": "?", "x": 1, "y": 0, "object": 0 }),
+        json!({ "body": "?", "x": 0, "y": 0, "object": 1 }),
+        json!({ "body": "?", "object": 0 }),
+    ] {
+        let r = w
+            .bob
+            .post(&w.app, &format!("{uri}/comments"), wrong.clone())
+            .await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{wrong}: {}", r.body);
+    }
+
     let r = w
         .alice
         .post(

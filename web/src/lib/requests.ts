@@ -73,9 +73,13 @@ export function commentedTiles(
 export function anchorOf(c: {
   x: number | null;
   y: number | null;
+  arch?: string | null;
   line: number | null;
 }): string | null {
-  if (c.x !== null && c.y !== null) return `tile ${c.x}, ${c.y}`;
+  if (c.x !== null && c.y !== null)
+    return c.arch
+      ? `the ${c.arch} on tile ${c.x}, ${c.y}`
+      : `tile ${c.x}, ${c.y}`;
   if (c.line !== null) return `line ${c.line}`;
   return null;
 }

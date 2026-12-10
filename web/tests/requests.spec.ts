@@ -52,6 +52,9 @@ describe("commentedTiles", () => {
 describe("anchorOf", () => {
   it("names a tile, a line, or nothing", () => {
     expect(anchorOf({ x: 0, y: 3, line: null })).toBe("tile 0, 3");
+    expect(anchorOf({ x: 0, y: 3, arch: "chest", line: null })).toBe(
+      "the chest on tile 0, 3",
+    );
     expect(anchorOf({ x: null, y: null, line: 7 })).toBe("line 7");
     expect(anchorOf({ x: null, y: null, line: null })).toBeNull();
   });

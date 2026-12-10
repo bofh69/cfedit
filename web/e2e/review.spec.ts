@@ -75,13 +75,16 @@ test("a copy is submitted, commented on and approved", async ({ browser }) => {
   await expect(r.page.getByText("1 tile changed")).toBeVisible();
   await expect(r.page.getByText("added chest")).toBeVisible();
 
-  // A comment on the changed tile.
+  // A comment on the chest on the changed tile.
   await r.page.getByRole("button", { name: "Show tile 2, 2" }).click();
   await r.page.getByLabel("Comment", { exact: true }).fill("Is it locked?");
   await expect(r.page.getByLabel("tile 2, 2")).toBeChecked();
+  await r.page
+    .getByLabel("Which object of the tile")
+    .selectOption({ label: "the chest, on top" });
   await r.page.getByRole("button", { name: "Comment", exact: true }).click();
   const thread = r.page.locator(".timeline > li", { hasText: "Is it locked?" });
-  await expect(thread).toContainText("on tile 2, 2");
+  await expect(thread).toContainText("on the chest on tile 2, 2");
 
   // The author is told, and opens the request from the notification.
   await a.page.goto(ACCOUNTS);

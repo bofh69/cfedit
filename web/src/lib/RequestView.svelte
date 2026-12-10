@@ -271,9 +271,20 @@
   function show(t: { x: number; y: number }, path?: string | null) {
     const f = path ? detail?.files.find((f) => f.path === path) : null;
     if (f) pick(f.position);
+    if (focus?.x !== t.x || focus?.y !== t.y) object = null;
     focus = { ...t };
     anchor = "tile";
   }
+
+  /** The object of the focused tile a comment is about (0 at the bottom),
+   * or `null` for the whole tile. */
+  let object = $state<number | null>(null);
+  /** The focused tile's objects in the version proposed, bottom first. */
+  const tileObjects = $derived(
+    focus && maps
+      ? maps.new.objects.filter((o) => o.x === focus!.x && o.y === focus!.y)
+      : [],
+  );
 
   function onpointer(e: { x: number; y: number; kind: string }) {
     if (e.kind === "down") show(e);
@@ -290,7 +301,13 @@
     if (!body) return;
     const at =
       anchor === "tile" && focus
-        ? { x: focus.x, y: focus.y }
+        ? {
+            x: focus.x,
+            y: focus.y,
+            ...(object !== null && object < tileObjects.length
+              ? { object }
+              : {}),
+          }
         : anchor === "line" && line !== null
           ? { line }
           : {};
@@ -843,6 +860,27 @@
             />
             {focus ? `tile ${focus.x}, ${focus.y}` : "a tile (click one)"}
           </label>
+          {#if focus && tileObjects.length}
+            <label class="object" class:disabled={anchor !== "tile"}>
+              on
+              <select
+                bind:value={object}
+                disabled={anchor !== "tile"}
+                aria-label="Which object of the tile"
+              >
+                <option value={null}>the whole tile</option>
+                {#each tileObjects
+                  .map((o, i) => ({ o, i }))
+                  .reverse() as { o, i } (i)}
+                  <option value={i}>
+                    the {o.arch}{o.attrs.find(([k]) => k === "name")
+                      ? ` (${o.attrs.find(([k]) => k === "name")![1]})`
+                      : ""}{i === tileObjects.length - 1 ? ", on top" : ""}
+                  </option>
+                {/each}
+              </select>
+            </label>
+          {/if}
           <label class:disabled={line === null}>
             <input
               type="radio"
