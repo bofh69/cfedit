@@ -9,15 +9,6 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
       1,933 files that mention `grass` took 3.5 s, and the first batch
       under a second.
 
-## Files
-
-- [ ] Files that are not UTF-8 cannot be opened, and exits, quest and
-      animation references in them are not found. The only one in
-      crossfire-maps and crossfire-arch, `maps/darcap/darcap/circus/fz_lobby`
-      (Latin-1), has a patch upstream to make it UTF-8; this matters again
-      only if such a file turns up, so say so clearly instead of "not a
-      text file".
-
 ## Sync
 
 - [ ] Sync profiles, the manifest/delta API, `cfsync` for all platforms,

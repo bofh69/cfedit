@@ -475,3 +475,29 @@ async fn checks_a_version() {
     assert_eq!(r.json()["problems"][0]["line"], 2);
     assert_eq!(r.json()["problems"][0]["level"], "error");
 }
+
+#[tokio::test]
+async fn files_that_are_not_utf_8_say_so() {
+    let (dir, app, _) = setup().await;
+    let repo = dir.path().join("repo");
+    // A Latin-1 map: "é" is the one byte 0xe9.
+    let mut lobby = b"arch map\nname Caf".to_vec();
+    lobby.extend([0xe9, b'\n']);
+    lobby.extend(b"width 1\nheight 1\nend\n");
+    std::fs::create_dir_all(repo.join("test")).unwrap();
+    std::fs::write(repo.join("test/lobby"), &lobby).unwrap();
+    git(&repo, &["add", "test/lobby"]);
+    git(&repo, &["commit", "-q", "-m", "Lobby"]);
+
+    let r = get(&app, "/api/v1/map/maps/test/lobby").await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    let error = r.json()["error"].as_str().unwrap().to_string();
+    assert!(error.contains("not UTF-8"), "{error}");
+    assert!(error.contains("line 2 has the byte 0xe9"), "{error}");
+    assert!(error.contains("Latin-1"), "{error}");
+
+    // No copy of it: editing it as UTF-8 would change it.
+    let r = post_json(&app, "/api/v1/copies", json!({ "path": "maps/test/lobby" })).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{}", r.body);
+    assert!(r.body.contains("line 2 has the byte 0xe9"), "{}", r.body);
+}

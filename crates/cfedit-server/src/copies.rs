@@ -312,6 +312,17 @@ async fn create(
             None => repo.head().await?,
         };
         let content = repo.content(rel, Some(&commit)).await?;
+        // Text in another encoding (no NUL bytes, unlike images): editing
+        // it as UTF-8 would change every other character, so not at all.
+        if !req.path.ends_with(".png")
+            && !content.contains(&0)
+            && let Err(e) = std::str::from_utf8(&content)
+        {
+            return Err(ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                crate::api::not_utf8(&content, &e),
+            ));
+        }
         let message = format!("Started from {}", &commit[..commit.len().min(9)]);
         (Some(commit), content, message)
     };
@@ -756,13 +767,8 @@ async fn rebase(
         ours.clone()
     } else if ours.starts_with(b"arch map") {
         // Maps merge object by object (see cf_formats::merge_maps).
-        let text = |b: &[u8]| String::from_utf8(b.to_vec()).ok();
-        let (Some(b), Some(o), Some(t)) = (text(&base), text(&ours), text(&theirs)) else {
-            return Err(ApiError::new(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                "not a text file",
-            ));
-        };
+        let text = |b: &[u8]| crate::api::utf8_text(b.to_vec());
+        let (b, o, t) = (text(&base)?, text(&ours)?, text(&theirs)?);
         let outcome = cf_formats::merge_maps(&b, &o, &t).map_err(|e| {
             ApiError::new(
                 StatusCode::UNPROCESSABLE_ENTITY,

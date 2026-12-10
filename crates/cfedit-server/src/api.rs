@@ -124,6 +124,29 @@ async fn json_errors(req: axum::extract::Request, next: axum::middleware::Next) 
     (status, Json(serde_json::json!({ "error": message }))).into_response()
 }
 
+/// Why bytes that are not UTF-8 cannot be opened: where the first bad
+/// byte is, and what to do (most such Crossfire files are Latin-1).
+pub fn not_utf8(bytes: &[u8], e: &std::str::Utf8Error) -> String {
+    let at = e.valid_up_to();
+    let line = bytes[..at].iter().filter(|&&b| b == b'\n').count() + 1;
+    format!(
+        "The file is not UTF-8 text: line {line} has the byte 0x{:02x}, so it is probably \
+         Latin-1. cfedit opens UTF-8 files only; convert it in git first (for example with \
+         `iconv -f latin1 -t utf-8`).",
+        bytes[at]
+    )
+}
+
+/// The bytes as UTF-8 text, or why not.
+pub fn utf8_text(bytes: Vec<u8>) -> ApiResult<String> {
+    String::from_utf8(bytes).map_err(|e| {
+        ApiError(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            not_utf8(e.as_bytes(), &e.utf8_error()),
+        )
+    })
+}
+
 /// The media type to serve a file from git or a copy as.
 pub fn content_type(path: &str, bytes: &[u8]) -> &'static str {
     if path.ends_with(".png") {
@@ -600,8 +623,7 @@ async fn map(
 
 /// Parses map bytes into the JSON map view, or a 422 with the parse error.
 pub fn map_response(bytes: Vec<u8>) -> ApiResult<Response> {
-    let text = String::from_utf8(bytes)
-        .map_err(|_| ApiError(StatusCode::UNPROCESSABLE_ENTITY, "not a text file".into()))?;
+    let text = utf8_text(bytes)?;
     let doc = cf_formats::parse(&text)
         .map_err(|e| ApiError(StatusCode::UNPROCESSABLE_ENTITY, e.to_string()))?;
     let view = doc

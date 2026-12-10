@@ -80,10 +80,61 @@ function at(commit?: string): string {
   return commit ? `?commit=${encodeURIComponent(commit)}` : "";
 }
 
+/**
+ * The bytes as UTF-8 text. Text in another encoding (Crossfire's older
+ * files are Latin-1) is refused with why: shown decoded anyway, it would
+ * be changed when saved. Binary files (with NUL bytes, as images have)
+ * are decoded as before, for what reads them so.
+ */
+export function utf8Text(bytes: Uint8Array): string {
+  if (bytes.includes(0)) return new TextDecoder().decode(bytes);
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+      bytes,
+    );
+  } catch {
+    // The first byte that is not part of valid UTF-8, and its line.
+    let at = 0;
+    for (let i = 0; i < bytes.length;) {
+      const b = bytes[i]!;
+      const n =
+        b < 0x80
+          ? 1
+          : b >> 5 === 6
+            ? 2
+            : b >> 4 === 14
+              ? 3
+              : b >> 3 === 30
+                ? 4
+                : 0;
+      const ok =
+        n > 0 &&
+        i + n <= bytes.length &&
+        [...bytes.subarray(i + 1, i + n)].every((c) => c >> 6 === 2);
+      if (!ok) {
+        at = i;
+        break;
+      }
+      i += n;
+    }
+    let line = 1;
+    for (let i = 0; i < at; i++) if (bytes[i] === 10) line++;
+    const hex = (bytes[at] ?? 0).toString(16).padStart(2, "0");
+    throw new Error(
+      `The file is not UTF-8 text: line ${line} has the byte 0x${hex}, so it is probably Latin-1. ` +
+        "cfedit opens UTF-8 files only; convert it in git first (for example with `iconv -f latin1 -t utf-8`).",
+    );
+  }
+}
+
+async function textOf(res: Response): Promise<string> {
+  return utf8Text(new Uint8Array(await res.arrayBuffer()));
+}
+
 export async function fileText(path: string, commit?: string): Promise<string> {
-  return (
-    await request(`${BASE}/content/${encodePath(path)}${at(commit)}`)
-  ).text();
+  return textOf(
+    await request(`${BASE}/content/${encodePath(path)}${at(commit)}`),
+  );
 }
 
 export function contentUrl(path: string, commit?: string): string {
@@ -332,7 +383,7 @@ export async function copyText(id: number, version?: number): Promise<string> {
     version === undefined
       ? `${BASE}/copies/${id}/content`
       : `${BASE}/copies/${id}/versions/${version}/content`;
-  return (await request(url)).text();
+  return textOf(await request(url));
 }
 
 /** Saves `text` (or bytes, for images) as a new version on top of version `current`. */
