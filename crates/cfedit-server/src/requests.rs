@@ -1049,6 +1049,26 @@ async fn commit_directly(
     Ok((StatusCode::CREATED, Json(detail)).into_response())
 }
 
+/// For a sync profile's overlay: the files of a request the user can see,
+/// at the versions it shows, as (path, SHA-256 of the blob), while it is
+/// open (once committed, they are in git).
+pub async fn overlay_files(
+    state: &SharedState,
+    user: &CurrentUser,
+    id: i64,
+) -> ApiResult<Vec<(String, String)>> {
+    let (r, files, _) = load(state, user, id).await?;
+    if !is_open(&r.state) {
+        return Ok(Vec::new());
+    }
+    let shown = shown_all(state, &r, &files).await?;
+    Ok(files
+        .iter()
+        .zip(&shown)
+        .filter_map(|(f, s)| Some((f.path.clone(), s.blob.clone()?)))
+        .collect())
+}
+
 /// The author may change which files a request has until it is approved.
 fn may_change_files(r: &RequestRow, rights: &Rights) -> ApiResult<()> {
     if !rights.mine {

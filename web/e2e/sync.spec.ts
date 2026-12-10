@@ -1,0 +1,99 @@
+// Sync profiles in a real browser, against the e2e server with accounts:
+// make one with a copy laid over git, see how its agent stands, change
+// and delete it.
+
+import { expect, test } from "@playwright/test";
+import { ACCOUNTS, adminApi, invite } from "./accounts";
+
+test("a sync profile is made, reported on and deleted", async ({
+  page,
+  browserName,
+}) => {
+  const admin = await adminApi();
+  const user = await invite(admin, `sync${browserName}`);
+  const res = await page.request.post(`${ACCOUNTS}/api/v1/auth/setup`, {
+    data: { token: user.token, password: "sync user password" },
+  });
+  expect(res.ok(), await res.text()).toBe(true);
+  const { csrf } = (await res.json()) as { csrf: string };
+  const headers = { "X-CSRF-Token": csrf };
+  const copy = await page.request.post(`${ACCOUNTS}/api/v1/copies`, {
+    data: { path: "maps/test/start" },
+    headers,
+  });
+  expect(copy.ok(), await copy.text()).toBe(true);
+  await page.goto(ACCOUNTS);
+
+  await page.getByRole("button", { name: "Sync", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Sync to your server" });
+  await expect(dialog.getByText("You have no sync profiles.")).toBeVisible();
+  await dialog.getByRole("button", { name: "New profile" }).click();
+  await expect(dialog.getByLabel("Name")).toBeFocused();
+  await page.keyboard.type("Test server");
+  await dialog.getByLabel(/Files to sync/).fill("maps/test/**");
+  await dialog.getByLabel("Your copy of maps/test/start").check();
+  await dialog.getByRole("button", { name: "Save" }).click();
+
+  await expect(dialog.getByText("Test server")).toBeVisible();
+  await expect(dialog.getByText("maps/test/**; 1 laid over git")).toBeVisible();
+  await expect(
+    dialog.getByText("No cfsync agent has reported yet."),
+  ).toBeVisible();
+  await dialog.getByText("Set up cfsync").click();
+  await expect(dialog.getByText(/^cfsync init --server http/)).toBeVisible();
+
+  // The agent reports.
+  const list = (await (
+    await page.request.get(`${ACCOUNTS}/api/v1/sync/profiles`)
+  ).json()) as { id: number; generation: number }[];
+  const { id, generation } = list[0];
+  const put = await page.request.put(
+    `${ACCOUNTS}/api/v1/sync/profiles/${id}/status`,
+    {
+      data: {
+        generation,
+        changed: 3,
+        conflicts: ["maps/x: left alone"],
+        agent: "cfhost",
+      },
+      headers,
+    },
+  );
+  expect(put.ok(), await put.text()).toBe(true);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Sync", exact: true }).click();
+  await expect(
+    dialog.getByText(/^In sync on cfhost, just now; 1 conflict\.$/),
+  ).toBeVisible();
+  await expect(dialog.getByText("maps/x: left alone")).toBeVisible();
+
+  // A save to the copy changes the manifest: the agent is behind.
+  const copyId = ((await copy.json()) as { id: number }).id;
+  const text = await (
+    await page.request.get(`${ACCOUNTS}/api/v1/copies/${copyId}/content`)
+  ).text();
+  const saved = await page.request.post(
+    `${ACCOUNTS}/api/v1/copies/${copyId}/versions`,
+    {
+      data: text + "\n",
+      headers: { ...headers, "content-type": "text/plain", "if-match": "1" },
+    },
+  );
+  expect(saved.ok(), await saved.text()).toBe(true);
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Sync", exact: true }).click();
+  await expect(
+    dialog.getByText(/^Behind \(at 1 of 2\) on cfhost/),
+  ).toBeVisible();
+
+  // Changed: the copy taken off.
+  await dialog.getByRole("button", { name: "Change" }).click();
+  await expect(dialog.getByLabel("Your copy of maps/test/start")).toBeChecked();
+  await dialog.getByLabel("Your copy of maps/test/start").uncheck();
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog.getByText("maps/test/**", { exact: true })).toBeVisible();
+
+  page.once("dialog", (d) => d.accept());
+  await dialog.getByRole("button", { name: "Delete" }).click();
+  await expect(dialog.getByText("You have no sync profiles.")).toBeVisible();
+});

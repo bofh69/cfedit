@@ -345,6 +345,12 @@ The server materialises each profile as a _manifest_ — a list of (path, SHA-25
 4. It verifies each hash, writes files to a staging directory on the same filesystem, then renames them into place (`rename(2)` on Unix, `MoveFileExW` with replace on Windows). Deletes happen last.
 5. It records the new generation and per-file hashes in a local state file, runs post-sync hooks, and reports status (generation, time, errors) back so the web app shows “your server is in sync”.
 
+### As built
+
+- Files are named by their git blob id (SHA-1, or SHA-256 in a SHA-256 repository), not a separate SHA-256: git's files need no hashing, and a copy's bytes get the id git would give them, so the same content has the same id wherever it comes from. The agent checks each file by hashing it as git does.
+- There is no delta: the agent compares the whole manifest with its state file, which is quick for the thousands of files in the maps. The watch is a long poll (`/watch?since=N`, up to a minute), woken at once by a save to a copy and by git within seconds; batches are gzip-compressed (by the server's compression, which `cfsync` asks for), not zstd.
+- The arches are synced as files to `<datadir>/arch`; collecting them into Crossfire's `archetypes` is a hook's job.
+
 ### Efficiency
 
 - A typical edit moves one map file of a few kilobytes; nothing else is transferred.

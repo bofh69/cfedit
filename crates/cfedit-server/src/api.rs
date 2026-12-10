@@ -26,6 +26,8 @@ pub struct AppState {
     pub scan_sources: Vec<crate::config::ScanSource>,
     /// Notifications are e-mailed too (`[mail]`).
     pub mail: bool,
+    /// Sync profiles' manifests, and the signal that copies changed.
+    pub sync: crate::sync::SyncState,
     /// The arch index for the arch repository's current HEAD, rebuilt when
     /// HEAD moves.
     pub arch_index: tokio::sync::Mutex<Option<Arc<ArchIndex>>>,
@@ -81,6 +83,7 @@ pub fn router(state: SharedState) -> Router {
         .merge(crate::problems::router())
         .merge(crate::settings::router())
         .merge(crate::notify::router())
+        .merge(crate::sync::router())
         .merge(crate::admin::router())
         .merge(crate::audit::router())
         .merge(crate::copies::router())

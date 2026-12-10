@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/cf-formats", "crates/cfedit-server"]
+members = ["crates/cf-formats", "crates/cfedit-server", "crates/cfsync"]
 
 [workspace.package]
 version = "0.1.0"

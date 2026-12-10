@@ -1,0 +1,28 @@
+# systemd unit for cfsync beside a Crossfire server. Install as
+# /etc/systemd/system/cfsync.service (see "Syncing to your own server" in
+# README.md), then:
+#   systemctl daemon-reload && systemctl enable --now cfsync
+#
+# Run it as the user that owns the Crossfire server's files, made once with
+#   cfsync --config /etc/cfsync/cfsync.toml init --server https://… \
+#     --profile N --datadir /usr/share/crossfire --confdir /etc/crossfire \
+#     --state-dir /var/lib/cfsync
+# with the API token in CFSYNC_TOKEN (or in the config, which is then 0600).
+[Unit]
+Description=cfsync: keeps Crossfire's files in step with a cfedit sync profile
+Documentation=https://github.com/bofh69/cfedit
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=crossfire
+Group=crossfire
+ExecStart=/usr/local/bin/cfsync --config /etc/cfsync/cfsync.toml watch
+Restart=always
+RestartSec=10s
+NoNewPrivileges=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

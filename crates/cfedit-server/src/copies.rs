@@ -237,6 +237,8 @@ async fn add_version(
         .await?;
     tx.commit().await?;
     state.metrics.version_saved(reason);
+    // Sync profiles that lay this copy on see it at once.
+    state.sync.changed();
     Ok(sqlx::query_as(
         "SELECT number, size, message, created_at, blob_sha256 FROM copy_version
          WHERE copy_id = ? AND number = ?",

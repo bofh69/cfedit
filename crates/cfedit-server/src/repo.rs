@@ -662,6 +662,34 @@ impl Repository {
             .collect())
     }
 
+    /// The regular files at `commit` with their blob ids and sizes, as
+    /// (path relative to the repository, blob id, size). Dot files,
+    /// symbolic links and submodules are left out.
+    pub async fn list_blobs(&self, commit: &str) -> Result<Vec<(String, String, u64)>, GitError> {
+        let out = self.git(&["ls-tree", "-r", "-z", "-l", commit]).await?;
+        Ok(out
+            .split(|b| *b == 0)
+            .filter(|s| !s.is_empty())
+            .filter_map(|entry| {
+                let entry = String::from_utf8_lossy(entry);
+                let (meta, path) = entry.split_once('\t')?;
+                let mut f = meta.split_whitespace();
+                let (mode, kind, oid, size) = (f.next()?, f.next()?, f.next()?, f.next()?);
+                (kind == "blob" && mode.starts_with("100") && !crate::paths::is_hidden(path))
+                    .then(|| Some((path.to_string(), oid.to_string(), size.parse().ok()?)))
+                    .flatten()
+            })
+            .collect())
+    }
+
+    /// A blob's bytes, by its id.
+    pub async fn blob(&self, oid: &str) -> Result<Vec<u8>, GitError> {
+        if !(oid.len() == 40 || oid.len() == 64) || !oid.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(GitError::NotFound);
+        }
+        self.git(&["cat-file", "blob", oid]).await
+    }
+
     /// Text files at `commit` that contain any of `words` (fixed strings),
     /// as paths relative to the repository. Dot files are left out.
     pub async fn grep_files(&self, commit: &str, words: &[&str]) -> Result<Vec<String>, GitError> {

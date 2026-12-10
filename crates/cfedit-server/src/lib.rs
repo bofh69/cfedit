@@ -23,6 +23,7 @@ pub mod repo;
 pub mod requests;
 pub mod settings;
 pub mod store;
+pub mod sync;
 pub mod tokens;
 pub mod validate;
 pub mod webhook;
@@ -111,6 +112,7 @@ pub async fn app(config: &config::Config) -> anyhow::Result<Router> {
         repositories,
         scan_sources: config.scan_sources.clone(),
         mail: config.mail.is_some(),
+        sync: Default::default(),
         arch_index: Default::default(),
         quest_index: Default::default(),
         quest_refs: Default::default(),

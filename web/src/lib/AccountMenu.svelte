@@ -12,6 +12,7 @@
   import { oidcProviders } from "./oidc";
   import PasskeysDialog from "./PasskeysDialog.svelte";
   import { problems, watchProblems } from "./problems.svelte";
+  import SyncDialog from "./SyncDialog.svelte";
   import TokensDialog from "./TokensDialog.svelte";
   import { go } from "./route";
   import { tabs } from "./tabs.svelte";
@@ -21,6 +22,7 @@
   let passkeys: PasskeysDialog | undefined = $state();
   let identities: IdentitiesDialog | undefined = $state();
   let tokens: TokensDialog | undefined = $state();
+  let sync: SyncDialog | undefined = $state();
   let gitIdentity: GitIdentityDialog | undefined = $state();
   let notes: NotificationsDialog | undefined = $state();
   let unread = $derived(notifications.latest?.unread ?? 0);
@@ -56,9 +58,16 @@
   }
 
   useCommands(() => {
-    if (!me || me.single_user) return [];
+    if (!me) return [];
     const group = "Account";
+    const syncing = {
+      label: "Sync to your server",
+      group,
+      run: () => sync?.open(),
+    };
+    if (me.single_user) return [syncing];
     return [
+      syncing,
       { label: "Notifications", group, run: () => notes?.open() },
       { label: "Passkeys", group, run: () => passkeys?.open() },
       ...(hasProviders
@@ -140,6 +149,7 @@
           </span>{/if}
       </button>
     {/if}
+    <button class="link" onclick={() => sync?.open()}>Sync</button>
     {#if !me.single_user}
       <button
         class="link"
@@ -227,6 +237,7 @@
 <PasskeysDialog bind:this={passkeys} />
 <IdentitiesDialog bind:this={identities} />
 <TokensDialog bind:this={tokens} />
+<SyncDialog bind:this={sync} />
 <GitIdentityDialog bind:this={gitIdentity} />
 <NotificationsDialog bind:this={notes} />
 
