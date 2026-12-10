@@ -1677,3 +1677,131 @@ async fn e_mail_goes_to_a_server_with_a_pinned_self_signed_certificate() {
     assert!(inbox.recv().await.unwrap().starts_with("AUTH PLAIN "));
     assert!(inbox.recv().await.unwrap().contains("Please look"));
 }
+
+#[tokio::test]
+async fn files_where_review_is_optional_are_committed_directly() {
+    let w = setup().await;
+    let r = w
+        .alice
+        .post(
+            &w.app,
+            "/api/v1/copies",
+            json!({ "path": "maps/notes/readme.txt", "new": true, "content": "Hello\n" }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let notes = r.json()["id"].as_i64().unwrap();
+    let direct = |copy: i64, version: i64| json!({ "copy_id": copy, "title": "Notes", "direct": true, "versions": [version] });
+    let copy_detail = |copy: i64| {
+        let (app, alice) = (w.app.clone(), &w.alice);
+        async move {
+            alice
+                .get(&app, &format!("/api/v1/copies/{copy}"))
+                .await
+                .json()
+        }
+    };
+
+    // Review is required everywhere at first.
+    let r = w
+        .alice
+        .post(&w.app, "/api/v1/requests", direct(notes, 1))
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+
+    // Administrators make it optional under maps/notes; others cannot.
+    let optional = |pattern: &str| json!({ "pattern": pattern });
+    let r = w
+        .bob
+        .post(&w.app, "/api/v1/review-optional", optional("maps/notes/**"))
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    let r = w
+        .admin
+        .post(&w.app, "/api/v1/review-optional", optional("maps/notes/**"))
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let r = w
+        .admin
+        .post(&w.app, "/api/v1/review-optional", optional("maps/notes/**"))
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT);
+    let r = w
+        .admin
+        .post(&w.app, "/api/v1/review-optional", optional("maps/a**b"))
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST);
+    let r = w.admin.get(&w.app, "/api/v1/review-optional").await;
+    assert_eq!(r.json()[0]["pattern"], "maps/notes/**", "{}", r.body);
+
+    // Still not without `commit` there.
+    assert_eq!(copy_detail(notes).await["can_commit"], false);
+    let r = w
+        .alice
+        .post(&w.app, "/api/v1/requests", direct(notes, 1))
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    let r = w
+        .admin
+        .post(
+            &w.app,
+            "/api/v1/grants",
+            json!({ "user_id": w.alice_id, "pattern": "maps/**", "permissions": ["commit"] }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    assert_eq!(copy_detail(notes).await["can_commit"], true);
+
+    // Only the version looked at.
+    let r = w
+        .alice
+        .post(&w.app, "/api/v1/requests", direct(notes, 2))
+        .await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+
+    // Committed at once, with the request as the record.
+    let r = w
+        .alice
+        .post(&w.app, "/api/v1/requests", direct(notes, 1))
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let d = r.json();
+    assert_eq!(d["state"], "committed", "{d}");
+    assert!(
+        d["comments"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["kind"] == "approve" && c["body"] == "Committed without review."),
+        "{d}"
+    );
+    let repo = w.repo();
+    assert_eq!(
+        std::fs::read_to_string(repo.join("notes/readme.txt")).unwrap(),
+        "Hello\n"
+    );
+    let message = git(&repo, &["log", "-1", "--format=%B"]);
+    assert!(message.contains("Committed without review: "), "{message}");
+    assert!(message.contains("Co-authored-by: alice"), "{message}");
+    assert!(!message.contains("Reviewed-by"), "{message}");
+    let r = w
+        .alice
+        .get(&w.app, &format!("/api/v1/copies/{notes}"))
+        .await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND);
+
+    // Maps always need review, wherever review is optional.
+    let r = w
+        .admin
+        .post(&w.app, "/api/v1/review-optional", optional("maps/**"))
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let map = changed_copy(&w).await;
+    assert_eq!(copy_detail(map).await["can_commit"], false);
+    let r = w
+        .alice
+        .post(&w.app, "/api/v1/requests", direct(map, 2))
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    assert!(r.body.contains("needs a review"), "{}", r.body);
+}

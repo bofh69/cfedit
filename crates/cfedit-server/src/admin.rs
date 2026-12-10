@@ -38,8 +38,95 @@ pub fn router() -> Router<SharedState> {
         .route("/roles/{id}", put(update_role).delete(delete_role))
         .route("/grants", get(list_grants).post(create_grant))
         .route("/grants/{id}", axum::routing::delete(delete_grant))
+        .route(
+            "/review-optional",
+            get(list_review_optional).post(add_review_optional),
+        )
+        .route(
+            "/review-optional/{id}",
+            axum::routing::delete(delete_review_optional),
+        )
         .route("/principals", get(principals))
         .route("/permissions/effective", get(effective))
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct OptionalReview {
+    id: i64,
+    pattern: String,
+    created_at: String,
+}
+
+/// The path patterns where review is optional (administrators only).
+async fn list_review_optional(
+    State(state): State<SharedState>,
+    user: CurrentUser,
+) -> ApiResult<Json<Vec<OptionalReview>>> {
+    require_admin(&user)?;
+    Ok(Json(
+        sqlx::query_as("SELECT id, pattern, created_at FROM review_optional ORDER BY pattern")
+            .fetch_all(&state.store.pool)
+            .await?,
+    ))
+}
+
+#[derive(Deserialize)]
+struct NewOptionalReview {
+    pattern: String,
+}
+
+/// Makes review optional on a path pattern: users with `commit` there
+/// may commit their copies directly (never maps).
+async fn add_review_optional(
+    State(state): State<SharedState>,
+    user: CurrentUser,
+    Json(req): Json<NewOptionalReview>,
+) -> ApiResult<(StatusCode, Json<OptionalReview>)> {
+    require_admin(&user)?;
+    let pattern = req.pattern.trim().to_string();
+    if !crate::access::valid_pattern(&pattern) {
+        return Err(ApiError::bad_request(format!("invalid pattern: {pattern}")));
+    }
+    let row: Option<OptionalReview> = sqlx::query_as(
+        "INSERT INTO review_optional (pattern) VALUES (?) ON CONFLICT (pattern) DO NOTHING
+         RETURNING id, pattern, created_at",
+    )
+    .bind(&pattern)
+    .fetch_optional(&state.store.pool)
+    .await?;
+    let row = row.ok_or_else(|| ApiError::conflict("review is optional there already"))?;
+    audit::record(
+        &state.store.pool,
+        Some(&user),
+        "review_optional_added",
+        Some(&pattern),
+        serde_json::json!({ "id": row.id }),
+    )
+    .await;
+    Ok((StatusCode::CREATED, Json(row)))
+}
+
+async fn delete_review_optional(
+    State(state): State<SharedState>,
+    user: CurrentUser,
+    Path(id): Path<i64>,
+) -> ApiResult<StatusCode> {
+    require_admin(&user)?;
+    let pattern: Option<String> =
+        sqlx::query_scalar("DELETE FROM review_optional WHERE id = ? RETURNING pattern")
+            .bind(id)
+            .fetch_optional(&state.store.pool)
+            .await?;
+    let pattern = pattern.ok_or_else(|| ApiError::not_found("no such pattern"))?;
+    audit::record(
+        &state.store.pool,
+        Some(&user),
+        "review_optional_removed",
+        Some(&pattern),
+        serde_json::json!({ "id": id }),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 fn require_admin(user: &CurrentUser) -> ApiResult<()> {

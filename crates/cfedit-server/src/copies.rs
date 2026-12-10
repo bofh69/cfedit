@@ -413,6 +413,10 @@ struct CopyDetail {
     changed_in_git: bool,
     /// The copy's open review request, if it has one.
     request: Option<OpenRequest>,
+    /// Whether the user may commit it without review: it is theirs, they
+    /// have `commit` on its path, review is optional there and it is not
+    /// a map.
+    can_commit: bool,
 }
 
 #[derive(Serialize)]
@@ -427,7 +431,7 @@ async fn show(
     Path(id): Path<i64>,
 ) -> ApiResult<Json<CopyDetail>> {
     let copy = load_copy(&state, &user, id, Use::Look).await?;
-    let versions = sqlx::query_as(
+    let versions: Vec<VersionInfo> = sqlx::query_as(
         "SELECT number, size, message, created_at, blob_sha256 FROM copy_version
          WHERE copy_id = ? ORDER BY number DESC",
     )
@@ -449,12 +453,32 @@ async fn show(
     let request = crate::requests::open_for_copy(&state.store.pool, id)
         .await?
         .map(|(id, state)| OpenRequest { id, state });
+    let can_commit = copy.can_edit
+        && user
+            .access(&state)
+            .await?
+            .can(&copy.path, crate::access::Permission::Commit)
+        && match versions.first() {
+            Some(v) => {
+                let patterns = crate::requests::optional_patterns(&state.store.pool).await?;
+                let bytes = state.store.get_blob(&v.blob_sha256).await?;
+                let old = match &copy.origin_commit {
+                    Some(c) => repo.content(rel, Some(c)).await.ok(),
+                    None => None,
+                };
+                let mut contents: Vec<&[u8]> = vec![&bytes];
+                contents.extend(old.as_deref());
+                crate::requests::review_optional(&patterns, &copy.path, &contents)
+            }
+            None => false,
+        };
     Ok(Json(CopyDetail {
         copy,
         versions,
         latest_commit,
         changed_in_git: now != then,
         request,
+        can_commit,
     }))
 }
 

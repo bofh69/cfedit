@@ -161,19 +161,38 @@
       .catch(() => (others = []));
   });
 
-  function submitForReview() {
+  /** Why to commit directly although it breaks other files, once the
+   * server has said it does. */
+  let breaksReason = $state("");
+  let needsReason = $state(false);
+
+  function submitForReview(direct = false) {
     if (!detail || dirty) return;
+    const versions = [
+      detail.current?.number ?? 0,
+      ...along.map((c) => others.find((o) => o.id === c)?.current?.number ?? 0),
+    ];
     return run(async () => {
-      const r = await submitRequest(
-        [id, ...along],
-        requestTitle,
-        requestDescription,
-      );
+      let r;
+      try {
+        r = await submitRequest(
+          [id, ...along],
+          requestTitle,
+          requestDescription,
+          direct ? { versions, breaksReason } : undefined,
+        );
+      } catch (e) {
+        if (direct && /say why/.test((e as Error).message)) needsReason = true;
+        throw e;
+      }
+      breaksReason = "";
+      needsReason = false;
       submitting = false;
       requestTitle = "";
       requestDescription = "";
       along = [];
-      detail = await copyDetail(id);
+      // Committed directly, the copy is gone: its record is the request.
+      if (!direct) detail = await copyDetail(id);
       onchange();
       go({ kind: "request", id: r.id });
     });
@@ -984,10 +1003,26 @@
             approved.
           </p>
         {/if}
+        {#if detail.can_commit && needsReason}
+          <label>
+            Why commit it although it breaks other files
+            <textarea bind:value={breaksReason} rows="2"></textarea>
+          </label>
+        {/if}
         <div class="buttons">
           <button class="primary" type="submit" disabled={busy || dirty}>
             Submit version {detail.current?.number} for review
           </button>
+          {#if detail.can_commit}
+            <button
+              type="button"
+              disabled={busy || dirty || (needsReason && !breaksReason.trim())}
+              title="Review is optional for this file: commit it to git now"
+              onclick={() => submitForReview(true)}
+            >
+              Commit without review
+            </button>
+          {/if}
           <button type="button" onclick={() => (submitting = false)}>
             Cancel
           </button>
@@ -1001,6 +1036,8 @@
         </button>
         <span class="muted">
           A reviewer looks at the changes; once approved they go into git.
+          {#if detail.can_commit}Review is optional for this file: you may also
+            commit it yourself.{/if}
         </span>
       </p>
     {/if}

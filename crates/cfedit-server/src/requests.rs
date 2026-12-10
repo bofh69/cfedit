@@ -727,9 +727,21 @@ struct SubmitRequest {
     copy_ids: Vec<i64>,
     title: Option<String>,
     description: Option<String>,
+    /// Commit at once, without review: for files where review is optional
+    /// and the user has `commit`. The request is kept as the record.
+    #[serde(default)]
+    direct: bool,
+    /// With `direct`: the versions the user looked at, one per copy.
+    #[serde(default)]
+    versions: Option<Vec<i64>>,
+    /// With `direct`: why to commit a change that removes arches other
+    /// files still use.
+    #[serde(default)]
+    breaks_reason: Option<String>,
 }
 
-/// Opens a request for some of the user's copies.
+/// Opens a request for some of the user's copies, or (`direct`) commits
+/// them at once.
 async fn submit(
     State(state): State<SharedState>,
     user: CurrentUser,
@@ -782,6 +794,28 @@ async fn submit(
         return Err(ApiError::bad_request("the title is too long"));
     }
     let description = clean_text(req.description, "description")?;
+    if req.direct {
+        let now: Vec<i64> = ready_copies.iter().map(|c| c.version).collect();
+        if req.versions.as_ref() != Some(&now) {
+            return Err(ApiError::conflict(
+                "the copies have been saved since you looked at them; look again first",
+            ));
+        }
+        let patterns = optional_patterns(&state.store.pool).await?;
+        for c in &ready_copies {
+            user.require(&state, &c.path, Permission::Commit).await?;
+            let bytes = state.store.get_blob(&c.blob).await?;
+            let old = old_bytes(&state, &c.path, c.origin.as_deref()).await?;
+            let mut contents: Vec<&[u8]> = vec![&bytes];
+            contents.extend(old.as_deref());
+            if !review_optional(&patterns, &c.path, &contents) {
+                return Err(ApiError::forbidden(format!(
+                    "{} needs a review before it is committed",
+                    c.path
+                )));
+            }
+        }
+    }
 
     let mut tx = state.store.pool.begin().await?;
     let id: i64 = sqlx::query_scalar(
@@ -801,6 +835,9 @@ async fn submit(
     let version = alone.then_some(first.version);
     add_event(&mut tx, id, &user, "submit", "", version).await?;
     tx.commit().await?;
+    if req.direct {
+        return commit_directly(&state, &user, id, req.breaks_reason).await;
+    }
     audit::record(
         &state.store.pool,
         Some(&user),
@@ -815,6 +852,66 @@ async fn submit(
     .await;
     crate::notify::event(&state, id, &user, "submit", &description).await;
     let detail = detail(&state, &user, id).await?;
+    Ok((StatusCode::CREATED, Json(detail)).into_response())
+}
+
+/// Commits a request just made with `direct`: approved by its author when
+/// the checks allow it, else taken away again.
+async fn commit_directly(
+    state: &SharedState,
+    user: &CurrentUser,
+    id: i64,
+    breaks_reason: Option<String>,
+) -> ApiResult<Response> {
+    let pool = &state.store.pool;
+    let r: RequestRow = sqlx::query_as(select_request!("WHERE id = ?"))
+        .bind(id)
+        .fetch_one(pool)
+        .await?;
+    let files = files_of(state, id).await?;
+    let shown = shown_all(state, &r, &files).await?;
+    let gate = approval_gate(state, &r, &files, &shown, breaks_reason, "Committed").await;
+    let (reason, note) = match gate {
+        Ok(g) => g,
+        Err(e) => {
+            sqlx::query("DELETE FROM review_request WHERE id = ?")
+                .bind(id)
+                .execute(pool)
+                .await?;
+            return Err(e);
+        }
+    };
+    let mut body = "Committed without review.".to_string();
+    if let Some(note) = note {
+        body = format!("{body}\n\n{note}");
+    }
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "UPDATE review_request SET state = 'approved', breaks_reason = ?,
+             updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+         WHERE id = ?",
+    )
+    .bind(&reason)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    snapshot(&mut tx, id, &files, &shown, true).await?;
+    set_copies(&mut tx, &files, "open", "in_review").await?;
+    add_event(&mut tx, id, user, "approve", &body, event_version(&shown)).await?;
+    tx.commit().await?;
+    audit::record(
+        pool,
+        Some(user),
+        "request_committed_directly",
+        Some(&r.path),
+        serde_json::json!({
+            "request": id,
+            "versions": shown.iter().map(|s| s.version).collect::<Vec<_>>(),
+        }),
+    )
+    .await;
+    commit_request(state, user, id).await?;
+    let detail = detail(state, user, id).await?;
     Ok((StatusCode::CREATED, Json(detail)).into_response())
 }
 
@@ -1468,6 +1565,84 @@ struct Review {
     breaks_reason: Option<String>,
 }
 
+/// What must hold to approve (or directly commit) a request's versions:
+/// no errors in their checks, no file changed in git since its copy's
+/// origin, and a reason when it removes arches other files still use.
+/// Gives the reason, and a note on it for the thread (starting with
+/// `verb`).
+async fn approval_gate(
+    state: &SharedState,
+    r: &RequestRow,
+    files: &[FileRow],
+    shown: &[Shown],
+    breaks_reason: Option<String>,
+    verb: &str,
+) -> ApiResult<(Option<String>, Option<String>)> {
+    let mut all_problems = Vec::new();
+    for (f, s) in files.iter().zip(shown) {
+        let bytes = new_bytes(state, s).await?;
+        all_problems.push(problems(state, r, f, &bytes).await);
+    }
+    let blockers = blockers(state, r, files, shown, &all_problems).await?;
+    if !blockers.is_empty() {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            blockers.join(" "),
+        ));
+    }
+    let Some((affected, proposed)) = arch_change(state, files, shown).await? else {
+        return Ok((None, None));
+    };
+    let n = breaking(state, files, &affected, &proposed).await?;
+    if n == 0 {
+        return Ok((None, None));
+    }
+    let reason = clean_text(breaks_reason, "reason")?;
+    if reason.is_empty() {
+        return Err(ApiError::new(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            format!(
+                "It removes {} that {} still use{}: say why to {} it anyway.",
+                defines(files),
+                plural(n, "file", "files"),
+                if n == 1 { "s" } else { "" },
+                if verb == "Approved" {
+                    "approve"
+                } else {
+                    "commit"
+                },
+            ),
+        ));
+    }
+    let note = format!(
+        "{verb} although it breaks {} that use{} {} it removes: {reason}",
+        plural(n, "file", "files"),
+        if n == 1 { "s" } else { "" },
+        defines(files),
+    );
+    Ok((Some(reason), Some(note)))
+}
+
+/// Path patterns where review is optional.
+pub async fn optional_patterns(pool: &sqlx::SqlitePool) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar("SELECT pattern FROM review_optional ORDER BY pattern")
+        .fetch_all(pool)
+        .await
+}
+
+/// Whether a file at `path` with these contents (the copy's, and the
+/// file's in git) may be committed without review: its path matches an
+/// optional pattern, and it is not a map (maps always need review).
+pub fn review_optional(patterns: &[String], path: &str, contents: &[&[u8]]) -> bool {
+    patterns.iter().any(|p| crate::access::matches(p, path))
+        && !contents.iter().any(|b| {
+            std::str::from_utf8(b)
+                .ok()
+                .and_then(|t| cf_formats::parse(t).ok().flatten())
+                .is_some_and(|d| d.kind == cf_formats::FileKind::Map)
+        })
+}
+
 /// Approves, asks for changes, or rejects.
 async fn review(
     State(state): State<SharedState>,
@@ -1519,47 +1694,16 @@ async fn review(
                 "the files have changed since you looked at them; look at the new versions first"
             }));
         }
-        let mut all_problems = Vec::new();
-        for (f, s) in files.iter().zip(&shown) {
-            let bytes = new_bytes(&state, s).await?;
-            all_problems.push(problems(&state, &r, f, &bytes).await);
+        let (reason, note) =
+            approval_gate(&state, &r, &files, &shown, req.breaks_reason, "Approved").await?;
+        if let Some(note) = note {
+            body = if body.is_empty() {
+                note
+            } else {
+                format!("{body}\n\n{note}")
+            };
         }
-        let blockers = blockers(&state, &r, &files, &shown, &all_problems).await?;
-        if !blockers.is_empty() {
-            return Err(ApiError::new(
-                StatusCode::UNPROCESSABLE_ENTITY,
-                blockers.join(" "),
-            ));
-        }
-        if let Some((affected, proposed)) = arch_change(&state, &files, &shown).await? {
-            let n = breaking(&state, &files, &affected, &proposed).await?;
-            if n > 0 {
-                let reason = clean_text(req.breaks_reason, "reason")?;
-                if reason.is_empty() {
-                    return Err(ApiError::new(
-                        StatusCode::UNPROCESSABLE_ENTITY,
-                        format!(
-                            "It removes {} that {} still use{}: say why to approve it anyway.",
-                            defines(&files),
-                            plural(n, "file", "files"),
-                            if n == 1 { "s" } else { "" },
-                        ),
-                    ));
-                }
-                let note = format!(
-                    "Approved although it breaks {} that use{} {} it removes: {reason}",
-                    plural(n, "file", "files"),
-                    if n == 1 { "s" } else { "" },
-                    defines(&files),
-                );
-                body = if body.is_empty() {
-                    note
-                } else {
-                    format!("{body}\n\n{note}")
-                };
-                breaks_reason = Some(reason);
-            }
-        }
+        breaks_reason = reason;
     }
     let (next, kind, event) = match req.action {
         Action::Approve => ("approved", "approve", "request_approved"),
@@ -1827,7 +1971,11 @@ pub fn commit_message(
             and_list(elsewhere)
         ));
     }
-    m.push_str(&format!("Review: {link}\n\n{author}\n{reviewer}\n"));
+    if reviewer.is_empty() {
+        m.push_str(&format!("Committed without review: {link}\n\n{author}\n"));
+    } else {
+        m.push_str(&format!("Review: {link}\n\n{author}\n{reviewer}\n"));
+    }
     m
 }
 
@@ -1926,7 +2074,11 @@ async fn commit_request(state: &SharedState, user: &CurrentUser, id: i64) -> Api
             &elsewhere,
             &link,
             trailer("Co-authored-by", &author),
-            trailer("Reviewed-by", &reviewer),
+            if r.reviewer.is_some() {
+                trailer("Reviewed-by", &reviewer)
+            } else {
+                String::new()
+            },
         );
         match repo.commit_files(&changes, &message).await {
             Ok(done) => {

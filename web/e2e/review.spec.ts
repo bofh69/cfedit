@@ -3,7 +3,7 @@
 // request, sees the changed tile, comments on it and approves.
 
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { ACCOUNTS, adminApi, invite } from "./accounts";
+import { ACCOUNTS, adminApi, invite, signInAsAdmin } from "./accounts";
 
 /** A page signed in as a newly invited user, and their CSRF token. */
 async function userPage(
@@ -453,4 +453,49 @@ test("a request whose map changed in git shows the three ways", async ({
     await expect(
       r.page.getByRole("heading", { name: side, exact: true }),
     ).toBeVisible();
+});
+
+test("a file where review is optional is committed without review", async ({
+  browser,
+}) => {
+  const admin = await adminApi();
+  const author = await invite(admin, "author");
+  const path = `maps/test/notes-${author.name}.txt`;
+
+  // An administrator makes review optional there, in Administration.
+  const adminPage = await (await browser.newContext()).newPage();
+  await signInAsAdmin(adminPage);
+  await adminPage.goto(`${ACCOUNTS}/#admin=review`);
+  await adminPage.getByLabel("Pattern").fill(path);
+  await adminPage.getByRole("button", { name: "Make review optional" }).click();
+  await expect(
+    adminPage
+      .getByRole("table", { name: "Where review is optional" })
+      .getByText(path),
+  ).toBeVisible();
+  const grant = await admin.send("POST", "/api/v1/grants", {
+    user_id: author.id,
+    pattern: path,
+    permissions: ["commit"],
+  });
+  expect(grant.status(), await grant.text()).toBe(201);
+
+  // The author commits their new file from its page.
+  const a = await userPage(browser, author.token);
+  const started = await a.page.request.post(`${ACCOUNTS}/api/v1/copies`, {
+    data: { path, new: true, content: "Notes\n" },
+    headers: { "X-CSRF-Token": a.csrf },
+  });
+  expect(started.status(), await started.text()).toBe(201);
+  const copy = ((await started.json()) as { id: number }).id;
+  await a.page.goto(`${ACCOUNTS}/#copy=${copy}`);
+  await a.page.getByRole("button", { name: "Submit for review…" }).click();
+  const title = `Notes from ${author.name}`;
+  await a.page.getByLabel("Title").fill(title);
+  await a.page.getByRole("button", { name: "Commit without review" }).click();
+  await expect(a.page.getByRole("heading", { name: title })).toBeVisible();
+  await expect(a.page.getByText("Committed without review.")).toBeVisible();
+  await expect(
+    a.page.getByText("committed", { exact: true }).first(),
+  ).toBeVisible();
 });

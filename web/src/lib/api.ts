@@ -286,6 +286,9 @@ export interface CopyDetail extends CopyInfo {
   changed_in_git: boolean;
   /** The copy's open review request, if it has one. */
   request: { id: number; state: RequestState } | null;
+  /** You may commit it without review: review is optional on its path,
+   * you have `commit` there, and it is not a map. */
+  can_commit: boolean;
 }
 
 /**
@@ -800,12 +803,22 @@ export async function submitRequest(
   copies: number[],
   title: string,
   description: string,
+  /** Commit at once, without review: the versions looked at, one per
+   * copy, and why, if it removes arches other files use. */
+  direct?: { versions: number[]; breaksReason?: string },
 ): Promise<RequestDetail> {
   return (
     await postJson(`${BASE}/requests`, {
       copy_ids: copies,
       title,
       description,
+      ...(direct
+        ? {
+            direct: true,
+            versions: direct.versions,
+            breaks_reason: direct.breaksReason || undefined,
+          }
+        : {}),
     })
   ).json() as Promise<RequestDetail>;
 }

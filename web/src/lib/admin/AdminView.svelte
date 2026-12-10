@@ -11,6 +11,7 @@
   import Log from "./Log.svelte";
   import ProblemsView from "./ProblemsView.svelte";
   import { problems } from "../problems.svelte";
+  import ReviewPolicy from "./ReviewPolicy.svelte";
   import Roles from "./Roles.svelte";
   import Users from "./Users.svelte";
 
@@ -24,11 +25,21 @@
     check: "Check access",
     log: "Audit log",
     problems: "Problems",
+    review: "Review",
   };
 
   let tabs = $derived<AdminTab[]>(
     session.me?.is_admin
-      ? ["problems", "users", "groups", "roles", "grants", "check", "log"]
+      ? [
+          "problems",
+          "users",
+          "groups",
+          "roles",
+          "grants",
+          "review",
+          "check",
+          "log",
+        ]
       : session.me?.can_grant
         ? ["grants", "check"]
         : ["check"],
@@ -68,6 +79,8 @@
       <Check />
     {:else if shown === "problems"}
       <ProblemsView />
+    {:else if shown === "review"}
+      <ReviewPolicy />
     {:else}
       <Log />
     {/if}

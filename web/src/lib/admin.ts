@@ -369,3 +369,29 @@ export function explainRule(r: Rule): string {
     ? `role ${r.role} (assigned to ${who}) ${what}`
     : `grant #${r.id} to ${who} ${what}`;
 }
+
+// ── Where review is optional ────────────────────────────────────────────
+
+/** A path pattern where users with `commit` may commit without review
+ * (never maps). */
+export interface OptionalReview {
+  id: number;
+  pattern: string;
+  created_at: string;
+}
+
+export async function listOptionalReview(): Promise<OptionalReview[]> {
+  return getJson<OptionalReview[]>(`${BASE}/review-optional`);
+}
+
+export async function addOptionalReview(
+  pattern: string,
+): Promise<OptionalReview> {
+  return sendJson<OptionalReview>(`${BASE}/review-optional`, "POST", {
+    pattern,
+  });
+}
+
+export async function removeOptionalReview(id: number): Promise<void> {
+  await request(`${BASE}/review-optional/${id}`, send("DELETE"));
+}
