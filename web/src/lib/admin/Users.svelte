@@ -28,7 +28,9 @@
   let link = $state<{ name: string; url: string } | null>(null);
 
   let adding = $state({ name: "", display_name: "", is_admin: false });
-  let editing = $state<(UserChange & { id: number }) | null>(null);
+  let editing = $state<
+    (UserChange & { id: number; trusted: boolean; email: string | null }) | null
+  >(null);
 
   let userGroups = $derived(groups.filter((g) => !g.builtin));
 
@@ -71,6 +73,8 @@
       display_name: u.display_name,
       git_name: u.git_name,
       git_email: u.git_email,
+      trusted: u.git_email_trusted,
+      email: u.git_email,
       is_admin: u.is_admin,
       disabled: u.disabled,
       groups: [...u.groups],
@@ -82,7 +86,7 @@
     const u = editing;
     if (!u) return;
     act(async () => {
-      const { id, ...change } = u;
+      const { id, trusted: _t, email: _e, ...change } = u;
       await updateUser(id, change);
       editing = null;
     }, `Saved ${u.name}.`);
@@ -292,6 +296,12 @@
           oninput={(e) =>
             editing && (editing.git_email = e.currentTarget.value || null)}
         />
+        {#if !editing.trusted && editing.email}
+          <small class="muted">
+            Set by {editing.name}, so not used to link a first sign-in with a
+            provider. Saving it here vouches for it.
+          </small>
+        {/if}
       </label>
     </div>
     <div class="row">

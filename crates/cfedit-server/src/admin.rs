@@ -84,6 +84,9 @@ struct UserRow {
     display_name: String,
     git_name: Option<String>,
     git_email: Option<String>,
+    /// The e-mail was set by an administrator (or a provider), not by the
+    /// user: only such an address links a first sign-in with a provider.
+    git_email_trusted: bool,
     is_admin: bool,
     disabled: bool,
     has_password: bool,
@@ -101,7 +104,7 @@ struct UserRow {
 
 async fn load_users(state: &SharedState, id: Option<i64>) -> ApiResult<Vec<UserRow>> {
     let mut users: Vec<UserRow> = sqlx::query_as(
-        "SELECT id, name, display_name, git_name, git_email, is_admin, disabled, \
+        "SELECT id, name, display_name, git_name, git_email, git_email_trusted, is_admin, disabled, \
          password_hash IS NOT NULL AS has_password, \
          (SELECT count(*) FROM passkey p WHERE p.user_id = user.id) AS passkeys, \
          (SELECT count(*) FROM oidc_identity i WHERE i.user_id = user.id) AS identities, \
@@ -307,7 +310,7 @@ async fn update_user(
     let mut tx = state.store.pool.begin().await?;
     sqlx::query(
         "UPDATE user SET name = ?, display_name = ?, git_name = ?, git_email = ?, \
-         is_admin = ?, disabled = ? WHERE id = ?",
+         git_email_trusted = 1, is_admin = ?, disabled = ? WHERE id = ?",
     )
     .bind(name)
     .bind(display)

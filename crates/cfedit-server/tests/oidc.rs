@@ -846,6 +846,35 @@ async fn first_sign_in_by_email_links_the_matching_user() {
 }
 
 #[tokio::test]
+async fn an_e_mail_users_set_themselves_links_no_sign_in() {
+    let (_dir, fake, app, admin) = setup("email").await;
+    // The administrator sets their own git e-mail to erin's address.
+    let r = admin
+        .send(
+            &app,
+            "PUT",
+            "/api/v1/auth/git",
+            json!({ "git_name": "Local", "git_email": "erin@example.org" }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let e = sign_in(&app, &fake, "erin", Token::default())
+        .await
+        .unwrap_err();
+    assert!(e.contains("not linked"), "{e}");
+    let r = admin.get(&app, "/api/v1/users").await;
+    let me_row = r.json()["users"]
+        .as_array()
+        .or(r.json().as_array())
+        .unwrap()
+        .iter()
+        .find(|u| u["id"] == 1)
+        .unwrap()
+        .clone();
+    assert_eq!(me_row["git_email_trusted"], false, "{me_row}");
+}
+
+#[tokio::test]
 async fn first_sign_in_can_create_users() {
     let (_dir, fake, app, admin) = setup("create").await;
     let claims = json!({ "preferred_username": "local", "name": "Frida Local" });

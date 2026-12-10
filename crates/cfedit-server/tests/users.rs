@@ -783,3 +783,71 @@ async fn the_audit_log_records_changes() {
     let only = admin.get(&app, "/api/v1/events?actor=bob").await.json();
     assert_eq!(only.as_array().unwrap().len(), 2);
 }
+
+#[tokio::test]
+async fn users_set_their_own_git_name_and_e_mail() {
+    let (_dir, app, admin) = setup().await;
+    let (id, alice) = invite(&app, &admin, "alice").await;
+    let r = alice.get(&app, "/api/v1/auth/git").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.json(), json!({ "git_name": null, "git_email": null }));
+    let put = |body: serde_json::Value| {
+        let (app, alice) = (&app, &alice);
+        async move { alice.send(app, "PUT", "/api/v1/auth/git", body).await }
+    };
+    for bad in [
+        json!({ "git_email": "not an address" }),
+        json!({ "git_email": "a@b>" }),
+        json!({ "git_name": "Alice <evil@example.org>" }),
+        json!({ "git_name": "Alice\nReviewed-by: x" }),
+    ] {
+        assert_eq!(
+            put(bad.clone()).await.status,
+            StatusCode::BAD_REQUEST,
+            "{bad}"
+        );
+    }
+    let trusted = || async {
+        let r = admin.get(&app, "/api/v1/users").await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        let j = r.json();
+        let users = j.get("users").cloned().unwrap_or(j);
+        let me = users
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|u| u["id"] == id)
+            .unwrap()
+            .clone();
+        me["git_email_trusted"].clone()
+    };
+
+    // An administrator's address stays trusted while the user keeps it.
+    let r = admin
+        .send(
+            &app,
+            "PUT",
+            &format!("/api/v1/users/{id}"),
+            json!({
+                "name": "alice", "display_name": "Alice", "git_email": "alice@example.org",
+                "is_admin": false, "disabled": false, "groups": [],
+            }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(trusted().await, true);
+    let r = put(json!({ "git_name": " Alice A ", "git_email": "Alice@Example.org" })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(
+        r.json(),
+        json!({ "git_name": "Alice A", "git_email": "Alice@Example.org" })
+    );
+    assert_eq!(trusted().await, true);
+    // Her own address is not.
+    let r = put(json!({ "git_name": "Alice A", "git_email": "a@example.net" })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(trusted().await, false);
+    // Blank clears them.
+    let r = put(json!({ "git_name": "", "git_email": " " })).await;
+    assert_eq!(r.json(), json!({ "git_name": null, "git_email": null }));
+}

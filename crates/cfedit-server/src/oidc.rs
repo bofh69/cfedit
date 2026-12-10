@@ -990,7 +990,7 @@ async fn sign_in(state: &SharedState, i: usize, a: &Account) -> Result<Done, Fai
         Some(email) => {
             sqlx::query_as(
                 "SELECT u.id, u.name, u.display_name, u.is_admin, u.disabled FROM user u WHERE u.git_email = ? COLLATE NOCASE \
-                 AND u.disabled = 0 AND NOT EXISTS (SELECT 1 FROM oidc_identity i \
+                 AND u.git_email_trusted = 1 AND u.disabled = 0 AND NOT EXISTS (SELECT 1 FROM oidc_identity i \
                  WHERE i.user_id = u.id AND i.issuer = ?)",
             )
             .bind(email)

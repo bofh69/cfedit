@@ -1,9 +1,11 @@
 <script lang="ts">
   // The signed-in user's name in the header, with administration, a
-  // password change, passkeys, linked accounts, API tokens and signing out.
+  // password change, passkeys, linked accounts, API tokens, the git name
+  // and e-mail for commits, and signing out.
   import { onMount, tick } from "svelte";
   import { changePassword, logout } from "./admin";
   import { useCommands } from "./commands.svelte";
+  import GitIdentityDialog from "./GitIdentityDialog.svelte";
   import IdentitiesDialog from "./IdentitiesDialog.svelte";
   import { oidcProviders } from "./oidc";
   import PasskeysDialog from "./PasskeysDialog.svelte";
@@ -16,6 +18,7 @@
   let passkeys: PasskeysDialog | undefined = $state();
   let identities: IdentitiesDialog | undefined = $state();
   let tokens: TokensDialog | undefined = $state();
+  let gitIdentity: GitIdentityDialog | undefined = $state();
   /** The server has sign-in providers, so accounts can be linked. */
   let hasProviders = $state(false);
   let current = $state("");
@@ -44,6 +47,7 @@
         ? [{ label: "Linked accounts", group, run: () => openIdentities() }]
         : []),
       { label: "API tokens", group, run: () => tokens?.open() },
+      { label: "Git name and e-mail", group, run: () => gitIdentity?.open() },
     ];
   });
   /** Signs in with passkeys only, so sets a password without the old one. */
@@ -119,6 +123,9 @@
         </button>
       {/if}
       <button class="link" onclick={() => tokens?.open()}>API tokens</button>
+      <button class="link" onclick={() => gitIdentity?.open()}>
+        Git name and e-mail
+      </button>
       <button class="link" onclick={signOut}>Sign out</button>
     {/if}
   </div>
@@ -179,6 +186,7 @@
 <PasskeysDialog bind:this={passkeys} />
 <IdentitiesDialog bind:this={identities} />
 <TokensDialog bind:this={tokens} />
+<GitIdentityDialog bind:this={gitIdentity} />
 
 <style>
   .account {

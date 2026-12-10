@@ -76,6 +76,21 @@ export async function changePassword(current: string, next: string) {
   });
 }
 
+/** The name and e-mail in the commit trailers that credit the user. */
+export interface GitIdentity {
+  git_name: string | null;
+  git_email: string | null;
+}
+
+export async function getGitIdentity(): Promise<GitIdentity> {
+  return (await request(`${BASE}/auth/git`)).json() as Promise<GitIdentity>;
+}
+
+/** Sets the signed-in user's git name and e-mail; blank clears them. */
+export async function setGitIdentity(g: GitIdentity): Promise<GitIdentity> {
+  return sendJson<GitIdentity>(`${BASE}/auth/git`, "PUT", g);
+}
+
 export async function logout(): Promise<void> {
   await request(`${BASE}/auth/logout`, send("POST"));
   session.me = null;
@@ -97,6 +112,9 @@ export interface User {
   display_name: string;
   git_name: string | null;
   git_email: string | null;
+  /** The e-mail was set by an administrator (or a sign-in provider), not
+   * by the user: only such an address links a first sign-in. */
+  git_email_trusted: boolean;
   is_admin: boolean;
   disabled: boolean;
   has_password: boolean;

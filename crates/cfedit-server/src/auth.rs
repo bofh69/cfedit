@@ -48,6 +48,7 @@ pub fn router() -> Router<SharedState> {
         )
         .route("/auth/confirm", post(confirm))
         .route("/auth/permissions", get(my_permissions))
+        .route("/auth/git", get(git_identity).put(set_git_identity))
 }
 
 /// The user a request acts for.
@@ -468,6 +469,84 @@ pub(crate) async fn me_for(state: &SharedState, user: CurrentUser) -> ApiResult<
 
 async fn me(State(state): State<SharedState>, user: CurrentUser) -> ApiResult<Json<Me>> {
     Ok(Json(me_for(&state, user).await?))
+}
+
+/// The name and e-mail address in the commit trailers that credit the
+/// user (`Co-authored-by`, `Reviewed-by`).
+#[derive(Serialize, Deserialize, sqlx::FromRow)]
+struct GitIdentity {
+    #[serde(default)]
+    git_name: Option<String>,
+    #[serde(default)]
+    git_email: Option<String>,
+}
+
+async fn git_identity(
+    State(state): State<SharedState>,
+    user: CurrentUser,
+) -> ApiResult<Json<GitIdentity>> {
+    Ok(Json(
+        sqlx::query_as("SELECT git_name, git_email FROM user WHERE id = ?")
+            .bind(user.id)
+            .fetch_one(&state.store.pool)
+            .await?,
+    ))
+}
+
+/// A trimmed value, or `None` when blank.
+fn blank(s: Option<String>) -> Option<String> {
+    s.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+/// Sets the user's own git name and e-mail. An e-mail address they change
+/// is no longer trusted to link sign-ins with providers.
+async fn set_git_identity(
+    State(state): State<SharedState>,
+    user: CurrentUser,
+    Json(req): Json<GitIdentity>,
+) -> ApiResult<Json<GitIdentity>> {
+    let (name, email) = (blank(req.git_name), blank(req.git_email));
+    let bad = |s: &str| s.len() > 200 || s.chars().any(|c| c.is_control() || c == '<' || c == '>');
+    if name.as_deref().is_some_and(bad) {
+        return Err(ApiError::bad_request(
+            "the git name is too long or has control characters, '<' or '>'",
+        ));
+    }
+    if let Some(e) = &email
+        && (bad(e) || e.contains(char::is_whitespace) || !e.contains('@'))
+    {
+        return Err(ApiError::bad_request(
+            "the git e-mail must be an address such as name@example.org",
+        ));
+    }
+    let before: Option<String> = sqlx::query_scalar("SELECT git_email FROM user WHERE id = ?")
+        .bind(user.id)
+        .fetch_one(&state.store.pool)
+        .await?;
+    // Changed by the user: no longer what an administrator set.
+    let same = before.as_deref().map(str::to_lowercase) == email.as_deref().map(str::to_lowercase);
+    sqlx::query(
+        "UPDATE user SET git_name = ?, git_email = ?, \
+         git_email_trusted = CASE WHEN ? THEN git_email_trusted ELSE 0 END WHERE id = ?",
+    )
+    .bind(&name)
+    .bind(&email)
+    .bind(same)
+    .bind(user.id)
+    .execute(&state.store.pool)
+    .await?;
+    crate::audit::record(
+        &state.store.pool,
+        Some(&user),
+        "git_identity_changed",
+        None,
+        serde_json::json!({ "user": user.name, "git_name": name, "git_email": email }),
+    )
+    .await;
+    Ok(Json(GitIdentity {
+        git_name: name,
+        git_email: email,
+    }))
 }
 
 #[derive(Deserialize)]
