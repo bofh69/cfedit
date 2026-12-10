@@ -616,6 +616,12 @@ pub struct Own<'a> {
     pub text: &'a str,
 }
 
+/// A file's text for scanning. Some maps are Latin-1, not UTF-8: the
+/// names looked for are ASCII, so other bytes need not decode exactly.
+fn decode(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
 /// Where a file to check is.
 #[derive(Debug, Clone)]
 enum Place {
@@ -735,7 +741,7 @@ pub async fn scan(
                             (
                                 format!("{}/{rel}", repo.mount),
                                 false,
-                                b.and_then(|b| String::from_utf8(b).ok()),
+                                b.map(|b| decode(&b)),
                             )
                         })
                         .collect()
@@ -747,7 +753,7 @@ pub async fn scan(
                     let text = tokio::fs::read(source.path.join(rel))
                         .await
                         .ok()
-                        .and_then(|b| String::from_utf8(b).ok());
+                        .map(|b| decode(&b));
                     vec![(format!("{}/{rel}", source.name), true, text)]
                 }
             };
@@ -798,9 +804,7 @@ pub async fn in_copies(
         let Ok(bytes) = state.store.get_blob(&blob).await else {
             continue;
         };
-        let Ok(text) = String::from_utf8(bytes) else {
-            continue;
-        };
+        let text = decode(&bytes);
         if let Some(uses) = uses_in(&path, &text, &wanted) {
             out.add(uses.breaks);
         }
@@ -1030,6 +1034,14 @@ animation flame\nfacings 2\nflame.111\ngrass_S.111\nmina\n";
         let w = Wanted::new(&all);
         let u = uses_in("maps/a", "arch map\nend\narch titan\nx 1\nend\n", &w).unwrap();
         assert!(u.breaks);
+        assert_eq!(u.tiles, vec![(1, 0)]);
+    }
+
+    #[test]
+    fn latin_1_maps_are_scanned_too() {
+        let map = b"arch map\nname Caf\xe9\nend\narch grass\nx 1\nend\n";
+        let w = wanted(&[(Kind::Arch, "grass", false)]);
+        let u = uses_in("maps/c", &decode(map), &w).unwrap();
         assert_eq!(u.tiles, vec![(1, 0)]);
     }
 }

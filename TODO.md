@@ -4,8 +4,13 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
 ## Review and commit
 
-- [ ] The arch impact check's reverse index *arch → (file, tiles)*, if
-      `git grep` and the batches prove too slow on the real repositories.
+- [ ] The arch impact check's reverse index _arch → (file, tiles)_, if
+      it gets slow. On the real repositories (December 2026) checking all
+      1,933 files that mention `grass` took 3.5 s, and the first batch
+      under a second.
+- [ ] The impact check sends everything found so far with every batch,
+      uncompressed: 1.2 MB for the 1,419 maps that use `grass`. Send only
+      what is new, or compress the API's responses.
 - [ ] Requests with several files (a new map with the `.arc` and `.png`
       files it needs, even across repositories), committed together.
 - [ ] Notifications of new requests, reviews and comments: in the app,
@@ -16,6 +21,15 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 - [ ] Comments on an object, not just a tile or a line.
 - [ ] Review required or optional per path pattern for arch, treasure,
       image and text files, with a direct commit for users with `commit`.
+
+## Files
+
+- [ ] Files that are not UTF-8 cannot be opened: `maps/darcap/darcap/circus/fz_lobby`
+      is Latin-1 (every other text file in crossfire-maps and
+      crossfire-arch is ASCII or UTF-8). Show them, and keep their
+      encoding when a copy is saved, or convert them to UTF-8 upstream.
+      Exits, quest and animation references in such files are not found
+      either.
 
 ## Sync
 
