@@ -22,6 +22,8 @@ use std::sync::Arc;
 
 pub struct AppState {
     pub repositories: Vec<Repository>,
+    /// Extra directories the arch impact check reads.
+    pub scan_sources: Vec<crate::config::ScanSource>,
     /// The arch index for the arch repository's current HEAD, rebuilt when
     /// HEAD moves.
     pub arch_index: tokio::sync::Mutex<Option<Arc<ArchIndex>>>,

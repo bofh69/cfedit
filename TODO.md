@@ -4,11 +4,8 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
 ## Review and commit
 
-- [ ] The arch impact check, the rest of it: maps that use an arch
-      through its changed face, animation or treasure list (now only the
-      arch is listed); extra read-only scan sources; the reverse index
-      *arch → (file, tiles)* for speed; the scan position saved with the
-      request.
+- [ ] The arch impact check's reverse index *arch → (file, tiles)*, if
+      `git grep` and the batches prove too slow on the real repositories.
 - [ ] Requests with several files (a new map with the `.arc` and `.png`
       files it needs, even across repositories), committed together.
 - [ ] Notifications of new requests, reviews and comments: in the app,

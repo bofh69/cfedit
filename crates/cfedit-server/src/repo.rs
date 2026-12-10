@@ -157,6 +157,38 @@ impl From<RepositoryConfig> for Repository {
     }
 }
 
+/// Text files under `dir` (any directory, not a repository) that contain
+/// any of `words` (fixed strings), relative to it. Dot files are left out.
+pub async fn grep_dir(dir: &std::path::Path, words: &[&str]) -> Result<Vec<String>, GitError> {
+    let mut cmd = git_command();
+    cmd.current_dir(dir)
+        .args(["grep", "--no-index", "-l", "-z", "-I", "-F"]);
+    for w in words {
+        cmd.arg("-e").arg(w);
+    }
+    cmd.arg("--").arg(".");
+    let out = tokio::time::timeout(GIT_TIMEOUT, cmd.output())
+        .await
+        .map_err(|_| GitError::Failed("git grep timed out".into()))?
+        .map_err(|e| GitError::Failed(format!("running git: {e}")))?;
+    match out.status.code() {
+        Some(0) | Some(1) => {}
+        _ => {
+            return Err(GitError::Failed(
+                String::from_utf8_lossy(&out.stderr).into_owned(),
+            ));
+        }
+    }
+    Ok(out
+        .stdout
+        .split(|b| *b == 0)
+        .filter(|s| !s.is_empty())
+        .map(|s| String::from_utf8_lossy(s).into_owned())
+        .map(|p| p.strip_prefix("./").map(str::to_string).unwrap_or(p))
+        .filter(|p| !crate::paths::is_hidden(p))
+        .collect())
+}
+
 impl Repository {
     pub fn fetch_stats(&self) -> FetchStats {
         FetchStats {

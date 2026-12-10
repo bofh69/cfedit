@@ -224,6 +224,13 @@ test("renaming an arch shows what it breaks, and approving needs a reason", asyn
   await start.getByRole("button", { name: "Hide" }).click();
   await expect(impact.getByRole("application")).toHaveCount(0);
 
+  // Kept with the request: after a reload it is all there at once, and
+  // can be checked again.
+  await r.page.reload();
+  await expect(row).toContainText("breaks");
+  await impact.getByRole("button", { name: "Check again" }).click();
+  await expect(row).toContainText("line 3");
+
   // Approving asks why first; nothing is approved (or committed) here.
   await expect(
     r.page.getByLabel(/Why approve it although it breaks/),

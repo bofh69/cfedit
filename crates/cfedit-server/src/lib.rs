@@ -96,6 +96,7 @@ pub async fn app(config: &config::Config) -> anyhow::Result<Router> {
     }
     let state = Arc::new(api::AppState {
         repositories,
+        scan_sources: config.scan_sources.clone(),
         arch_index: Default::default(),
         quest_index: Default::default(),
         quest_refs: Default::default(),

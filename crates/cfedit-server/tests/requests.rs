@@ -56,6 +56,12 @@ async fn setup() -> World {
 
 /// With `push`: the clone has a bare `origin` it pushes to.
 async fn setup_with(push: bool) -> World {
+    setup_full(push, "").await
+}
+
+/// With `extra` added to the repository's config (`arches = true`), and
+/// `tail` to the end of the config (scan sources).
+async fn setup_full(push: bool, extra: &str) -> World {
     let dir = tempfile::tempdir().unwrap();
     let maps = dir.path().join("maps");
     std::fs::create_dir(&maps).unwrap();
@@ -81,7 +87,7 @@ async fn setup_with(push: bool) -> World {
     let data = dir.path().join("data");
     let repos = format!(
         "[git]\nname = \"cfedit\"\nemail = \"cfedit@example.invalid\"\n\
-         [[repository]]\nname = \"crossfire-maps\"\npath = {:?}\nmount = \"maps\"\npush = {push}\n",
+         [[repository]]\nname = \"crossfire-maps\"\npath = {:?}\nmount = \"maps\"\npush = {push}\n{extra}",
         maps.display().to_string()
     );
     let app = app_with(&data, &repos).await;
@@ -877,4 +883,122 @@ async fn administrators_see_failed_commits_and_pushes() {
             .contains("not committed"),
         "{p}"
     );
+}
+
+#[tokio::test]
+async fn the_impact_check_follows_faces_into_maps_keeps_its_scan_and_reads_sources() {
+    let dir = tempfile::tempdir().unwrap();
+    let local = dir.path().join("localdir");
+    std::fs::create_dir_all(local.join("scorn")).unwrap();
+    std::fs::write(
+        local.join("scorn/inn"),
+        "arch map\nregion scorn\nend\narch titan\nx 2\ny 1\nend\n",
+    )
+    .unwrap();
+    let extra = format!(
+        "arches = true\n[[scan_source]]\nname = \"localdir\"\npath = {:?}\n",
+        local.display().to_string()
+    );
+    let w = setup_full(false, &extra).await;
+    make_reviewer(&w).await;
+    commit_file(
+        &w.repo(),
+        "arch/titan.arc",
+        "Object titan\nface titan.111\nend\n",
+        "Titan",
+    );
+    commit_file(
+        &w.repo(),
+        "arch/titan.face",
+        "face titan.111\nmagicmap red\nend\n",
+        "Titan face",
+    );
+    commit_file(
+        &w.repo(),
+        "test/hall",
+        "arch map\nend\narch titan\nx 1\ny 0\nend\n",
+        "Hall",
+    );
+
+    // The face goes: the titan arch breaks, and so do the maps with titans.
+    let r = w
+        .alice
+        .post(
+            &w.app,
+            "/api/v1/copies",
+            json!({ "path": "maps/arch/titan.face" }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let copy = r.json()["id"].as_i64().unwrap();
+    let r = save(&w, &w.alice, copy, 1, "# Gone\n").await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let id = submit(&w, copy).await["id"].as_i64().unwrap();
+    let uri = format!("/api/v1/requests/{id}/impact");
+    let r = w.bob.get(&w.app, &uri).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let i = r.json();
+    assert_eq!(
+        i["affected"],
+        json!([
+            { "kind": "face", "name": "titan.111", "removed": true },
+            {
+                "kind": "arch", "name": "titan", "removed": false,
+                "via": { "kind": "face", "name": "titan.111", "removed": true },
+            },
+        ])
+    );
+    let files: Vec<&str> = i["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["file"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        files,
+        vec![
+            "maps/arch/titan.arc",
+            "maps/test/hall",
+            "localdir/scorn/inn"
+        ]
+    );
+    assert!(
+        i["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["breaks"] == true)
+    );
+    assert_eq!(i["rows"][2]["external"], true);
+    assert_eq!(i["rows"][2]["region"], "scorn");
+    assert_eq!(i["breaking"], 3);
+
+    // Kept: asked again, the same scan comes back without scanning.
+    let stamp = |w: &World| {
+        let pool = w.store.pool.clone();
+        async move {
+            sqlx::query_scalar::<_, String>("SELECT scan FROM impact_scan WHERE request_id = ?")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+        }
+    };
+    let before = stamp(&w).await;
+    std::fs::remove_file(local.join("scorn/inn")).unwrap();
+    let r = w.bob.get(&w.app, &uri).await;
+    assert_eq!(r.json()["rows"].as_array().unwrap().len(), 3);
+    assert_eq!(stamp(&w).await, before);
+    // Started over, it finds what is there now.
+    let r = w.bob.get(&w.app, &format!("{uri}?restart=true")).await;
+    assert_eq!(r.json()["rows"].as_array().unwrap().len(), 2, "{}", r.body);
+    // A commit moves the head: the scan starts over by itself.
+    commit_file(
+        &w.repo(),
+        "test/hall2",
+        "arch map\nend\narch titan\nend\n",
+        "Hall 2",
+    );
+    let r = w.bob.get(&w.app, &uri).await;
+    assert_eq!(r.json()["rows"].as_array().unwrap().len(), 3, "{}", r.body);
 }

@@ -53,6 +53,14 @@ path = "/srv/cfedit/crossfire-arch"
 mount = "arch"
 arches = true
 
+# Extra directories the arch impact check reads for uses of arches,
+# treasure lists and faces, beside the repositories: a game server's
+# overlay maps, say. They are never written, and their files are listed by
+# name (as `localdir/…`) to every reviewer, not served.
+# [[scan_source]]
+# name = "localdir"
+# path = "/srv/crossfire/var/crossfire/maps"
+
 # The author and committer of cfedit's commits. Each commit also names the
 # requester (Co-authored-by) and the approver (Reviewed-by), with the git
 # name and e-mail set for them under Administration > Users.

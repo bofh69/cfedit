@@ -314,7 +314,7 @@ Whenever a request changes an `.arc`, `.face` or `.trs` file, the review page li
 - **Incremental scan:** the scan runs in batches and the reviewer sees results as they arrive. It stops after the first batch of impacted files (e.g. 50) or a few seconds of scanning, whichever comes first, and shows “50 impacted files so far, 1,240 of 4,930 maps scanned — Show more”. It continues from where it stopped only when the reviewer clicks **Show more** (or **Scan all**). The scan position is saved with the request, so it resumes after a reload, and starts over if the request's arch files change.
 - **Speed where possible:** for the configured repositories and copies the server keeps a reverse index *arch name → (file, tiles)*, rebuilt from each new commit and copy save, so those parts answer almost at once. Extra scan sources are read file by file, which is where the incremental scan matters most.
 - The same check is shown before a direct commit by users with `commit` on `arch/**`.
-- **Done so far:** `.arc`, `.trs` and `.face` changes (uses of the arches, treasure lists, faces and animations themselves), maps with tiles and regions, treasure lists, arches, `.face` files, artifacts and formulae in the configured repositories and in copies, batches with a cursor kept by the page, filtering by region, the map render with the affected tiles, and the gate. Not yet: the uses of arches through their changed faces or treasure lists (maps holding an arch whose face was removed), extra scan sources, the reverse index and the scan position saved with the request.
+- **Done so far:** everything above but the reverse index: `git grep` finds the files that mention an affected name, so only those are read and parsed.
 
 ### Other kinds
 

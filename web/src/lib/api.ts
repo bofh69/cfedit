@@ -870,13 +870,18 @@ export interface AffectedArch {
   removed: boolean;
   /** The attributes whose values changed. */
   attributes?: string[];
+  /** For an arch affected through what it uses: that face, animation or
+   * treasure list. */
+  via?: { kind: AffectedArch["kind"]; name: string; removed: boolean };
 }
 
 /** A file that uses affected arches. */
 export interface ImpactRow {
   file: string;
-  /** It uses a removed arch. */
+  /** It uses something removed. */
   breaks: boolean;
+  /** In a scan source the server reads, not a repository: not served. */
+  external?: boolean;
   /** What it uses: arch names, others with their kind, such as
    * `orc (treasure list)`. */
   names: string[];
@@ -895,33 +900,33 @@ export interface Unnamed {
   changes: number;
 }
 
-/** One batch of the arch impact check of a request. */
+/** The arch impact check of a request so far (the server keeps it). The
+ * scan fields are missing when nothing is affected. */
 export interface Impact {
   affected: AffectedArch[];
-  rows: ImpactRow[];
-  hidden: Unnamed;
+  rows?: ImpactRow[];
+  /** Files found that you cannot read. */
+  hidden?: Unnamed;
   /** Files checked so far, of `total` that mention an affected name. */
-  scanned: number;
-  total: number;
-  /** Where the next batch starts, when there is more. */
+  scanned?: number;
+  total?: number;
+  /** Set when there are more files to check. */
   next?: number;
-  /** With the first batch: uses in open copies. */
+  /** Uses in open copies. */
   copies?: Unnamed;
-  /** With the first batch: files and copies that break, in all. */
+  /** Files and copies that break, in all. */
   breaking?: number;
 }
 
-/** The next batch of the arch impact check, from `cursor`; `all` checks
- * every file left. */
+/** The arch impact check so far; with `more` it checks the next batch of
+ * files, with `all` the rest, and `restart` starts it over. */
 export async function requestImpact(
   id: number,
-  cursor = 0,
-  all = false,
+  step: "" | "more" | "all" | "restart" = "",
 ): Promise<Impact> {
-  const q = new URLSearchParams({ cursor: String(cursor) });
-  if (all) q.set("all", "true");
+  const q = step ? `?${step}=true` : "";
   return (
-    await request(`${BASE}/requests/${id}/impact?${q}`)
+    await request(`${BASE}/requests/${id}/impact${q}`)
   ).json() as Promise<Impact>;
 }
 

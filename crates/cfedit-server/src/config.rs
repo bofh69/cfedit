@@ -41,6 +41,19 @@ pub struct Config {
     /// The author and committer of cfedit's commits.
     #[serde(default)]
     pub git: GitIdentity,
+    /// Extra directories the arch impact check reads, such as a game
+    /// server's overlay maps: never written, and not served as files.
+    #[serde(rename = "scan_source", default)]
+    pub scan_sources: Vec<ScanSource>,
+}
+
+/// A directory the arch impact check also looks in (`[[scan_source]]`).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ScanSource {
+    /// Shown before each file's path, as in `localdir/maps/…`.
+    pub name: String,
+    pub path: PathBuf,
 }
 
 /// A name and e-mail address for git commits (`[git]`).
@@ -270,6 +283,19 @@ impl Config {
                 r.name
             );
         }
+        let mut names = std::collections::HashSet::new();
+        for s in &config.scan_sources {
+            anyhow::ensure!(
+                crate::paths::valid_path(&s.name) && !s.name.contains('/'),
+                "scan_source {:?}: name must be a single path segment",
+                s.name
+            );
+            anyhow::ensure!(
+                names.insert(&s.name) && !config.repositories.iter().any(|r| r.mount == s.name),
+                "scan_source {}: the name is taken (by another source or a mount)",
+                s.name
+            );
+        }
         anyhow::ensure!(
             config.repositories.iter().filter(|r| r.arches).count() <= 1,
             "only one repository can have `arches = true`"
@@ -362,6 +388,21 @@ mod tests {
 
     fn env(k: &str) -> Option<String> {
         (k == "GH_SECRET").then(|| "from env".to_string())
+    }
+
+    #[test]
+    fn scan_sources_have_names_of_their_own() {
+        let repo = "[[repository]]\nname = \"m\"\npath = \"/x\"\nmount = \"maps\"\n";
+        let source = |name: &str| format!("[[scan_source]]\nname = {name:?}\npath = \"/y\"\n");
+        let ok = format!("{repo}{}", source("localdir"));
+        let c = Config::from_toml_with_env(&ok, &env).unwrap();
+        assert_eq!(c.scan_sources[0].name, "localdir");
+        for bad in ["maps", "a/b", ""] {
+            let e = Config::from_toml_with_env(&format!("{repo}{}", source(bad)), &env);
+            assert!(e.is_err(), "{bad}");
+        }
+        let twice = format!("{repo}{}{}", source("l"), source("l"));
+        assert!(Config::from_toml_with_env(&twice, &env).is_err());
     }
 
     #[test]

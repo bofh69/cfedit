@@ -25,7 +25,7 @@ use crate::access::{Access, Permission};
 use crate::api::{ApiResult, SharedState};
 use cf_formats::treasure::{TreasureFile, TreasureItem};
 use cf_formats::{Document, Field, FileKind, Item, Object};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
@@ -79,6 +79,65 @@ pub struct Affected {
     /// The attributes whose values changed (for a changed arch).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub attributes: Vec<String>,
+    /// For an arch affected through what it uses: that face, animation or
+    /// treasure list.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub via: Option<Via>,
+}
+
+/// What an arch is affected through.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Via {
+    pub kind: Kind,
+    pub name: String,
+    /// It is removed, so the arch's uses break too.
+    pub removed: bool,
+}
+
+impl Affected {
+    /// Its uses break: it is gone, or what it uses is.
+    pub fn breaks(&self) -> bool {
+        self.removed || self.via.as_ref().is_some_and(|v| v.removed)
+    }
+}
+
+/// The arches (from the arch index) that use an affected face, animation
+/// or treasure list, as affected through it: maps holding them are
+/// affected too. Arches already affected are left out.
+pub fn through_arches(
+    affected: &[Affected],
+    arches: &BTreeMap<String, crate::archindex::ArchInfo>,
+) -> Vec<Affected> {
+    let find = |kind: Kind, name: Option<&String>| {
+        let name = name?;
+        affected.iter().find(|a| a.kind == kind && &a.name == name)
+    };
+    let mut out = Vec::new();
+    for (arch, info) in arches {
+        if affected
+            .iter()
+            .any(|a| a.kind == Kind::Arch && &a.name == arch)
+        {
+            continue;
+        }
+        let source = find(Kind::Face, info.face.as_ref())
+            .or_else(|| find(Kind::Animation, info.animation.as_ref()))
+            .or_else(|| find(Kind::Treasure, info.randomitems.as_ref()));
+        if let Some(s) = source {
+            out.push(Affected {
+                kind: Kind::Arch,
+                name: arch.clone(),
+                removed: false,
+                attributes: Vec::new(),
+                via: Some(Via {
+                    kind: s.kind,
+                    name: s.name.clone(),
+                    removed: s.removed,
+                }),
+            });
+        }
+    }
+    out
 }
 
 /// One arch: its head and `More` parts, each as its attributes in order.
@@ -164,6 +223,7 @@ fn affected_arches(old: &str, new: &str) -> Vec<Affected> {
                 name: name.clone(),
                 removed: true,
                 attributes: Vec::new(),
+                via: None,
             }),
             Some(now) if now != parts => {
                 let mut keys = BTreeSet::new();
@@ -178,6 +238,7 @@ fn affected_arches(old: &str, new: &str) -> Vec<Affected> {
                     name: name.clone(),
                     removed: false,
                     attributes: keys.into_iter().collect(),
+                    via: None,
                 });
             }
             Some(_) => {}
@@ -212,6 +273,7 @@ fn compare(
             name: name.clone(),
             removed: now.is_none(),
             attributes: Vec::new(),
+            via: None,
         });
     }
     out
@@ -304,7 +366,7 @@ impl Wanted {
         Wanted {
             removed: affected
                 .iter()
-                .map(|a| ((a.kind, a.name.clone()), a.removed))
+                .map(|a| ((a.kind, a.name.clone()), a.breaks()))
                 .collect(),
         }
     }
@@ -320,7 +382,7 @@ impl Wanted {
 }
 
 /// What one file uses of what is affected.
-#[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Uses {
     /// What it uses: arch names, and other kinds with theirs, such as
     /// `orc (treasure list)`.
@@ -334,10 +396,10 @@ pub struct Uses {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub region: Option<String>,
     /// On a map: the tiles (x, y), each once, at most [`MAX_PLACES`].
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tiles: Vec<(i64, i64)>,
     /// Elsewhere: the line numbers (from 1), at most [`MAX_PLACES`].
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub lines: Vec<usize>,
 }
 
@@ -449,18 +511,21 @@ pub fn uses_in(path: &str, text: &str, wanted: &Wanted) -> Option<Uses> {
 }
 
 /// A file that uses what is affected.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Row {
     pub file: String,
     /// It uses something removed.
     pub breaks: bool,
+    /// In a scan source, not a repository: named, not served.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub external: bool,
     #[serde(flatten)]
     pub uses: Uses,
 }
 
 /// Uses in files the reviewer may not read, or in other people's copies:
 /// counted, not named.
-#[derive(Debug, Clone, Copy, Default, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Unnamed {
     pub breaks: usize,
     pub changes: usize,
@@ -476,18 +541,63 @@ impl Unnamed {
     }
 }
 
-/// One batch of the scan.
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct Batch {
+/// A scan so far: kept with the request, so it goes on where it stopped,
+/// and shown to each reader as their access allows ([`Scan::shown`]).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Scan {
+    /// Every file found, readable by the reader or not.
     pub rows: Vec<Row>,
-    pub hidden: Unnamed,
-    /// Files checked so far (with the ones before the cursor).
+    /// Files checked so far.
     pub scanned: usize,
-    /// Files that mention an affected arch's name, to be checked.
+    /// Files that mention an affected name, to be checked.
     pub total: usize,
     /// Where the next batch starts, when there is more.
+    pub next: Option<usize>,
+    /// Uses in open copies.
+    pub copies: Unnamed,
+    /// Files and copies that break, in all (an approval needs a reason).
+    pub breaking: usize,
+}
+
+/// A scan as one reader sees it.
+#[derive(Debug, Clone, Serialize)]
+pub struct Shown {
+    pub rows: Vec<Row>,
+    pub hidden: Unnamed,
+    pub scanned: usize,
+    pub total: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next: Option<usize>,
+    pub copies: Unnamed,
+    pub breaking: usize,
+}
+
+impl Scan {
+    /// The rows the reader may read; the others counted.
+    pub fn shown(&self, access: &Access) -> Shown {
+        let mut hidden = Unnamed::default();
+        let rows = self
+            .rows
+            .iter()
+            .filter(|r| {
+                let ok = r.external || access.can(&r.file, Permission::Read);
+                if !ok {
+                    hidden.add(r.breaks);
+                }
+                ok
+            })
+            .cloned()
+            .collect();
+        Shown {
+            rows,
+            hidden,
+            scanned: self.scanned,
+            total: self.total,
+            next: self.next,
+            copies: self.copies,
+            breaking: self.breaking,
+        }
+    }
 }
 
 /// When a batch stops.
@@ -506,97 +616,159 @@ pub struct Own<'a> {
     pub text: &'a str,
 }
 
-/// The files in the repositories that mention any of `names`, sorted,
-/// each as (repository, path in it, commit).
+/// Where a file to check is.
+#[derive(Debug, Clone)]
+enum Place {
+    /// In a repository (by index) at a commit.
+    Repo(usize, String),
+    /// In a scan source (by index).
+    Source(usize),
+}
+
+/// The files that mention any of `words`, sorted (the repositories by
+/// mount, then the scan sources), each with the path shown for it.
 async fn candidates(
     state: &SharedState,
-    names: &BTreeSet<String>,
-) -> ApiResult<Vec<(usize, String, String)>> {
-    let words: Vec<&str> = names.iter().map(String::as_str).collect();
+    words: &BTreeSet<String>,
+) -> ApiResult<Vec<(Place, String)>> {
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
     let mut out = Vec::new();
     if words.is_empty() {
         return Ok(out);
     }
-    for (k, repo) in state.repositories.iter().enumerate() {
+    let mut repos: Vec<(usize, &crate::repo::Repository)> =
+        state.repositories.iter().enumerate().collect();
+    repos.sort_by(|a, b| a.1.mount.cmp(&b.1.mount));
+    for (k, repo) in repos {
         let head = repo.head().await?;
-        for rel in repo.grep_files(&head, &words).await? {
-            out.push((k, rel, head.clone()));
+        let mut files = repo.grep_files(&head, &words).await?;
+        files.sort();
+        out.extend(
+            files
+                .into_iter()
+                .map(|rel| (Place::Repo(k, head.clone()), rel)),
+        );
+    }
+    for (k, source) in state.scan_sources.iter().enumerate() {
+        match crate::repo::grep_dir(&source.path, &words).await {
+            Ok(mut files) => {
+                files.sort();
+                out.extend(files.into_iter().map(|rel| (Place::Source(k), rel)));
+            }
+            // A source that is gone or unreadable is left out, not fatal.
+            Err(e) => tracing::warn!("scan source {}: {e}", source.name),
         }
     }
-    out.sort_by(|a, b| {
-        let m = |x: &(usize, String, String)| (state.repositories[x.0].mount.clone(), x.1.clone());
-        m(a).cmp(&m(b))
-    });
     Ok(out)
 }
 
-/// Checks the files that mention `affected` names, from `cursor` on,
-/// until `limits` (or to the end without them). The reviewer's `access`
-/// decides which files are named.
+/// A fingerprint of what a scan reads: each repository's head. A scan
+/// kept with another one starts over.
+pub async fn heads(state: &SharedState) -> ApiResult<String> {
+    let mut out = String::new();
+    for repo in &state.repositories {
+        out.push_str(&repo.head().await?);
+        out.push(' ');
+    }
+    Ok(out)
+}
+
+/// Checks the files that mention `affected` names, from `scan.next` on,
+/// until `limits` (or to the end without them), adding what it finds to
+/// `scan`. A new scan (`scanned` 0) checks the changed file first, as
+/// proposed.
 pub async fn scan(
     state: &SharedState,
-    access: &Access,
     affected: &[Affected],
     own: &Own<'_>,
-    cursor: usize,
+    scan: &mut Scan,
     limits: Option<Limits>,
-) -> ApiResult<Batch> {
+) -> ApiResult<()> {
     let wanted = Wanted::new(affected);
     let mut files = candidates(state, &wanted.words()).await?;
-    // The changed file itself counts as proposed: its own references to an
-    // arch it removes break.
-    files.retain(|(k, rel, _)| format!("{}/{rel}", state.repositories[*k].mount) != own.path);
-    let mut batch = Batch {
-        total: files.len() + 1,
-        ..Batch::default()
-    };
+    // The changed file itself counts as proposed: its own references to
+    // what it removes break.
+    files.retain(|(place, rel)| match place {
+        Place::Repo(k, _) => format!("{}/{rel}", state.repositories[*k].mount) != own.path,
+        Place::Source(_) => true,
+    });
+    scan.total = files.len() + 1;
     let started = Instant::now();
-    let mut pos = cursor.min(batch.total);
-    let record = |file: String, uses: Uses, batch: &mut Batch| {
-        let breaks = uses.breaks;
-        if access.can(&file, Permission::Read) {
-            batch.rows.push(Row { file, breaks, uses });
-        } else {
-            batch.hidden.add(breaks);
-        }
-    };
+    let mut pos = scan.next.unwrap_or(scan.scanned).min(scan.total);
+    let mut found = 0;
     if pos == 0 {
         if let Some(uses) = uses_in(own.path, own.text, &wanted) {
-            record(own.path.to_string(), uses, &mut batch);
+            scan.rows.push(Row {
+                file: own.path.to_string(),
+                breaks: uses.breaks,
+                external: false,
+                uses,
+            });
+            found += 1;
         }
         pos = 1;
     }
-    while pos < batch.total {
+    while pos < scan.total {
         if let Some(l) = limits
-            && (batch.rows.len() >= l.rows || started.elapsed() >= l.time)
+            && (found >= l.rows || started.elapsed() >= l.time)
         {
             break;
         }
-        // The files are sorted by repository, so a chunk is read with one
-        // `git cat-file` per repository in it.
+        // A chunk is read with one `git cat-file` per repository in it.
         let chunk = &files[pos - 1..(pos - 1 + CHUNK).min(files.len())];
         let mut i = 0;
         while i < chunk.len() {
-            let (k, _, head) = &chunk[i];
-            let same = chunk[i..].iter().take_while(|c| c.0 == *k).count();
-            let rels: Vec<String> = chunk[i..i + same].iter().map(|c| c.1.clone()).collect();
-            let repo = &state.repositories[*k];
-            let contents = repo.read_many(head, &rels).await?;
-            for (rel, bytes) in rels.iter().zip(contents) {
-                let Some(text) = bytes.and_then(|b| String::from_utf8(b).ok()) else {
-                    continue;
-                };
-                if let Some(uses) = uses_in(rel, &text, &wanted) {
-                    record(format!("{}/{rel}", repo.mount), uses, &mut batch);
+            let texts: Vec<(String, bool, Option<String>)> = match &chunk[i].0 {
+                Place::Repo(k, head) => {
+                    let same = chunk[i..]
+                        .iter()
+                        .take_while(|c| matches!(&c.0, Place::Repo(j, _) if j == k))
+                        .count();
+                    let rels: Vec<String> =
+                        chunk[i..i + same].iter().map(|c| c.1.clone()).collect();
+                    let repo = &state.repositories[*k];
+                    let contents = repo.read_many(head, &rels).await?;
+                    i += same;
+                    rels.into_iter()
+                        .zip(contents)
+                        .map(|(rel, b)| {
+                            (
+                                format!("{}/{rel}", repo.mount),
+                                false,
+                                b.and_then(|b| String::from_utf8(b).ok()),
+                            )
+                        })
+                        .collect()
+                }
+                Place::Source(k) => {
+                    let source = &state.scan_sources[*k];
+                    let rel = &chunk[i].1;
+                    i += 1;
+                    let text = tokio::fs::read(source.path.join(rel))
+                        .await
+                        .ok()
+                        .and_then(|b| String::from_utf8(b).ok());
+                    vec![(format!("{}/{rel}", source.name), true, text)]
+                }
+            };
+            for (file, external, text) in texts {
+                let Some(text) = text else { continue };
+                if let Some(uses) = uses_in(&file, &text, &wanted) {
+                    scan.rows.push(Row {
+                        file,
+                        breaks: uses.breaks,
+                        external,
+                        uses,
+                    });
+                    found += 1;
                 }
             }
-            i += same;
         }
         pos += chunk.len();
     }
-    batch.scanned = pos;
-    batch.next = (pos < batch.total).then_some(pos);
-    Ok(batch)
+    scan.scanned = pos;
+    scan.next = (pos < scan.total).then_some(pos);
+    Ok(())
 }
 
 /// Uses in other people's open copies (and the reviewer's own, which are
@@ -650,6 +822,7 @@ Object big\nface big.111\nend\nMore\nObject big_2\nx 1\nend\n";
             name: name.into(),
             removed,
             attributes: vec![],
+            via: None,
         }
     }
 
@@ -662,6 +835,7 @@ Object big\nface big.111\nend\nMore\nObject big_2\nx 1\nend\n";
                     name: name.to_string(),
                     removed: *removed,
                     attributes: vec![],
+                    via: None,
                 })
                 .collect::<Vec<_>>(),
         )
@@ -805,5 +979,57 @@ animation flame\nfacings 2\nflame.111\ngrass_S.111\nmina\n";
         let u = uses_in("f/g.face", text, &w).unwrap();
         // Its own `face grass.111` defines it.
         assert_eq!((u.count, u.lines), (2, vec![2, 7]));
+    }
+
+    #[test]
+    fn arches_are_affected_through_their_faces_and_lists() {
+        use crate::archindex::ArchInfo;
+        let mut arches = BTreeMap::new();
+        let info = |face: Option<&str>, items: Option<&str>| ArchInfo {
+            face: face.map(String::from),
+            randomitems: items.map(String::from),
+            ..ArchInfo::default()
+        };
+        arches.insert("titan".to_string(), info(Some("titan.111"), None));
+        arches.insert("orc".to_string(), info(Some("orc.111"), Some("orc")));
+        arches.insert("rock".to_string(), info(Some("rock.111"), None));
+        let affected = vec![
+            Affected {
+                kind: Kind::Face,
+                name: "titan.111".into(),
+                removed: true,
+                attributes: vec![],
+                via: None,
+            },
+            Affected {
+                kind: Kind::Treasure,
+                name: "orc".into(),
+                removed: false,
+                attributes: vec![],
+                via: None,
+            },
+        ];
+        let found = through_arches(&affected, &arches);
+        let got: Vec<_> = found
+            .iter()
+            .map(|a| {
+                (
+                    a.name.as_str(),
+                    a.breaks(),
+                    a.via.as_ref().unwrap().name.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            got,
+            vec![("orc", false, "orc"), ("titan", true, "titan.111")]
+        );
+        // A map holding a titan breaks.
+        let mut all = affected.clone();
+        all.extend(found);
+        let w = Wanted::new(&all);
+        let u = uses_in("maps/a", "arch map\nend\narch titan\nx 1\nend\n", &w).unwrap();
+        assert!(u.breaks);
+        assert_eq!(u.tiles, vec![(1, 0)]);
     }
 }

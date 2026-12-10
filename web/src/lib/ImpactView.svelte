@@ -70,25 +70,19 @@
     }
   }
 
-  async function more(cursor: number, all = false) {
+  /** Reads the check so far (the server keeps it), or goes on with it. */
+  async function more(step: "" | "more" | "all" | "restart" = "") {
     busy = true;
     error = null;
     try {
-      const i = await requestImpact(id, cursor, all);
-      if (cursor === 0) {
-        affected = i.affected;
-        rows = [];
-        hidden = { breaks: 0, changes: 0 };
-        copies = i.copies ?? { breaks: 0, changes: 0 };
-        breaking = i.breaking ?? 0;
-      }
-      rows = [...rows, ...i.rows];
-      hidden = {
-        breaks: hidden.breaks + i.hidden.breaks,
-        changes: hidden.changes + i.hidden.changes,
-      };
-      scanned = i.scanned;
-      total = i.total;
+      const i = await requestImpact(id, step);
+      affected = i.affected;
+      rows = i.rows ?? [];
+      hidden = i.hidden ?? { breaks: 0, changes: 0 };
+      copies = i.copies ?? { breaks: 0, changes: 0 };
+      breaking = i.breaking ?? 0;
+      scanned = i.scanned ?? 0;
+      total = i.total ?? 0;
       next = i.next;
       loaded = true;
     } catch (e) {
@@ -101,7 +95,7 @@
   $effect(() => {
     void id;
     void version;
-    untrack(() => void more(0));
+    untrack(() => void more());
   });
 
   const regions = $derived(
@@ -161,7 +155,12 @@
         <li>
           {#if a.kind !== "arch"}<span class="muted">{KINDS[a.kind]}</span>
           {/if}<code>{a.name}</code>
-          {#if a.removed}
+          {#if a.via}
+            <span class={a.via.removed ? "bad" : "muted"}>
+              through its {KINDS[a.via.kind]}
+              <code>{a.via.name}</code>{a.via.removed ? ", removed" : ""}
+            </span>
+          {:else if a.removed}
             <span class="bad">removed or renamed</span>
           {:else}
             <span class="muted">
@@ -228,7 +227,15 @@
         <tbody>
           {#each shown as r (r.file)}
             <tr>
-              <td><a href={link(r)}>{r.file}</a></td>
+              <td>
+                {#if r.external}{r.file}
+                  <span
+                    class="muted"
+                    title="Read from a scan source on the server"
+                  >
+                    (not in git)
+                  </span>{:else}<a href={link(r)}>{r.file}</a>{/if}
+              </td>
               <td>
                 {#if r.breaks}<span class="bad">breaks</span>{:else}<span
                     class="muted"
@@ -241,7 +248,7 @@
               <td>{r.count}</td>
               <td class="muted">
                 {places(r)}
-                {#if r.tiles}
+                {#if r.tiles && !r.external}
                   <button
                     class="small"
                     aria-expanded={open?.row.file === r.file}
@@ -292,15 +299,20 @@
         ({copies.breaks} break{copies.breaks === 1 ? "s" : ""}).
       </p>
     {/if}
-    {#if next !== undefined}
-      <div class="row">
-        <button onclick={() => more(next!)} disabled={busy}>Show more</button>
-        <button onclick={() => more(next!, true)} disabled={busy}>
-          Check all
-        </button>
-        {#if busy}<span class="muted">Checking…</span>{/if}
-      </div>
-    {/if}
+    <div class="row">
+      {#if next !== undefined}
+        <button onclick={() => more("more")} disabled={busy}>Show more</button>
+        <button onclick={() => more("all")} disabled={busy}>Check all</button>
+      {/if}
+      <button
+        onclick={() => more("restart")}
+        disabled={busy}
+        title="Forget what was found and check again from the start"
+      >
+        Check again
+      </button>
+      {#if busy}<span class="muted">Checking…</span>{/if}
+    </div>
   {/if}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
 </section>

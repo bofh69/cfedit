@@ -30,7 +30,7 @@ use crate::access::{Access, Permission};
 use crate::api::{ApiError, ApiResult, SharedState, resolve};
 use crate::audit;
 use crate::auth::CurrentUser;
-use crate::impact::{self, Affected, Batch, Limits, Own, Unnamed};
+use crate::impact::{self, Affected, Limits, Own, Scan};
 use crate::repo::{CommitError, GitError, HistoryEntry};
 use axum::{
     Json, Router,
@@ -265,18 +265,30 @@ async fn arch_change(
         return Ok(None);
     };
     let new = String::from_utf8_lossy(&new_bytes(state, s).await?).into_owned();
-    Ok(impact::affected(&r.path, &String::from_utf8_lossy(&old), &new).map(|a| (a, new)))
+    let Some(mut affected) = impact::affected(&r.path, &String::from_utf8_lossy(&old), &new) else {
+        return Ok(None);
+    };
+    // Maps hold arches, not faces or lists: the arches that use what
+    // changed are affected through it. Without an arch index, only direct
+    // uses are found.
+    if affected.iter().any(|a| a.kind != impact::Kind::Arch)
+        && let Ok(index) = crate::api::arch_index(state).await
+    {
+        let through = impact::through_arches(&affected, &index.arches);
+        affected.extend(through);
+    }
+    Ok(Some((affected, new)))
 }
 
-/// How many files and copies use arches the change removes, named or not.
+/// How many files and copies use what the change removes, readable by
+/// the reviewer or not.
 async fn breaking(
     state: &SharedState,
-    access: &Access,
     r: &RequestRow,
     affected: &[Affected],
     text: &str,
 ) -> ApiResult<usize> {
-    let removed: Vec<Affected> = affected.iter().filter(|a| a.removed).cloned().collect();
+    let removed: Vec<Affected> = affected.iter().filter(|a| a.breaks()).cloned().collect();
     if removed.is_empty() {
         return Ok(0);
     }
@@ -284,36 +296,39 @@ async fn breaking(
         path: &r.path,
         text,
     };
-    let all = impact::scan(state, access, &removed, &own, 0, None).await?;
+    let mut all = Scan::default();
+    impact::scan(state, &removed, &own, &mut all, None).await?;
     let copies = impact::in_copies(state, &removed, r.copy_id).await?;
-    Ok(all.rows.len() + all.hidden.breaks + copies.breaks)
+    Ok(all.rows.len() + copies.breaks)
 }
 
 #[derive(Deserialize)]
 struct ImpactQuery {
+    /// Check the next batch of files.
     #[serde(default)]
-    cursor: usize,
-    /// Check every file that is left, not just the next batch.
+    more: bool,
+    /// Check every file that is left.
     #[serde(default)]
     all: bool,
+    /// Throw away what was found and start over.
+    #[serde(default)]
+    restart: bool,
 }
 
 #[derive(Serialize)]
 struct Impact {
-    /// The arches the change removes or alters (empty for other files).
+    /// What the change removes or alters (empty for other files), arches
+    /// affected through a face or treasure list included.
     affected: Vec<Affected>,
+    /// What was found so far, as the reader may see it (`None` when there
+    /// is nothing to look for).
     #[serde(flatten)]
-    batch: Batch,
-    /// With the first batch: uses in open copies, and how many files and
-    /// copies break in all (an approval then needs a reason).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    copies: Option<Unnamed>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    breaking: Option<usize>,
+    scan: Option<impact::Shown>,
 }
 
-/// The arch impact check: the next batch of files that use arches the
-/// request removes or changes.
+/// The arch impact check: what was found so far of the files that use
+/// what the request removes or changes, and, when asked, the next batch
+/// (or all the rest). What was found is kept with the request.
 async fn impact(
     State(state): State<SharedState>,
     user: CurrentUser,
@@ -325,49 +340,63 @@ async fn impact(
     let Some((affected, text)) = arch_change(&state, &r, &s).await? else {
         return Ok(Json(Impact {
             affected: Vec::new(),
-            batch: Batch::default(),
-            copies: None,
-            breaking: None,
+            scan: None,
         }));
     };
     if affected.is_empty() {
         return Ok(Json(Impact {
             affected,
-            batch: Batch::default(),
-            copies: Some(Unnamed::default()),
-            breaking: Some(0),
+            scan: None,
         }));
     }
-    let access = user.access(&state).await?;
-    let own = Own {
-        path: &r.path,
-        text: &text,
-    };
-    let limits = if q.all {
-        Limits {
-            rows: usize::MAX,
-            time: std::time::Duration::from_secs(60),
+    // What the scan read: the version proposed, and every repository head.
+    let key = format!(
+        "{} {}",
+        s.blob.as_deref().unwrap_or(""),
+        impact::heads(&state).await?
+    );
+    let saved: Option<(String, String)> =
+        sqlx::query_as("SELECT key, scan FROM impact_scan WHERE request_id = ?")
+            .bind(id)
+            .fetch_optional(&state.store.pool)
+            .await?;
+    let kept = saved
+        .filter(|(k, _)| *k == key && !q.restart)
+        .and_then(|(_, scan)| serde_json::from_str::<Scan>(&scan).ok());
+    let fresh = kept.is_none();
+    let mut scan = kept.unwrap_or_default();
+    if fresh || ((q.more || q.all) && scan.next.is_some()) {
+        let own = Own {
+            path: &r.path,
+            text: &text,
+        };
+        let limits = Limits {
+            rows: if q.all { usize::MAX } else { IMPACT_BATCH },
+            time: std::time::Duration::from_secs(if q.all { 60 } else { 3 }),
+        };
+        impact::scan(&state, &affected, &own, &mut scan, Some(limits)).await?;
+        if fresh {
+            scan.copies = impact::in_copies(&state, &affected, r.copy_id).await?;
+            scan.breaking = breaking(&state, &r, &affected, &text).await?;
         }
-    } else {
-        Limits {
-            rows: IMPACT_BATCH,
-            time: std::time::Duration::from_secs(3),
-        }
-    };
-    let batch = impact::scan(&state, &access, &affected, &own, q.cursor, Some(limits)).await?;
-    let (copies, breaking) = if q.cursor == 0 {
-        (
-            Some(impact::in_copies(&state, &affected, r.copy_id).await?),
-            Some(breaking(&state, &access, &r, &affected, &text).await?),
+        sqlx::query(
+            "INSERT INTO impact_scan (request_id, key, scan) VALUES (?, ?, ?)
+             ON CONFLICT (request_id) DO UPDATE SET key = excluded.key, scan = excluded.scan,
+                 updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')",
         )
-    } else {
-        (None, None)
-    };
+        .bind(id)
+        .bind(&key)
+        .bind(
+            serde_json::to_string(&scan)
+                .map_err(|e| ApiError::internal("saving the impact scan", e))?,
+        )
+        .execute(&state.store.pool)
+        .await?;
+    }
+    let access = user.access(&state).await?;
     Ok(Json(Impact {
         affected,
-        batch,
-        copies,
-        breaking,
+        scan: Some(scan.shown(&access)),
     }))
 }
 
@@ -951,8 +980,7 @@ async fn review(
             ));
         }
         if let Some((affected, text)) = arch_change(&state, &r, &s).await? {
-            let access = user.access(&state).await?;
-            let n = breaking(&state, &access, &r, &affected, &text).await?;
+            let n = breaking(&state, &r, &affected, &text).await?;
             if n > 0 {
                 let reason = clean_text(req.breaks_reason, "reason")?;
                 if reason.is_empty() {
