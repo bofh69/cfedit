@@ -26,6 +26,7 @@
     type ReviewComment,
   } from "./api";
   import { listKeys } from "./keys";
+  import { refreshProblems } from "./problems.svelte";
   import { formatRoute, go } from "./route";
   import {
     EVENT_NAMES,
@@ -230,6 +231,7 @@
       reviewText = "";
       breaksReason = "";
       onchange();
+      void refreshProblems();
     });
   }
 
@@ -237,6 +239,7 @@
     return run(async () => {
       detail = await commitRequest(id);
       onchange();
+      void refreshProblems();
     });
   }
 

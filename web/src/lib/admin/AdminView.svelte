@@ -1,7 +1,7 @@
 <script lang="ts">
   import { listKeys } from "../keys";
   // The administration screen: users, groups, roles, grants, the access
-  // checker and the audit log. Delegated administrators (who may change
+  // checker, the audit log, and problems (failed commits and pushes). Delegated administrators (who may change
   // some grants but are not administrators) see grants and the checker.
   import { go, type AdminTab } from "../route";
   import { session } from "../session.svelte";
@@ -9,6 +9,8 @@
   import Grants from "./Grants.svelte";
   import Groups from "./Groups.svelte";
   import Log from "./Log.svelte";
+  import ProblemsView from "./ProblemsView.svelte";
+  import { problems } from "../problems.svelte";
   import Roles from "./Roles.svelte";
   import Users from "./Users.svelte";
 
@@ -21,11 +23,12 @@
     grants: "Grants",
     check: "Check access",
     log: "Audit log",
+    problems: "Problems",
   };
 
   let tabs = $derived<AdminTab[]>(
     session.me?.is_admin
-      ? ["users", "groups", "roles", "grants", "check", "log"]
+      ? ["problems", "users", "groups", "roles", "grants", "check", "log"]
       : session.me?.can_grant
         ? ["grants", "check"]
         : ["check"],
@@ -47,7 +50,8 @@
         aria-selected={t === shown}
         onclick={() => go({ kind: "admin", tab: t })}
       >
-        {LABELS[t]}
+        {LABELS[t]}{#if t === "problems" && problems.latest?.count}
+          <span class="count">{problems.latest.count}</span>{/if}
       </button>
     {/each}
   </div>
@@ -62,6 +66,8 @@
       <Grants />
     {:else if shown === "check"}
       <Check />
+    {:else if shown === "problems"}
+      <ProblemsView />
     {:else}
       <Log />
     {/if}
@@ -69,6 +75,14 @@
 </div>
 
 <style>
+  .count {
+    margin-left: 4px;
+    padding: 0 6px;
+    border-radius: 8px;
+    background: #cf222e;
+    color: white;
+    font-size: 12px;
+  }
   h2 {
     font-size: 18px;
     margin: 8px 0 12px;

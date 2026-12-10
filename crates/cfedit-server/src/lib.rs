@@ -16,6 +16,7 @@ pub mod objects;
 pub mod oidc;
 pub mod passkey;
 pub mod paths;
+pub mod problems;
 pub mod quests;
 pub mod repo;
 pub mod requests;

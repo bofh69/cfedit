@@ -69,6 +69,8 @@ struct FetchCounters {
     ok: AtomicU64,
     failed: AtomicU64,
     last_success: AtomicU64,
+    /// Why the last update failed, until one succeeds.
+    last_error: std::sync::Mutex<Option<String>>,
 }
 
 /// How a repository's fetches have gone since the server started.
@@ -164,6 +166,39 @@ impl Repository {
         }
     }
 
+    /// Why the last update (fetch and fast-forward) failed, unless one has
+    /// succeeded since.
+    pub fn last_update_error(&self) -> Option<String> {
+        self.fetches
+            .last_error
+            .lock()
+            .expect("not poisoned")
+            .clone()
+    }
+
+    /// How many commits on the branch are not on its upstream (as of the
+    /// last fetch); `None` without an upstream.
+    pub async fn unpushed(&self) -> Result<Option<usize>, GitError> {
+        if self
+            .git(&["rev-parse", "--verify", "--quiet", "@{upstream}"])
+            .await
+            .is_err()
+        {
+            return Ok(None);
+        }
+        let out = self
+            .git(&["rev-list", "--count", "@{upstream}..HEAD"])
+            .await?;
+        Ok(String::from_utf8_lossy(&out).trim().parse().ok())
+    }
+
+    /// Pushes the branch now (after a commit whose push failed), with a
+    /// fetch and rebase when the remote moved.
+    pub async fn push_now(&self) -> Result<(), String> {
+        let _one = self.update_lock.lock().await;
+        self.push_branch().await
+    }
+
     /// Fetches from the remote and fast-forwards the checked-out branch to
     /// its upstream. Git refuses the fast-forward when local commits or
     /// uncommitted edits are in the way; that is reported as an error and
@@ -186,6 +221,8 @@ impl Repository {
         }
         .await;
         *last = Some(std::time::Instant::now());
+        *self.fetches.last_error.lock().expect("not poisoned") =
+            result.as_ref().err().map(|e| e.to_string());
         if result.is_ok() {
             self.fetches.ok.fetch_add(1, Ordering::Relaxed);
             let now = std::time::SystemTime::now()

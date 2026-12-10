@@ -10,8 +10,6 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
       *arch → (file, tiles)* for speed; the scan position saved with the
       request; sorting and filtering by region; a map render with the
       affected tiles highlighted.
-- [ ] Tell administrators about failed commits and pushes in the app,
-      not only in the request, the audit log and the server's log.
 - [ ] Requests with several files (a new map with the `.arc` and `.png`
       files it needs, even across repositories), committed together.
 - [ ] Notifications of new requests, reviews and comments: in the app,

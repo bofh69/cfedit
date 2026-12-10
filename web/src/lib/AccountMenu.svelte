@@ -9,6 +9,7 @@
   import IdentitiesDialog from "./IdentitiesDialog.svelte";
   import { oidcProviders } from "./oidc";
   import PasskeysDialog from "./PasskeysDialog.svelte";
+  import { problems, watchProblems } from "./problems.svelte";
   import TokensDialog from "./TokensDialog.svelte";
   import { go } from "./route";
   import { tabs } from "./tabs.svelte";
@@ -28,6 +29,13 @@
   let done = $state(false);
 
   let me = $derived(session.me);
+  /** Failed commits and pushes, for administrators. */
+  let problemCount = $derived(problems.latest?.count ?? 0);
+
+  $effect(() => {
+    if (!session.me?.is_admin) return;
+    return watchProblems();
+  });
 
   onMount(() => {
     oidcProviders().then((p) => (hasProviders = p.length > 0));
@@ -106,9 +114,20 @@
       <button
         class="link"
         onclick={() =>
-          go({ kind: "admin", tab: me.is_admin ? "users" : "grants" })}
+          go({
+            kind: "admin",
+            tab: me.is_admin ? (problemCount ? "problems" : "users") : "grants",
+          })}
+        title={problemCount
+          ? `${problemCount} problem${problemCount === 1 ? "" : "s"}: failed commits or pushes`
+          : undefined}
       >
-        Administration
+        Administration{#if problemCount}<span
+            class="count"
+            aria-label={`, ${problemCount} problem${problemCount === 1 ? "" : "s"}`}
+          >
+            {problemCount}
+          </span>{/if}
       </button>
     {/if}
     {#if !me.single_user}
@@ -207,6 +226,14 @@
   }
   .muted {
     color: var(--muted);
+  }
+  .count {
+    margin-left: 4px;
+    padding: 0 6px;
+    border-radius: 8px;
+    background: #cf222e;
+    color: white;
+    font-size: 12px;
   }
   dialog {
     border: 1px solid var(--border);

@@ -74,6 +74,7 @@ pub fn router(state: SharedState) -> Router {
         .merge(crate::passkey::router())
         .merge(crate::oidc::router())
         .merge(crate::tokens::router())
+        .merge(crate::problems::router())
         .merge(crate::settings::router())
         .merge(crate::admin::router())
         .merge(crate::audit::router())
@@ -848,7 +849,7 @@ async fn face(
 /// Minimum time between two updates of the same repository.
 const MIN_FETCH_GAP: std::time::Duration = std::time::Duration::from_secs(10);
 
-fn repository_by_name<'a>(state: &'a AppState, name: &str) -> ApiResult<&'a Repository> {
+pub(crate) fn repository_by_name<'a>(state: &'a AppState, name: &str) -> ApiResult<&'a Repository> {
     state
         .repositories
         .iter()

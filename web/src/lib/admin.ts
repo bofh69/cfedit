@@ -91,6 +91,53 @@ export async function setGitIdentity(g: GitIdentity): Promise<GitIdentity> {
   return sendJson<GitIdentity>(`${BASE}/auth/git`, "PUT", g);
 }
 
+// ── Problems ────────────────────────────────────────────────────────────
+
+/** An approved request whose commit failed. */
+export interface StuckRequest {
+  id: number;
+  title: string;
+  path: string;
+  author: string;
+  updated_at: string;
+  /** What the last failed commit said. */
+  reason: string | null;
+}
+
+/** A repository with commits not pushed, or whose fetch fails. */
+export interface RepositoryProblem {
+  name: string;
+  unpushed?: number;
+  fetch_error?: string;
+}
+
+export interface Problems {
+  requests: StuckRequest[];
+  repositories: RepositoryProblem[];
+  count: number;
+}
+
+export async function getProblems(): Promise<Problems> {
+  return (await request(`${BASE}/admin/problems`)).json() as Promise<Problems>;
+}
+
+/** Pushes a repository's branch now. */
+export async function pushRepository(name: string): Promise<Problems> {
+  return sendJson<Problems>(
+    `${BASE}/repositories/${encodeURIComponent(name)}/push`,
+    "POST",
+    {},
+  );
+}
+
+/** Fetches a repository's upstream now. */
+export async function fetchRepository(name: string): Promise<void> {
+  await request(
+    `${BASE}/repositories/${encodeURIComponent(name)}/fetch`,
+    send("POST"),
+  );
+}
+
 export async function logout(): Promise<void> {
   await request(`${BASE}/auth/logout`, send("POST"));
   session.me = null;

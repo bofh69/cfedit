@@ -746,3 +746,100 @@ arch chest\nx 3\ny 0\narch sword\nend\nend\n";
         "{message}"
     );
 }
+
+#[tokio::test]
+async fn administrators_see_failed_commits_and_pushes() {
+    let w = setup_with(true).await;
+    make_reviewer(&w).await;
+    let problems = || async {
+        let r = w.admin.get(&w.app, "/api/v1/admin/problems").await;
+        assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+        r.json()
+    };
+    assert_eq!(problems().await["count"], 0);
+    // Only for administrators.
+    let r = w.bob.get(&w.app, "/api/v1/admin/problems").await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+
+    // The remote refuses pushes: the commit is made, not pushed.
+    let hook = w.remote().join("hooks/pre-receive");
+    std::fs::write(&hook, "#!/bin/sh\necho refused >&2\nexit 1\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let copy = changed_copy(&w).await;
+    let id = submit(&w, copy).await["id"].as_i64().unwrap();
+    let r = review(&w, &w.bob, id, json!({ "action": "approve", "version": 2 })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.json()["state"], "committed");
+    let p = problems().await;
+    assert_eq!(
+        p["repositories"],
+        json!([{ "name": "crossfire-maps", "unpushed": 1 }])
+    );
+    let r = w
+        .admin
+        .post(
+            &w.app,
+            "/api/v1/repositories/crossfire-maps/push",
+            json!({}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_GATEWAY, "{}", r.body);
+    assert!(r.body.contains("refused"), "{}", r.body);
+
+    // Let through: pushed, and nothing left.
+    std::fs::remove_file(&hook).unwrap();
+    let r = w
+        .bob
+        .post(
+            &w.app,
+            "/api/v1/repositories/crossfire-maps/push",
+            json!({}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    let r = w
+        .admin
+        .post(
+            &w.app,
+            "/api/v1/repositories/crossfire-maps/push",
+            json!({}),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.json()["count"], 0);
+
+    // A commit that fails: the request is listed with why.
+    let copy = {
+        let r = w
+            .alice
+            .post(
+                &w.app,
+                "/api/v1/copies",
+                json!({ "path": "maps/test/small" }),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+        let c = r.json()["id"].as_i64().unwrap();
+        let r = save(&w, &w.alice, c, 1, &MAP.replace("grass", "dirt")).await;
+        assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+        c
+    };
+    let id = submit(&w, copy).await["id"].as_i64().unwrap();
+    std::fs::write(w.repo().join("test/small"), "local edit\n").unwrap();
+    let r = review(&w, &w.bob, id, json!({ "action": "approve", "version": 2 })).await;
+    assert_eq!(r.json()["state"], "approved", "{}", r.body);
+    let p = problems().await;
+    assert_eq!(p["count"], 1);
+    assert_eq!(p["requests"][0]["id"], id);
+    assert!(
+        p["requests"][0]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("not committed"),
+        "{p}"
+    );
+}
