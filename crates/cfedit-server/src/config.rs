@@ -70,6 +70,13 @@ pub struct MailConfig {
     /// (seconds; default 120), so what was seen in the app is not sent.
     #[serde(default = "default_mail_delay")]
     pub delay: u64,
+    /// A PEM file with the one certificate the server must present,
+    /// trusted instead of the usual certificate authorities: for a server
+    /// with a self-signed certificate, such as Proton Mail Bridge.
+    pub certificate: Option<PathBuf>,
+    /// `certificate`, read (DER).
+    #[serde(skip)]
+    pub pinned: Option<Vec<u8>>,
 }
 
 /// How the connection to the SMTP server is protected.
@@ -87,6 +94,20 @@ pub enum MailSecurity {
 
 fn default_mail_delay() -> u64 {
     120
+}
+
+/// The first certificate in a PEM file, as DER.
+fn read_certificate(path: &std::path::Path) -> anyhow::Result<Vec<u8>> {
+    use rustls_pki_types::{CertificateDer, pem::PemObject};
+    let pem = std::fs::read(path)
+        .map_err(|e| anyhow::anyhow!("mail.certificate {}: {e}", path.display()))?;
+    let der = CertificateDer::from_pem_slice(&pem).map_err(|e| {
+        anyhow::anyhow!(
+            "mail.certificate {} holds no PEM certificate: {e}",
+            path.display()
+        )
+    })?;
+    Ok(der.to_vec())
 }
 
 impl MailConfig {
@@ -324,6 +345,13 @@ impl Config {
                 m.password.is_none() || m.username.is_some(),
                 "mail: a password needs a username"
             );
+            if let Some(path) = &m.certificate {
+                anyhow::ensure!(
+                    m.security != MailSecurity::None,
+                    "mail.certificate needs security = \"tls\" or \"starttls\""
+                );
+                m.pinned = Some(read_certificate(path)?);
+            }
         }
         if let Some(u) = &config.public_url {
             let url = url::Url::parse(u)
@@ -474,6 +502,32 @@ mod tests {
         let tls = Config::from_toml_with_env(&mail("from = \"a@b.c\"\nsecurity = \"tls\"\n"), &env)
             .unwrap();
         assert_eq!(tls.mail.unwrap().port(), 465);
+
+        let cert = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/smtp-bridge.pem"
+        );
+        let pinned = Config::from_toml_with_env(
+            &mail(&format!("from = \"a@b.c\"\ncertificate = {cert:?}\n")),
+            &env,
+        )
+        .unwrap();
+        assert!(pinned.mail.unwrap().pinned.is_some_and(|d| d.len() > 500));
+        let key = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/smtp-bridge.key"
+        );
+        for wrong in [
+            format!("certificate = {key:?}\n"),
+            "certificate = \"/no/such/file.pem\"\n".into(),
+            format!("certificate = {cert:?}\nsecurity = \"none\"\n"),
+        ] {
+            assert!(
+                Config::from_toml_with_env(&mail(&format!("from = \"a@b.c\"\n{wrong}")), &env)
+                    .is_err(),
+                "{wrong}"
+            );
+        }
     }
 
     #[test]

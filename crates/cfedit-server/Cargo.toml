@@ -25,6 +25,7 @@ sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio
 tempfile = "3.27.0"
 tokio = { version = "1.54.1", features = ["full"] }
 toml = "1.2.2"
+rustls-pki-types = { version = "1.16", features = ["std"] }
 tower-http = { version = "0.7.1", features = ["fs", "trace", "compression-gzip", "compression-br"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
@@ -42,3 +43,5 @@ http-body-util = "0.1.5"
 p256 = { version = "0.13", features = ["ecdsa"] }
 serde_cbor_2 = "0.13"
 tower = { version = "0.5.3", features = ["util"] }
+# The fake SMTP server in tests/requests.rs speaks TLS.
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }

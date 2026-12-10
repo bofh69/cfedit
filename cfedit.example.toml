@@ -81,6 +81,12 @@ arches = true
 # password_env = "CFEDIT_SMTP_PASSWORD"
 # from = "cfedit <cfedit@example.org>"
 # delay = 120
+#
+# For a server with a self-signed certificate, such as Proton Mail Bridge
+# (host = "127.0.0.1", port = 1025, with the username and password Bridge
+# shows), give the certificate it presents, exported to a PEM file: that one
+# certificate is then trusted instead of the usual certificate authorities.
+# certificate = "/etc/cfedit/bridge-cert.pem"
 
 # Sign-in with OpenID Connect providers (Keycloak, Authentik, GitLab, Google,
 # ...). Register cfedit at the provider with the redirect URI

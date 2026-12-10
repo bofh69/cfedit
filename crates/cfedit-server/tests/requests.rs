@@ -1253,10 +1253,43 @@ async fn files_are_taken_out_of_a_request_until_it_is_approved() {
     assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
 }
 
+/// Anything a fake SMTP server speaks over: TCP, or TLS over it.
+trait Wire: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send {}
+impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send> Wire for T {}
+
+/// How a fake SMTP server speaks.
+#[derive(Clone, Copy, PartialEq)]
+enum Smtp {
+    Plain,
+    /// Offers STARTTLS.
+    StartTls,
+    /// TLS from the start.
+    Tls,
+}
+
 /// A fake SMTP server on a local port: it takes every message, and hands
-/// each one's text to the channel.
-async fn fake_smtp() -> (u16, tokio::sync::mpsc::UnboundedReceiver<String>) {
-    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+/// the channel each one's text, and `AUTH …` for each sign-in. With TLS, it
+/// presents `tests/fixtures/smtp-bridge.pem`, self-signed like Proton Mail
+/// Bridge's.
+async fn fake_smtp(how: Smtp) -> (u16, tokio::sync::mpsc::UnboundedReceiver<String>) {
+    use std::sync::Arc;
+    use tokio_rustls::rustls::{
+        self,
+        pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject},
+    };
+    let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
+    let cert = CertificateDer::from_pem_file(format!("{fixtures}/smtp-bridge.pem")).unwrap();
+    let key = PrivateKeyDer::from_pem_file(format!("{fixtures}/smtp-bridge.key")).unwrap();
+    let config = rustls::ServerConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_no_client_auth()
+    .with_single_cert(vec![cert], key)
+    .unwrap();
+    let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
@@ -1265,43 +1298,86 @@ async fn fake_smtp() -> (u16, tokio::sync::mpsc::UnboundedReceiver<String>) {
             let Ok((socket, _)) = listener.accept().await else {
                 return;
             };
-            let tx = tx.clone();
+            let (tx, acceptor) = (tx.clone(), acceptor.clone());
             tokio::spawn(async move {
-                let (read, mut write) = socket.into_split();
-                let mut lines = BufReader::new(read).lines();
-                write.write_all(b"220 fake ESMTP\r\n").await.unwrap();
-                let mut data: Option<String> = None;
-                while let Ok(Some(line)) = lines.next_line().await {
-                    if let Some(d) = &mut data {
-                        if line == "." {
-                            tx.send(std::mem::take(d)).unwrap();
-                            data = None;
-                            write.write_all(b"250 queued\r\n").await.unwrap();
-                        } else {
-                            d.push_str(&line);
-                            d.push('\n');
-                        }
-                        continue;
+                let wire: Box<dyn Wire> = if how == Smtp::Tls {
+                    match acceptor.accept(socket).await {
+                        Ok(s) => Box::new(s),
+                        Err(_) => return,
                     }
-                    let verb = line.split(' ').next().unwrap_or("").to_ascii_uppercase();
-                    let reply: &[u8] = match verb.as_str() {
-                        "EHLO" | "HELO" => b"250 fake\r\n",
-                        "DATA" => {
-                            data = Some(String::new());
-                            b"354 go on\r\n"
-                        }
-                        "QUIT" => {
-                            write.write_all(b"221 bye\r\n").await.unwrap();
-                            return;
-                        }
-                        _ => b"250 ok\r\n",
-                    };
-                    write.write_all(reply).await.unwrap();
+                } else {
+                    Box::new(socket)
+                };
+                let Some(plain) = converse(wire, how != Smtp::StartTls, true, &tx).await else {
+                    return;
+                };
+                // STARTTLS: the same, over TLS.
+                if let Ok(s) = acceptor.accept(plain).await {
+                    converse(Box::new(s), true, false, &tx).await;
                 }
             });
         }
     });
     (port, rx)
+}
+
+/// Speaks SMTP until QUIT, or until STARTTLS, when it hands back the
+/// connection to go on over TLS. Without `secure`, it offers STARTTLS (if
+/// `greet`, after its greeting) and no AUTH.
+async fn converse(
+    wire: Box<dyn Wire>,
+    secure: bool,
+    greet: bool,
+    tx: &tokio::sync::mpsc::UnboundedSender<String>,
+) -> Option<Box<dyn Wire>> {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let mut wire = BufReader::new(wire);
+    if greet {
+        wire.get_mut().write_all(b"220 fake ESMTP\r\n").await.ok()?;
+    }
+    let mut data: Option<String> = None;
+    let mut line = String::new();
+    loop {
+        line.clear();
+        if wire.read_line(&mut line).await.ok()? == 0 {
+            return None;
+        }
+        let line = line.trim_end_matches(['\r', '\n']);
+        if let Some(d) = &mut data {
+            if line == "." {
+                tx.send(std::mem::take(d)).unwrap();
+                data = None;
+                wire.get_mut().write_all(b"250 queued\r\n").await.ok()?;
+            } else {
+                d.push_str(line);
+                d.push('\n');
+            }
+            continue;
+        }
+        let verb = line.split(' ').next().unwrap_or("").to_ascii_uppercase();
+        let reply: &[u8] = match verb.as_str() {
+            "EHLO" | "HELO" if secure => b"250-fake\r\n250 AUTH PLAIN LOGIN\r\n",
+            "EHLO" | "HELO" => b"250-fake\r\n250 STARTTLS\r\n",
+            "STARTTLS" if !secure => {
+                wire.get_mut().write_all(b"220 go ahead\r\n").await.ok()?;
+                return Some(wire.into_inner());
+            }
+            "AUTH" if secure => {
+                tx.send(line.to_string()).unwrap();
+                b"235 welcome\r\n"
+            }
+            "DATA" => {
+                data = Some(String::new());
+                b"354 go on\r\n"
+            }
+            "QUIT" => {
+                let _ = wire.get_mut().write_all(b"221 bye\r\n").await;
+                return None;
+            }
+            _ => b"250 ok\r\n",
+        };
+        wire.get_mut().write_all(reply).await.ok()?;
+    }
 }
 
 #[tokio::test]
@@ -1382,7 +1458,7 @@ async fn people_are_told_of_requests_in_the_app_and_by_e_mail() {
         r.json(),
         json!({ "email": true, "address": null, "address_trusted": false, "mail": false })
     );
-    let (port, mut inbox) = fake_smtp().await;
+    let (port, mut inbox) = fake_smtp(Smtp::Plain).await;
     let mail: cfedit_server::config::MailConfig = toml::from_str(&format!(
         "host = \"127.0.0.1\"\nport = {port}\nsecurity = \"none\"\nfrom = \"cfedit <cfedit@example.org>\"\ndelay = 0\n"
     ))
@@ -1446,4 +1522,105 @@ async fn people_are_told_of_requests_in_the_app_and_by_e_mail() {
         .await;
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
     assert_eq!(send().await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn e_mail_goes_to_a_server_with_a_pinned_self_signed_certificate() {
+    let w = setup().await;
+    make_reviewer(&w).await;
+    sqlx::query(
+        "UPDATE user SET git_email = 'bob@example.org', git_email_trusted = 1 WHERE id = ?",
+    )
+    .bind(w.bob_id)
+    .execute(&w.store.pool)
+    .await
+    .unwrap();
+    let copy = changed_copy(&w).await;
+    let id = submit(&w, copy).await["id"].as_i64().unwrap();
+    let comment = |body: &'static str| {
+        let (app, alice) = (w.app.clone(), &w.alice);
+        async move {
+            let r = alice
+                .post(
+                    &app,
+                    &format!("/api/v1/requests/{id}/comments"),
+                    json!({ "body": body }),
+                )
+                .await;
+            assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+        }
+    };
+    let fixtures = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures");
+    let config = |port: u16, security: &str, cert: Option<&str>| {
+        let cert = cert.map_or(String::new(), |c| {
+            format!("certificate = \"{fixtures}/{c}\"\n")
+        });
+        let text = format!(
+            "[mail]\nhost = \"127.0.0.1\"\nport = {port}\nsecurity = \"{security}\"\n\
+             username = \"bridge-user\"\npassword = \"bridge-password\"\n\
+             from = \"cfedit <cfedit@example.org>\"\ndelay = 0\n{cert}"
+        );
+        cfedit_server::config::Config::from_toml_with_env(&text, &|_| None)
+            .unwrap()
+            .mail
+            .unwrap()
+    };
+    let send = |mail: cfedit_server::config::MailConfig| {
+        let pool = w.store.pool.clone();
+        async move { cfedit_server::notify::send_pending(&pool, &mail, "https://cfedit.test").await }
+    };
+
+    let (port, mut inbox) = fake_smtp(Smtp::StartTls).await;
+    // Failures are logged, and the notification waits for the next try.
+    // The usual certificate authorities do not vouch for it; another
+    // certificate pinned is refused before the password goes.
+    assert_eq!(send(config(port, "starttls", None)).await.unwrap(), 0);
+    assert_eq!(
+        send(config(port, "starttls", Some("smtp-other.pem")))
+            .await
+            .unwrap(),
+        0
+    );
+    assert!(inbox.try_recv().is_err(), "nothing may reach the server");
+
+    // Its own: signed in, and the waiting notification goes.
+    assert_eq!(
+        send(config(port, "starttls", Some("smtp-bridge.pem")))
+            .await
+            .unwrap(),
+        1
+    );
+    let auth = inbox.recv().await.unwrap();
+    assert!(auth.starts_with("AUTH PLAIN "), "{auth}");
+    let message = inbox.recv().await.unwrap();
+    assert!(message.contains("To: bob <bob@example.org>"), "{message}");
+
+    // TLS from the start works the same. (Bob takes part now, so he hears
+    // of Alice's answer.)
+    let r = w
+        .bob
+        .post(
+            &w.app,
+            &format!("/api/v1/requests/{id}/comments"),
+            json!({ "body": "Why?" }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    comment("Please look").await;
+    let (port, mut inbox) = fake_smtp(Smtp::Tls).await;
+    assert_eq!(
+        send(config(port, "tls", Some("smtp-other.pem")))
+            .await
+            .unwrap(),
+        0
+    );
+    assert!(inbox.try_recv().is_err(), "nothing may reach the server");
+    assert_eq!(
+        send(config(port, "tls", Some("smtp-bridge.pem")))
+            .await
+            .unwrap(),
+        1
+    );
+    assert!(inbox.recv().await.unwrap().starts_with("AUTH PLAIN "));
+    assert!(inbox.recv().await.unwrap().contains("Please look"));
 }

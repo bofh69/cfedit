@@ -339,22 +339,96 @@ struct Pending {
     disabled: bool,
 }
 
-fn transport(m: &MailConfig) -> anyhow::Result<lettre::AsyncSmtpTransport<lettre::Tokio1Executor>> {
-    use lettre::{AsyncSmtpTransport, Tokio1Executor};
-    let builder = match m.security {
-        MailSecurity::Tls => AsyncSmtpTransport::<Tokio1Executor>::relay(&m.host)?,
-        MailSecurity::Starttls => AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&m.host)?,
-        MailSecurity::None => AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&m.host),
+/// A connection to the SMTP server, opened for the first e-mail and kept
+/// for the rest.
+struct Smtp<'a> {
+    mail: &'a MailConfig,
+    conn: Option<lettre::transport::smtp::client::AsyncSmtpConnection>,
+}
+
+impl<'a> Smtp<'a> {
+    fn new(mail: &'a MailConfig) -> Self {
+        Smtp { mail, conn: None }
     }
-    .port(m.port());
-    let builder = match &m.username {
-        Some(u) => builder.credentials(lettre::transport::smtp::authentication::Credentials::new(
-            u.clone(),
-            m.password.clone().unwrap_or_default(),
-        )),
-        None => builder,
-    };
-    Ok(builder.build())
+
+    /// Connects, protects the connection as `security` says, and signs in.
+    /// With `certificate`, any certificate gets through the TLS handshake
+    /// (whose signature is still checked), and then it must be that one:
+    /// nothing, the password least of all, is sent before.
+    async fn connect(
+        m: &MailConfig,
+    ) -> anyhow::Result<lettre::transport::smtp::client::AsyncSmtpConnection> {
+        use lettre::transport::smtp::{
+            authentication::{Credentials, Mechanism},
+            client::{AsyncSmtpConnection, TlsParameters},
+            extension::ClientId,
+        };
+        let hello = ClientId::default();
+        let tls = || -> anyhow::Result<TlsParameters> {
+            Ok(TlsParameters::builder(m.host.clone())
+                .dangerous_accept_invalid_certs(m.pinned.is_some())
+                .build()?)
+        };
+        let timeout = Some(std::time::Duration::from_secs(60));
+        let server = (m.host.as_str(), m.port());
+        let mut conn = match m.security {
+            MailSecurity::Tls => {
+                AsyncSmtpConnection::connect_tokio1(server, timeout, &hello, Some(tls()?), None)
+                    .await?
+            }
+            MailSecurity::Starttls => {
+                let mut c =
+                    AsyncSmtpConnection::connect_tokio1(server, timeout, &hello, None, None)
+                        .await?;
+                c.starttls(tls()?, &hello).await?;
+                c
+            }
+            MailSecurity::None => {
+                AsyncSmtpConnection::connect_tokio1(server, timeout, &hello, None, None).await?
+            }
+        };
+        if let Some(pinned) = &m.pinned
+            && conn.peer_certificate()? != *pinned
+        {
+            conn.abort().await;
+            anyhow::bail!("the SMTP server's certificate is not the one in mail.certificate");
+        }
+        if let Some(user) = &m.username {
+            let credentials =
+                Credentials::new(user.clone(), m.password.clone().unwrap_or_default());
+            conn.auth(&[Mechanism::Plain, Mechanism::Login], &credentials)
+                .await?;
+        }
+        Ok(conn)
+    }
+
+    /// Sends the message. A message the server refuses for good is passed
+    /// over (logged); other failures are errors, to try again later.
+    async fn send(&mut self, message: &lettre::Message) -> anyhow::Result<bool> {
+        let conn = match &mut self.conn {
+            Some(c) => c,
+            None => self.conn.insert(Self::connect(self.mail).await?),
+        };
+        match conn.send(message.envelope(), &message.formatted()).await {
+            Ok(_) => Ok(true),
+            Err(e) => {
+                // Not used again: it may be in the middle of something.
+                self.conn = None;
+                if e.is_permanent() {
+                    tracing::warn!("the SMTP server refused an e-mail: {e}");
+                    Ok(false)
+                } else {
+                    Err(e.into())
+                }
+            }
+        }
+    }
+
+    async fn quit(self) {
+        if let Some(mut c) = self.conn {
+            let _ = c.quit().await;
+        }
+    }
 }
 
 /// E-mails each user their notifications still unread and not e-mailed,
@@ -366,7 +440,6 @@ pub async fn send_pending(
     mail: &MailConfig,
     base_url: &str,
 ) -> anyhow::Result<usize> {
-    use lettre::AsyncTransport;
     sqlx::query(
         "UPDATE notification SET emailed_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
          WHERE emailed_at IS NULL AND read_at IS NOT NULL",
@@ -389,7 +462,7 @@ pub async fn send_pending(
     .fetch_all(pool)
     .await?;
     let from: lettre::message::Mailbox = mail.from.parse()?;
-    let smtp = transport(mail)?;
+    let mut smtp = Smtp::new(mail);
     let mut sent = 0;
     for group in pending.chunk_by(|a, b| a.user_id == b.user_id) {
         let u = &group[0];
@@ -437,19 +510,11 @@ pub async fn send_pending(
                     .subject(subject)
                     .header(lettre::message::header::ContentType::TEXT_PLAIN)
                     .body(text)?;
-                match smtp.send(message).await {
-                    Ok(_) => {
-                        sent += 1;
-                        Ok(())
-                    }
-                    // Sent again next time, unless the server refused it
-                    // for good.
-                    Err(e) if e.is_permanent() => {
-                        tracing::warn!("e-mailing user {}: {e}", u.user_id);
-                        Ok(())
-                    }
-                    Err(e) => Err(e),
+                let went = smtp.send(&message).await;
+                if let Ok(true) = went {
+                    sent += 1;
                 }
+                went.map(|_| ())
             }
         };
         match outcome {
@@ -470,6 +535,7 @@ pub async fn send_pending(
             }
         }
     }
+    smtp.quit().await;
     Ok(sent)
 }
 
