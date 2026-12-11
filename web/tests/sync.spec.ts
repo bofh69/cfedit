@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   describeStatus,
+  firstProfile,
   formatPins,
+  lays,
+  withOverlay,
   parsePins,
   type SyncProfile,
 } from "../src/lib/sync";
@@ -64,5 +67,43 @@ describe("pins", () => {
       "crossfire-arch": "v1.75",
     });
     expect(parsePins(formatPins(pins))).toEqual(pins);
+  });
+});
+
+describe("withOverlay", () => {
+  const p = { ...base, overlays: [{ kind: "request" as const, id: 2 }] };
+  const copy = { kind: "copy" as const, id: 7 };
+
+  it("adds an overlay at the end, once", () => {
+    const d = withOverlay(p, copy, true);
+    expect(d.overlays).toEqual([{ kind: "request", id: 2 }, copy]);
+    expect(withOverlay({ ...p, ...d }, copy, true).overlays).toEqual(
+      d.overlays,
+    );
+    expect(d).toEqual({
+      name: "home",
+      include: ["maps/**"],
+      pins: {},
+      overlays: d.overlays,
+    });
+    expect(lays({ ...p, ...d }, copy)).toBe(true);
+  });
+
+  it("takes one off, by kind and id", () => {
+    const both = { ...p, overlays: [...p.overlays, copy] };
+    expect(withOverlay(both, { kind: "copy", id: 2 }, false).overlays).toEqual(
+      both.overlays,
+    );
+    expect(withOverlay(both, copy, false).overlays).toEqual(p.overlays);
+    expect(lays(p, copy)).toBe(false);
+  });
+
+  it("makes a first profile with the overlay alone", () => {
+    expect(firstProfile(copy)).toEqual({
+      name: "Test server",
+      include: ["maps/**", "arch/**"],
+      pins: {},
+      overlays: [copy],
+    });
   });
 });

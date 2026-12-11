@@ -136,3 +136,55 @@ test("a sync profile is made, reported on and deleted", async ({
   await dialog.getByRole("button", { name: "Delete" }).click();
   await expect(dialog.getByText("You have no sync profiles.")).toBeVisible();
 });
+
+test("a copy is pushed to the test server from its page", async ({
+  page,
+  browserName,
+}) => {
+  const admin = await adminApi();
+  const user = await invite(admin, `push${browserName}`);
+  const res = await page.request.post(`${ACCOUNTS}/api/v1/auth/setup`, {
+    data: { token: user.token, password: "push user password" },
+  });
+  expect(res.ok(), await res.text()).toBe(true);
+  const { csrf } = (await res.json()) as { csrf: string };
+  const copy = await page.request.post(`${ACCOUNTS}/api/v1/copies`, {
+    data: { path: "maps/test/start" },
+    headers: { "X-CSRF-Token": csrf },
+  });
+  expect(copy.ok(), await copy.text()).toBe(true);
+  const { id } = (await copy.json()) as { id: number };
+  const profiles = async () =>
+    (await (
+      await page.request.get(`${ACCOUNTS}/api/v1/sync/profiles`)
+    ).json()) as { name: string; overlays: unknown[] }[];
+
+  // With no profile yet, one is made.
+  await page.goto(`${ACCOUNTS}/#copy=${id}`);
+  await expect(
+    page.getByText(/Makes a sync profile, “Test server”, with this copy/),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Push to your test server" }).click();
+  await expect(
+    page.getByText("On your sync profile “Test server”."),
+  ).toBeVisible();
+  await expect(
+    page.getByText("No cfsync agent has reported yet."),
+  ).toBeVisible();
+  expect(await profiles()).toEqual([
+    expect.objectContaining({
+      name: "Test server",
+      overlays: [{ kind: "copy", id }],
+    }),
+  ]);
+
+  // Taken off, and pushed to the profile that is there.
+  await page.getByRole("button", { name: "Take it off" }).click();
+  await page.getByRole("button", { name: "Push to “Test server”" }).click();
+  await expect(page.getByRole("button", { name: "Take it off" })).toBeVisible();
+  await page.getByRole("button", { name: "Take it off" }).click();
+  await expect(
+    page.getByRole("button", { name: "Push to “Test server”" }),
+  ).toBeVisible();
+  expect((await profiles())[0].overlays).toEqual([]);
+});

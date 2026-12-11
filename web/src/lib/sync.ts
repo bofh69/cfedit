@@ -126,3 +126,33 @@ export function formatPins(pins: Record<string, string>): string {
     .map(([r, c]) => `${r} ${c}`)
     .join("\n");
 }
+
+/** Whether a profile lays this copy or request over git. */
+export function lays(p: SyncProfile, o: Overlay): boolean {
+  return p.overlays.some((x) => x.kind === o.kind && x.id === o.id);
+}
+
+/** A profile's fields with an overlay added at the end, or taken off. */
+export function withOverlay(
+  p: SyncProfile,
+  o: Overlay,
+  on: boolean,
+): ProfileDraft {
+  const rest = p.overlays.filter((x) => !(x.kind === o.kind && x.id === o.id));
+  return {
+    name: p.name,
+    include: p.include,
+    pins: p.pins,
+    overlays: on ? [...rest, o] : rest,
+  };
+}
+
+/** The profile made for a first push to a test server. */
+export function firstProfile(o: Overlay): ProfileDraft {
+  return {
+    name: "Test server",
+    include: ["maps/**", "arch/**"],
+    pins: {},
+    overlays: [o],
+  };
+}

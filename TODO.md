@@ -13,7 +13,6 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
 - [ ] Sync over a WebSocket, and a zstd-compressed batch, if the long poll
       and plain batches turn out too slow.
-- [ ] Push a copy to a test server.
 - [ ] "Try it" on a request: add it to the reviewer's own sync profile.
 
 ## Users and rights

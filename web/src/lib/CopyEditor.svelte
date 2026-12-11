@@ -1,6 +1,7 @@
 <script lang="ts">
   import { useShortcuts } from "./shortcuts.svelte";
   import ImpactView from "./ImpactView.svelte";
+  import TestServer from "./TestServer.svelte";
   import { useCommands, type Command } from "./commands.svelte";
   import type { Problem } from "./checks";
   import { summaryOf } from "./checks.svelte";
@@ -1079,6 +1080,10 @@
         </span>
       </p>
     {/if}
+  {/if}
+
+  {#if detail.current}
+    <TestServer overlay={{ kind: "copy", id }} unsaved={dirty} />
   {/if}
 
   <p>
