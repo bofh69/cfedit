@@ -119,7 +119,7 @@
       {/if}
       <button onclick={push} disabled={busy}>
         {#if off.length === 1}
-          {verb} “{off[0].name}”
+          {verb} “{off[0]?.name}”
         {:else}
           {verb} {on.length ? "another profile" : "your test server"}
         {/if}
