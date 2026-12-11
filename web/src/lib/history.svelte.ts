@@ -17,6 +17,16 @@ export class UndoHistory<T> {
     return this.#redo.length > 0;
   }
 
+  /** The steps to undo, the oldest first. */
+  get undoList(): readonly T[] {
+    return this.#undo;
+  }
+
+  /** The steps to redo, the next one last. */
+  get redoList(): readonly T[] {
+    return this.#redo;
+  }
+
   /** The step the next undo goes back to, without taking it. */
   peek(): T | undefined {
     return this.#undo.at(-1);

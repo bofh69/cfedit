@@ -22,6 +22,7 @@
   import MapProperties from "./MapProperties.svelte";
   import ContentTypeBar from "./ContentTypeBar.svelte";
   import ProblemList from "./ProblemList.svelte";
+  import HistoryPanel from "./HistoryPanel.svelte";
   import TileStack from "./TileStack.svelte";
   import ShrinkDialog from "./ShrinkDialog.svelte";
   import Splitter from "./Splitter.svelte";
@@ -289,6 +290,13 @@
     last: { doc: MapDocument; rect: Rect };
   } | null = null;
 
+  /** What turning the selection does, for the history. */
+  const TURN_WHAT: Record<Turn, string> = {
+    flipX: "Mirror left to right",
+    flipY: "Mirror top to bottom",
+    rotate: "Rotate",
+  };
+
   function turnSelection(turn: Turn) {
     if (!doc || !view || !selection) return;
     const r = selection;
@@ -344,7 +352,7 @@
       );
     }
     const placed = pasteAt(t.base, clip, x0, y0, w, h, index).doc;
-    edit(() => placed);
+    edit(TURN_WHAT[turn], () => placed);
     turning = { ...t, m, last: { doc: placed, rect: next } };
     selection = next;
     if (keyTile && !inRect(next, keyTile.x, keyTile.y))
@@ -448,6 +456,8 @@
   let recent = $state<string[]>(loadStringList("cfedit.recentArches"));
   /** A state to go back to: the map and the content types painted on it. */
   interface MapStep {
+    /** What the edit did, as the history panel lists it. */
+    what: string;
     doc: MapDocument;
     overlay: Overlay;
     /** The selection then, so undoing a move puts it back too. */
@@ -637,7 +647,7 @@
     const { d, t } = at;
     const arch = counterpart(d.arch ?? PLAIN_EXIT, index);
     const r = pointExit(doc, t, d, index, arch, selectedId);
-    edit(() => r.doc);
+    edit("Set the exit's destination", () => r.doc);
     select(r.id);
     flash(
       `${r.created ? "Made an exit" : "The exit"} to ${destinationLabel(d)}.`,
@@ -654,7 +664,7 @@
       return;
     }
     const r = linkBoth(doc, path, t, d, index, selectedId);
-    edit(() => r.doc);
+    edit("Link exits both ways", () => r.doc);
     select(r.id);
     if (r.back) {
       holdDestination(r.back);
@@ -812,7 +822,10 @@
       rng(seed),
       index,
     );
-    commit(before);
+    commit(
+      before,
+      `Generate ${cells.length} tile${cells.length === 1 ? "" : "s"}`,
+    );
     generated = doc;
     notice = `Generated ${cells.length} tile${cells.length === 1 ? "" : "s"}.`;
   }
@@ -830,7 +843,7 @@
     const tiles = selection ? overlayTilesIn(was, selection) : [];
     if (tiles.length > 0) overlay.paint(tiles, CLEAR_TYPE);
     else overlay.set({ cells: {}, locked: {} });
-    commit(doc!, was);
+    commit(doc!, "Clear content types", was);
   }
 
   /** Saves the selection, with the types painted on it, as an example. */
@@ -872,6 +885,7 @@
   let strokeStart: MapDocument | null = null;
   let strokeOverlay: Overlay = { cells: {} };
   let strokeSelection: Rect | null = null;
+  let strokeWhat = "Edit";
 
   const view = $derived(doc?.view() ?? null);
 
@@ -997,7 +1011,7 @@
     const w = view.width;
     const h = view.height;
     let n = 0;
-    edit((d) => {
+    edit("Replace what was found", (d) => {
       const r = replaceFound(d, ids, by, density, random, w, h, index);
       n = r.replaced;
       return r.doc;
@@ -1015,7 +1029,7 @@
     }
     const value = setValue.trim() === "" ? null : setValue.trim();
     let n = 0;
-    edit((d) => {
+    edit(`Set ${setKey} on what was found`, (d) => {
       const r = setAttribute(d, ids, key, value);
       n = r.changed;
       return r.doc;
@@ -1110,6 +1124,7 @@
    */
   function commit(
     before: MapDocument,
+    what: string,
     overlayBefore: Overlay = overlay.value,
     selectionBefore: Rect | null = selection,
   ) {
@@ -1120,6 +1135,7 @@
       return;
     }
     history.record({
+      what,
       doc: before,
       overlay: overlayBefore,
       selection: selectionBefore,
@@ -1142,8 +1158,11 @@
     );
   }
 
-  /** Goes to a state from the undo or redo list. */
-  function restore(step: MapStep) {
+  /**
+   * Goes to a state from the undo or redo list; `quiet` leaves telling
+   * the page about the new text to the caller.
+   */
+  function restore(step: MapStep, quiet = false) {
     const changed = step.doc !== doc;
     doc = step.doc;
     if (step.selection !== selection) {
@@ -1151,14 +1170,32 @@
       select(null);
     }
     if (step.overlay !== overlay.value) overlay.set(step.overlay);
-    if (changed) emit();
+    if (changed && !quiet) emit();
   }
 
-  function edit(change: (d: MapDocument) => MapDocument) {
+  /**
+   * From the history panel: undoes (`by` < 0) or redoes `by` steps at
+   * once, telling the page about the text once.
+   */
+  function travel(by: number) {
+    lastRoll = null;
+    if (!doc || by === 0) return;
+    const start = doc;
+    for (let i = 0; i < Math.abs(by); i++) {
+      const step = by < 0 ? history.undo(swapStep) : history.redo(swapStep);
+      if (!step) break;
+      if (isPalette(step)) redoPalette(step, by < 0);
+      else restore(step, true);
+    }
+    if (doc !== start) emit();
+    canvasRef?.focusMap();
+  }
+
+  function edit(what: string, change: (d: MapDocument) => MapDocument) {
     if (!doc || readonly) return;
     const before = doc;
     doc = change(doc);
-    commit(before);
+    commit(before, what);
   }
 
   /**
@@ -1168,7 +1205,7 @@
   function swapStep(step: Step): Step {
     return isPalette(step) || !doc
       ? step
-      : { doc, overlay: overlay.value, selection };
+      : { what: step.what, doc, overlay: overlay.value, selection };
   }
 
   function undoStep() {
@@ -1223,13 +1260,41 @@
     strokeStart = doc;
     strokeOverlay = overlay.value;
     strokeSelection = selection;
+    strokeWhat = e.button === 2 && tool === "paint" ? "Erase" : strokeLabel();
     staleNotice = notice;
     strokeRandom = rng((Math.random() * 2 ** 32) >>> 0);
   }
 
+  /** What a stroke with the tool and brush in use does, for the history. */
+  function strokeLabel(): string {
+    const b = brushName ?? "the brush";
+    switch (tool) {
+      case "paint":
+        return `Paint ${b}`;
+      case "line":
+        return `Line of ${b}`;
+      case "rect":
+        return `Rectangle of ${b}`;
+      case "fill":
+        return fillWhat();
+      case "erase":
+        return "Erase";
+      case "move":
+        return "Move";
+      default:
+        return "Edit";
+    }
+  }
+
+  /** A fill with the brush, for the history. */
+  function fillWhat(): string {
+    return `Fill with ${brushName ?? "the brush"}`;
+  }
+
   /** Records the finished stroke for undo. */
   function endStroke() {
-    if (strokeStart) commit(strokeStart, strokeOverlay, strokeSelection);
+    if (strokeStart)
+      commit(strokeStart, strokeWhat, strokeOverlay, strokeSelection);
     strokeStart = null;
   }
 
@@ -1755,7 +1820,7 @@
       updateTarget((t) => t.withBlock(key, text, doc!.newline));
       return;
     }
-    edit((d) => {
+    edit(`Change ${key}`, (d) => {
       const current = d.object(o.id);
       return current ? d.replace(current.withBlock(key, text, d.newline)) : d;
     });
@@ -1763,7 +1828,10 @@
 
   function setAttr(o: MapObject, key: string, value: string | null) {
     if (o === target) updateTarget((t) => t.withAttr(key, value, doc!.newline));
-    else edit((d) => d.replace(o.withAttr(key, value, d.newline)));
+    else
+      edit(value === null ? `Remove ${key}` : `Set ${key}`, (d) =>
+        d.replace(o.withAttr(key, value, d.newline)),
+      );
   }
 
   function select(id: number | null, p: number[] = []) {
@@ -1814,7 +1882,7 @@
     const id = selectedId;
     const p = itemPath;
     if (id === null) return;
-    edit((d) => {
+    edit("Change the object", (d) => {
       const top = d.object(id);
       const item = top?.at(p);
       return top && item ? d.replace(top.withItem(p, change(item))) : d;
@@ -1884,7 +1952,7 @@
     if (!h || !tile || h.slot.path.length === 0) return;
     held = null;
     const t = tile;
-    edit((d) => moveOut(d, h.slot, t.x, t.y, index));
+    edit("Put an item on the map", (d) => moveOut(d, h.slot, t.x, t.y, index));
     select(h.slot.id);
   }
 
@@ -1896,7 +1964,7 @@
       notice = "Something cannot go inside itself or what it holds.";
       return;
     }
-    edit(() => next);
+    edit("Put an item into another", () => next);
     // The paths in one object shift when an item leaves it.
     select(into.id, from.id === into.id ? [] : into.path);
   }
@@ -1907,7 +1975,7 @@
     if (!doc || !from || !tile) return;
     if (from.path.length === 0) return;
     const t = tile;
-    edit((d) => moveOut(d, from, t.x, t.y, index));
+    edit("Put an item on the map", (d) => moveOut(d, from, t.x, t.y, index));
     select(from.id);
   }
 
@@ -1932,7 +2000,7 @@
       return;
     }
     const into = { id: selectedId, path: itemPath };
-    edit((d) => addInto(d, into, item));
+    edit("Add an item", (d) => addInto(d, into, item));
     select(into.id, into.path);
   }
 
@@ -1940,7 +2008,7 @@
     if (selectedId === null || itemPath.length === 0) return;
     const slot = { id: selectedId, path: itemPath };
     const before = doc;
-    edit((d) => reorderItem(d, slot, delta));
+    edit("Move an item", (d) => reorderItem(d, slot, delta));
     // Already first or last: nothing moved, so the item stays chosen.
     if (doc === before) return;
     select(slot.id, [...itemPath.slice(0, -1), itemPath.at(-1)! + delta]);
@@ -1950,7 +2018,7 @@
     if (selectedId === null || itemPath.length === 0 || !selectedObject) return;
     const slot = { id: selectedId, path: itemPath };
     const { x, y } = selectedObject.view;
-    edit((d) => moveOut(d, slot, x, y, index));
+    edit("Take an item out", (d) => moveOut(d, slot, x, y, index));
     select(slot.id);
   }
 
@@ -1960,7 +2028,7 @@
     if (itemPath.length === 0) return deleteObject(selectedObject);
     const id = selectedObject.id;
     const p = itemPath;
-    edit((d) => {
+    edit("Delete an item", (d) => {
       const top = d.object(id);
       return top ? d.replace(top.withItem(p, null)) : d;
     });
@@ -1975,7 +2043,7 @@
     flash(`${cut ? "Cut" : "Copied"} ${n} object${n === 1 ? "" : "s"}.`);
     if (cut) {
       const r = selection;
-      edit((d) => (only ? d.remove(new Set(only)) : deleteIn(d, r)));
+      edit("Cut", (d) => (only ? d.remove(new Set(only)) : deleteIn(d, r)));
       select(null);
     }
   }
@@ -1988,7 +2056,7 @@
       : (hoverTile ?? { x: 0, y: 0 });
     const clip = clipboard;
     let result: ReturnType<typeof pasteAt> | null = null;
-    edit((d) => {
+    edit("Paste", (d) => {
       result = pasteAt(d, clip, at.x, at.y, view.width, view.height, index);
       return result.doc;
     });
@@ -2012,12 +2080,12 @@
     // Several chosen in the tile list: delete those.
     if (tile && several) {
       const ids = several;
-      edit((d) => d.remove(ids));
+      edit("Delete the selection", (d) => d.remove(ids));
       select(null);
       return;
     }
     const r = selection;
-    edit((d) => deleteIn(d, r));
+    edit("Delete the selection", (d) => deleteIn(d, r));
     select(null);
   }
 
@@ -2072,7 +2140,7 @@
             f.objects.map((o) => o.movedTo(o.view.x + tx, o.view.y + ty, nl)),
             index,
           );
-    edit(() => next);
+    edit("Move the selection", () => next);
     f.steps.set(next, [tx, ty]);
     selection = r;
   }
@@ -2099,7 +2167,7 @@
   }
 
   function deleteObject(o: MapObject) {
-    edit((d) => d.remove(new Set([o.id])));
+    edit(`Delete ${o.arch}`, (d) => d.remove(new Set([o.id])));
     if (chosen.has(o.id)) select(null);
   }
 
@@ -2153,7 +2221,9 @@
         return;
       }
     }
-    edit((d) => d.withHeaderAttr(key, v === "" ? null : v));
+    edit(`Set the map's ${key}`, (d) =>
+      d.withHeaderAttr(key, v === "" ? null : v),
+    );
   }
 
   // ── Shrinking the map ─────────────────────────────────────────────
@@ -2210,7 +2280,7 @@
     const old = doc.view();
     let own: ExitFix[] = [];
     let removed = 0;
-    edit((d) => {
+    edit("Change the map's size", (d) => {
       let next: MapDocument;
       ({ doc: next, removed } = cropMap(
         d,
@@ -2451,7 +2521,7 @@
     const before = doc;
     if (!before) return;
     fillWithBrush(from.x, from.y, many);
-    commit(before);
+    commit(before, fillWhat());
   }
 
   /** Puts the keyboard's cursor on tile `t`, as the arrow keys would. */
@@ -3166,6 +3236,14 @@
         onreshape={reshape}
         onsetblock={setBlock}
       />
+
+      {#if !readonly}
+        <HistoryPanel
+          undo={history.undoList}
+          redo={history.redoList}
+          ongo={travel}
+        />
+      {/if}
     </aside>
   </div>
 {/if}
