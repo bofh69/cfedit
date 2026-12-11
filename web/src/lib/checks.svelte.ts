@@ -6,6 +6,7 @@ import {
   exitsInto,
   faceIndex,
   listFiles,
+  mapView,
   type ArchIndex,
   type FaceIndex,
   type MapView,
@@ -41,6 +42,19 @@ let known = $state.raw<Record<string, boolean>>({});
 /** Map path → the tiles exits on other maps lead to, once fetched. */
 let entrances = $state.raw<Record<string, readonly Tile[]>>({});
 const entrancesAsked = new Set<string>();
+
+/** Other maps exits lead to, as in git, once read (`null`: unreadable). */
+let others = $state.raw<Record<string, MapView | null>>({});
+const othersAsked = new Set<string>();
+
+/** Reads map `path` for the tiles exits lead to there, once. */
+function askMap(path: string) {
+  if (othersAsked.has(path)) return;
+  othersAsked.add(path);
+  mapView(path)
+    .catch(() => null)
+    .then((m) => (others = { ...others, [path]: m }));
+}
 
 /** Fetches the exits into map `path`, once; none when that fails. */
 function askEntrances(path: string) {
@@ -117,6 +131,7 @@ export function useChecks(
     const s = schema;
     const st = styles;
     const k = known;
+    const om = others;
     if (!it) {
       problems = [];
       return;
@@ -133,10 +148,12 @@ export function useChecks(
         styles: st,
         path: it.path,
         exists: (p) => k[p],
+        otherMap: (p) => om[p],
         entrances: e,
         off,
       });
       problems = r.problems;
+      for (const p of r.wantedMaps) askMap(p);
       for (const p of r.wanted)
         void fileExists(p).then((ok) => {
           if (known[p] !== ok) known = { ...known, [p]: ok };

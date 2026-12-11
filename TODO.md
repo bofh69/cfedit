@@ -31,8 +31,6 @@ These should be done last:
 ## Map editor
 
 - [ ] Checking:
-  - [ ] blocked exits whose destination is on another map, and big exits
-        (the arch index does not say which parts block);
   - [ ] value ranges (the type schema has none; they would have to come
         from the server's documentation).
 - [ ] Workflow:

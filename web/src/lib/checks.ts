@@ -135,7 +135,7 @@ export const CHECKS = [
   {
     id: "blocked-exits",
     label: "Exits no one can step on or that lead onto walls",
-    hint: "An exit that blocks walking itself, or shares its tile with a wall; an exit or teleporter that leads to a tile of the same map that is off the map or has a wall on it.",
+    hint: "An exit that blocks walking itself, or shares its tile with a wall (for a big exit, such as a building: every part that can be stepped on); an exit or teleporter that leads to a tile, on this map or another, that is off the map or has a wall on it.",
   },
   {
     id: "unreachable",
@@ -241,6 +241,13 @@ export interface CheckContext {
    * finding areas no one can reach; that check is left out without them.
    */
   entrances?: readonly Tile[] | null;
+  /**
+   * Another map, for the tiles exits lead to there: `undefined` while not
+   * known yet (`wantedMaps` collects those, to read and check again),
+   * `null` when it cannot be read. Without it, only exits to tiles on this
+   * map are followed.
+   */
+  otherMap?: (path: string) => MapView | null | undefined;
   /**
    * Checks turned off: their problems are left out. Without it, those off
    * unless turned on (DEFAULT_OFF).
@@ -480,6 +487,42 @@ function flag(o: ObjectView, key: string, fromArch: boolean | undefined) {
   return v !== undefined ? v === "1" : !!fromArch;
 }
 
+/** The walls on a map by their `"x,y"` tile, kept while the map and the
+ * arch index stay the same (other maps are checked against again and
+ * again). */
+const wallCache = new WeakMap<
+  MapView,
+  { index: ArchIndex | null; walls: Map<string, ObjectView[]> }
+>();
+
+function wallsOf(
+  map: MapView,
+  index: ArchIndex | null,
+): Map<string, ObjectView[]> {
+  const had = wallCache.get(map);
+  if (had && had.index === index) return had.walls;
+  const walls = new Map<string, ObjectView[]>();
+  for (const o of map.objects)
+    if (isWall(o, index)) {
+      const k = `${o.x},${o.y}`;
+      const list = walls.get(k);
+      if (list) list.push(o);
+      else walls.set(k, [o]);
+    }
+  wallCache.set(map, { index, walls });
+  return walls;
+}
+
+/** A wall on tile (x, y), other than `not`. */
+function wallOn(
+  walls: Map<string, ObjectView[]>,
+  x: number,
+  y: number,
+  not?: ObjectView,
+): ObjectView | undefined {
+  return walls.get(`${x},${y}`)?.find((w) => w !== not);
+}
+
 /** Whether an object stops walking: `no_pass`, or `move_block` walk. */
 export function blocksWalking(o: ObjectView, index: ArchIndex | null): boolean {
   const own = attr(o, "move_block");
@@ -514,9 +557,10 @@ export function isPickable(o: ObjectView, index: ArchIndex | null): boolean {
 export function checkMap(
   map: MapView,
   ctx: CheckContext,
-): { problems: Problem[]; wanted: string[] } {
+): { problems: Problem[]; wanted: string[]; wantedMaps: string[] } {
   const problems: Problem[] = [];
   const wanted = new Set<string>();
+  const wantedMaps = new Set<string>();
   const exists = (p: string) => {
     const ok = ctx.exists(p);
     if (ok === undefined) wanted.add(p);
@@ -785,12 +829,7 @@ export function checkMap(
     }
 
   // ── Exits that cannot be used ─────────────────────────────────────
-  const walls = new Map<string, ObjectView>();
-  for (const o of map.objects)
-    if (isWall(o, ctx.index)) {
-      const k = `${o.x},${o.y}`;
-      if (!walls.has(k)) walls.set(k, o);
-    }
+  const walls = wallsOf(map, ctx.index);
   map.objects.forEach((o, i) => {
     const type = objectType(o, ctx.index);
     if (type !== EXIT && type !== TELEPORTER) return;
@@ -803,35 +842,84 @@ export function checkMap(
         level,
         message,
       });
-    // A big exit, such as a building, is entered by its parts that do not
-    // block; which those are, the arch index does not say. Teleporters
-    // often move things other than players, out of sight.
-    if (type === EXIT && !ctx.index?.arches[o.arch]?.bounds) {
-      const wall = walls.get(`${o.x},${o.y}`);
-      if (blocksWalking(o, ctx.index))
-        say(
-          "warning",
-          `${o.arch}: the exit blocks walking, so no one can step on it.`,
-        );
-      else if (wall)
-        say(
-          "warning",
-          `${o.arch}: ${wall.arch} on the same tile keeps players off the exit.`,
-        );
+    // Teleporters often move things other than players, out of sight.
+    if (type === EXIT) {
+      const info = ctx.index?.arches[o.arch];
+      if (info?.open_parts) {
+        // A big exit, such as a building, is entered by any part that
+        // does not block: applying a part applies the whole exit. The
+        // map's own fields change the head only.
+        const parts = info.open_parts.filter(([dx, dy]) => dx || dy);
+        if (!blocksWalking(o, ctx.index)) parts.unshift([0, 0]);
+        const free = parts.filter(([dx, dy]) => {
+          const [x, y] = [o.x + dx, o.y + dy];
+          return (
+            x >= 0 &&
+            y >= 0 &&
+            x < map.width &&
+            y < map.height &&
+            !wallOn(walls, x, y, o)
+          );
+        });
+        if (parts.length === 0)
+          say(
+            "warning",
+            `${o.arch}: every part of the exit blocks walking, so no one can step on it.`,
+          );
+        else if (free.length === 0)
+          say(
+            "warning",
+            `${o.arch}: walls or the map's edge cover every part of the exit that can be stepped on.`,
+          );
+      } else if (!info?.bounds) {
+        const wall = wallOn(walls, o.x, o.y, o);
+        if (blocksWalking(o, ctx.index))
+          say(
+            "warning",
+            `${o.arch}: the exit blocks walking, so no one can step on it.`,
+          );
+        else if (wall)
+          say(
+            "warning",
+            `${o.arch}: ${wall.arch} on the same tile keeps players off the exit.`,
+          );
+      }
     }
     const e = exitOf(o, ctx.index, ctx.path, map);
-    if (e?.kind !== "here") return;
-    if (e.x < 0 || e.y < 0 || e.x >= map.width || e.y >= map.height)
+    if (e?.kind === "here") {
+      if (e.x < 0 || e.y < 0 || e.x >= map.width || e.y >= map.height)
+        say(
+          "error",
+          `${o.arch}: it leads to (${e.x}, ${e.y}), which is off the map.`,
+        );
+      else {
+        const wall = wallOn(walls, e.x, e.y);
+        if (wall)
+          say(
+            "warning",
+            `${o.arch}: it leads to (${e.x}, ${e.y}), which ${wall.arch} blocks.`,
+          );
+      }
+      return;
+    }
+    // A tile on another map, once that map is read.
+    if (e?.kind !== "map" || e.x === undefined || !ctx.otherMap) return;
+    const [x, y] = [e.x, e.y ?? 0];
+    if (exists(e.path) !== true) return;
+    const there = ctx.otherMap(e.path);
+    if (there === undefined) wantedMaps.add(e.path);
+    if (!there) return;
+    if (x < 0 || y < 0 || x >= there.width || y >= there.height)
       say(
         "error",
-        `${o.arch}: it leads to (${e.x}, ${e.y}), which is off the map.`,
+        `${o.arch}: it leads to (${x}, ${y}) on ${e.path}, which is off that map (${there.width}×${there.height}).`,
       );
     else {
-      const wall = walls.get(`${e.x},${e.y}`);
+      const wall = wallOn(wallsOf(there, ctx.index), x, y);
       if (wall)
         say(
           "warning",
-          `${o.arch}: it leads to (${e.x}, ${e.y}), which ${wall.arch} blocks.`,
+          `${o.arch}: it leads to (${x}, ${y}) on ${e.path}, which ${wall.arch} blocks there.`,
         );
     }
   });
@@ -939,5 +1027,6 @@ export function checkMap(
   return {
     problems: off.size ? problems.filter((p) => !off.has(p.check)) : problems,
     wanted: [...wanted],
+    wantedMaps: [...wantedMaps],
   };
 }

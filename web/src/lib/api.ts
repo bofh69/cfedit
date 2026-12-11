@@ -230,6 +230,11 @@ export interface ArchInfo {
    * head's face is one big image for the whole arch.
    */
   parts?: [number, number, string][];
+  /**
+   * For multi-part arches: the offsets of the parts, the head included,
+   * that do not stop walking, where a big exit is entered.
+   */
+  open_parts?: [number, number][];
   /** The object type, when not 0. */
   type?: number;
   /** For exits: the destination x and y the arch sets (`-1 -1`: entry point). */

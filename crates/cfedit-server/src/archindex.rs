@@ -42,6 +42,11 @@ pub struct ArchInfo {
     /// every part shows the head's face, which is then one big image.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parts: Option<Vec<(i64, i64, String)>>,
+    /// For multi-part arches: the offsets of the parts, the head included,
+    /// that do not stop walking. Applying any part applies the head, so
+    /// these are where a big exit, such as a building, is entered.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub open_parts: Option<Vec<[i64; 2]>>,
     /// The object type (`type` in the arch), when not 0. The editor uses it
     /// to find exits and teleporters.
     #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
@@ -151,7 +156,7 @@ fn moves(v: Option<&str>) -> Option<String> {
 
 /// Bump when the serialised index changes shape, so clients holding an
 /// index for the same commit fetch the new one.
-pub const INDEX_FORMAT: u32 = 14;
+pub const INDEX_FORMAT: u32 = 15;
 
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct ArchIndex {
@@ -300,8 +305,9 @@ pub fn add_arches(text: &str, arches: &mut BTreeMap<String, ArchInfo>) -> Vec<St
         return names;
     };
     let mut head: Option<String> = None;
-    // The current head's tails: offset and own face.
-    let mut tails: Vec<(i64, i64, Option<String>)> = Vec::new();
+    // The current head's tails: offset, own face, and whether it stops
+    // walking.
+    let mut tails: Vec<Tail> = Vec::new();
     let mut after_more = false;
     for item in &doc.items {
         match item {
@@ -309,7 +315,12 @@ pub fn add_arches(text: &str, arches: &mut BTreeMap<String, ArchInfo>) -> Vec<St
             Item::Object(o) => {
                 if after_more && let Some(h) = &head {
                     let (x, y) = (o.int_attr("x", 0), o.int_attr("y", 0));
-                    tails.push((x, y, o.attr("face").map(|f| f.trim().to_string())));
+                    tails.push(Tail {
+                        x,
+                        y,
+                        face: o.attr("face").map(|f| f.trim().to_string()),
+                        blocks: object_blocks(o),
+                    });
                     if let Some(info) = arches.get_mut(h) {
                         let b = info.bounds.get_or_insert([0, 0, 0, 0]);
                         *b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
@@ -329,12 +340,12 @@ pub fn add_arches(text: &str, arches: &mut BTreeMap<String, ArchInfo>) -> Vec<St
                             smoothlevel: Some(o.int_attr("smoothlevel", 0)).filter(|l| *l != 0),
                             bounds: None,
                             parts: None,
+                            open_parts: None,
                             kind: Some(o.int_attr("type", 0)).filter(|t| *t != 0),
                             dest: (matches!(o.int_attr("type", 0), 41 | 66)
                                 && (o.attr("hp").is_some() || o.attr("sp").is_some()))
                             .then(|| [o.int_attr("hp", 0), o.int_attr("sp", 0)]),
-                            blocks: o.attr("no_pass").is_some_and(|v| v.trim() == "1")
-                                || o.attr("move_block").is_some_and(blocks_walking),
+                            blocks: object_blocks(o),
                             alive: o.attr("alive").is_some_and(|v| v.trim() == "1"),
                             no_pick: o.attr("no_pick").is_some_and(|v| v.trim() == "1"),
                             weight: o.attr("weight").and_then(|w| w.trim().parse().ok()),
@@ -381,21 +392,46 @@ pub fn add_arches(text: &str, arches: &mut BTreeMap<String, ArchInfo>) -> Vec<St
     names
 }
 
-/// Sets `parts` on a multi-part arch when one of its tails has a face of
-/// its own (`None`: the head's face).
-fn set_parts(info: &mut ArchInfo, tails: &[(i64, i64, Option<String>)]) {
+/// A tail of a multi-part arch: its offset from the head, its own face
+/// (`None`: the head's), and whether it stops walking.
+struct Tail {
+    x: i64,
+    y: i64,
+    face: Option<String>,
+    blocks: bool,
+}
+
+/// Whether an arch's object stops walking: `no_pass 1`, or `move_block`
+/// with `walk` or `all`.
+fn object_blocks(o: &cf_formats::Object) -> bool {
+    o.attr("no_pass").is_some_and(|v| v.trim() == "1")
+        || o.attr("move_block").is_some_and(blocks_walking)
+}
+
+/// Sets `open_parts` on a multi-part arch, and `parts` when one of its
+/// tails has a face of its own.
+fn set_parts(info: &mut ArchInfo, tails: &[Tail]) {
+    if tails.is_empty() {
+        return;
+    }
+    let mut open: Vec<[i64; 2]> = Vec::new();
+    if !info.blocks {
+        open.push([0, 0]);
+    }
+    open.extend(tails.iter().filter(|t| !t.blocks).map(|t| [t.x, t.y]));
+    info.open_parts = Some(open);
     let Some(head) = &info.face else {
         return;
     };
     if tails
         .iter()
-        .all(|(_, _, f)| f.as_ref().is_none_or(|f| f == head))
+        .all(|t| t.face.as_ref().is_none_or(|f| f == head))
     {
         return;
     }
     let mut parts = vec![(0, 0, head.clone())];
-    for (x, y, f) in tails {
-        parts.push((*x, *y, f.clone().unwrap_or_else(|| head.clone())));
+    for t in tails {
+        parts.push((t.x, t.y, t.face.clone().unwrap_or_else(|| head.clone())));
     }
     info.parts = Some(parts);
 }
@@ -527,6 +563,17 @@ mod tests {
         assert!(arches["orc_gen"].generator);
         assert_eq!(arches["orc_gen"].other_arch.as_deref(), Some("orc"));
         assert_eq!(arches["rock"], ArchInfo::default());
+    }
+
+    #[test]
+    fn open_parts() {
+        let mut arches = BTreeMap::new();
+        add_arches(
+            "Object shop\ntype 66\nmove_block all\nend\nMore\nObject shop_2\ntype 66\nx 1\nmove_block all\nend\nMore\nObject shop_3\ntype 66\ny 1\nend\nMore\nObject shop_4\nx 1\ny 1\nno_pass 1\nend\nObject wall\nno_pass 1\nend\n",
+            &mut arches,
+        );
+        assert_eq!(arches["shop"].open_parts, Some(vec![[0, 1]]));
+        assert_eq!(arches["wall"].open_parts, None);
     }
 
     #[test]
