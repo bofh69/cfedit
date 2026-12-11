@@ -40,6 +40,7 @@
     type MapInfo,
   } from "./api";
   import { go } from "./route";
+  import { dropDraft, keepDraft, loadDraft, type Draft } from "./drafts";
   import { STATE_NAMES } from "./requests";
   import { tabContext } from "./tabs.svelte";
   import { isPng, pngSize } from "./newfile";
@@ -84,6 +85,12 @@
   /** The "Copy to a new file" dialog is open. */
   let duplicating = $state(false);
   let moved = $state<string | null>(null);
+  /**
+   * Unsaved edits this browser kept for the copy: `restored` when they were
+   * brought back on opening it, `stale` when they were made to an older
+   * version and wait for the user to say whether to bring them back.
+   */
+  let draft = $state<{ kind: "restored" | "stale"; draft: Draft } | null>(null);
 
   const dirty = $derived(detail !== null && text !== saved);
   const isMap = $derived(
@@ -243,12 +250,27 @@
 
   async function load(isCurrent: () => boolean = () => true) {
     const want = id;
-    const [d, t] = await Promise.all([copyDetail(want), copyText(want)]);
+    const opening = untrack(() => loadedId) !== want;
+    const [d, t, kept] = await Promise.all([
+      copyDetail(want),
+      copyText(want),
+      opening ? loadDraft(want) : null,
+    ]);
     if (!isCurrent()) return;
     error = null;
     viewing = null;
     detail = d;
     text = saved = t;
+    if (opening) {
+      draft = null;
+      const editable = d.can_edit && d.state === "open";
+      if (kept && kept.path === d.path && kept.text !== t && editable) {
+        if (kept.base === d.current?.number) {
+          text = kept.text;
+          draft = { kind: "restored", draft: kept };
+        } else draft = { kind: "stale", draft: kept };
+      }
+    }
     // Undo in the forms goes on across saves and restores of one copy.
     if (loadedId !== want) {
       formUndo = [];
@@ -355,11 +377,14 @@
   $effect(() => {
     if (!dirty || !detail) return;
     const path = detail.path;
-    tab.guard(() =>
-      confirm(
+    const copy = id;
+    tab.guard(() => {
+      const close = confirm(
         `You have unsaved changes to ${path}. Close it without saving them?`,
-      ),
-    );
+      );
+      if (close) void dropDraft(copy);
+      return close;
+    });
     return () => tab.guard(null);
   });
 
@@ -370,6 +395,56 @@
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
   });
+
+  // Unsaved edits are kept in the browser as they are made, and forgotten
+  // once saved or thrown away. Kept edits the user has not yet said what to
+  // do with are left alone.
+  $effect(() => {
+    if (loading || locked || isImage || draft?.kind === "stale") return;
+    const copy = id;
+    const path = detail?.path;
+    const base = detail?.current?.number;
+    const t = text;
+    if (!dirty || !path || base === undefined) {
+      void dropDraft(copy);
+      return;
+    }
+    const timer = setTimeout(
+      () => void keepDraft({ id: copy, path, base, text: t }),
+      300,
+    );
+    return () => clearTimeout(timer);
+  });
+
+  /** Brings back kept edits made to an older version. */
+  function bringBackDraft() {
+    if (draft?.kind !== "stale") return;
+    text = draft.draft.text;
+    draft = { kind: "restored", draft: draft.draft };
+  }
+
+  /** Throws away the edits kept in the browser, and any made since. */
+  function throwAwayDraft() {
+    if (!draft) return;
+    if (
+      draft.kind === "restored" &&
+      text !== draft.draft.text &&
+      !confirm("Throw away the brought-back edits and the edits made since?")
+    )
+      return;
+    draft = null;
+    text = saved;
+    void dropDraft(id);
+  }
+
+  const draftTime = $derived(
+    draft
+      ? new Date(draft.draft.at).toLocaleString(undefined, {
+          dateStyle: "medium",
+          timeStyle: "short",
+        })
+      : "",
+  );
 
   async function run(action: () => Promise<void>) {
     busy = true;
@@ -392,6 +467,7 @@
       await saveCopy(id, current, sent, message);
       message = "";
       saved = sent;
+      draft = null;
       detail = await copyDetail(id);
       onchange();
       void refreshReport();
@@ -722,6 +798,37 @@
         a new one.
       </p>
       <button onclick={() => (conflict = null)}>Dismiss</button>
+    </div>
+  {/if}
+  {#if draft?.kind === "restored" && dirty}
+    <p class="ok" role="status">
+      Brought back your unsaved edits from {draftTime}, which this browser kept.
+      <button class="link" onclick={throwAwayDraft} disabled={busy}>
+        Throw them away
+      </button>
+      <button
+        class="link"
+        title="Dismiss"
+        aria-label="Dismiss"
+        onclick={() => (draft = null)}
+      >
+        ✕
+      </button>
+    </p>
+  {:else if draft?.kind === "stale"}
+    <div class="warn-box" role="status">
+      <p>
+        This browser kept unsaved edits from {draftTime}, made to version {draft
+          .draft.base}, but the copy has been saved as version {detail.current
+          ?.number ?? 0} since. Bringing them back replaces that version's text with
+        them once you save.
+      </p>
+      <button onclick={bringBackDraft} disabled={busy}>
+        Bring them back
+      </button>
+      <button onclick={throwAwayDraft} disabled={busy}>
+        Throw them away
+      </button>
     </div>
   {/if}
   {#if rebased}

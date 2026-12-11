@@ -34,7 +34,6 @@ These should be done last:
   - [ ] value ranges (the type schema has none; they would have to come
         from the server's documentation).
 - [ ] Workflow:
-  - [ ] autosave to IndexedDB;
   - [ ] configurable shortcuts, with a Gridarta-like preset (numpad
         cursor, insert and delete);
   - [ ] a second view of one map;
