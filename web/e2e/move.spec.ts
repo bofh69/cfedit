@@ -75,3 +75,80 @@ test("a tiled map moves into a folder, and its neighbour follows", async ({
   ).text();
   expect(westText).toContain(`tile_path_2 far/east-${browserName}\n`);
 });
+
+test("a map is copied to a new file, and the old one stays", async ({
+  page,
+  browserName,
+}) => {
+  const admin = await adminApi();
+  const user = await invite(admin, `copier${browserName}`);
+  const res = await page.request.post(`${ACCOUNTS}/api/v1/auth/setup`, {
+    data: { token: user.token, password: "copy test password" },
+  });
+  expect(res.ok(), await res.text()).toBe(true);
+  const target = `maps/test/far/east-copy-${browserName}`;
+
+  await page.goto(`${ACCOUNTS}/#file=${encodeURIComponent("maps/test/east")}`);
+  await page.getByRole("button", { name: "Copy to a new file…" }).click();
+  const dialog = page.getByRole("dialog", {
+    name: "Copy maps/test/east to a new file",
+  });
+  // The name is picked out, to type over.
+  await expect(dialog.getByLabel("New path")).toBeFocused();
+  await page.keyboard.type("east2");
+  await expect(dialog.getByLabel("New path")).toHaveValue("maps/test/east2");
+  await dialog.getByLabel("New path").fill(target);
+  await expect(dialog.getByText("tile_path_4:")).toContainText(
+    "west → ../west",
+  );
+  await dialog.getByRole("button", { name: "Make the new file" }).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("heading", { name: target })).toBeVisible();
+  await expect(page.getByText("New file.")).toBeVisible();
+
+  const copies = (await (
+    await page.request.get(`${ACCOUNTS}/api/v1/copies`)
+  ).json()) as { id: number; path: string; origin_commit: string | null }[];
+  expect(copies.map((c) => c.path)).toEqual([target]);
+  const text = await (
+    await page.request.get(`${ACCOUNTS}/api/v1/copies/${copies[0]!.id}/content`)
+  ).text();
+  expect(text).toContain("tile_path_4 ../west\n");
+
+  // Not onto a file in git.
+  await page.getByRole("button", { name: "Copy to a new file…" }).click();
+  const again = page.getByRole("dialog", {
+    name: `Copy ${target} to a new file`,
+  });
+  await again.getByLabel("New path").fill("maps/test/west");
+  await again.getByRole("button", { name: "Make the new file" }).click();
+  await expect(again.getByRole("alert")).toContainText("already exists");
+  await again.getByRole("button", { name: "Cancel" }).click();
+});
+
+test("an image is copied to a new file", async ({ page, browserName }) => {
+  const admin = await adminApi();
+  const user = await invite(admin, `imgcopier${browserName}`);
+  const res = await page.request.post(`${ACCOUNTS}/api/v1/auth/setup`, {
+    data: { token: user.token, password: "copy test password" },
+  });
+  expect(res.ok(), await res.text()).toBe(true);
+  const from = "arch/misc/chest.base.111.png";
+  const target = `arch/misc/chest-${browserName}.base.111.png`;
+  await page.goto(`${ACCOUNTS}/#file=${encodeURIComponent(from)}`);
+  await page.getByRole("button", { name: "Copy to a new file…" }).click();
+  const dialog = page.getByRole("dialog", {
+    name: `Copy ${from} to a new file`,
+  });
+  await dialog.getByLabel("New path").fill(target);
+  await dialog.getByRole("button", { name: "Make the new file" }).click();
+  await expect(page.getByRole("heading", { name: target })).toBeVisible();
+  const copies = (await (
+    await page.request.get(`${ACCOUNTS}/api/v1/copies`)
+  ).json()) as { id: number; path: string }[];
+  const made = await page.request.get(
+    `${ACCOUNTS}/api/v1/copies/${copies[0]!.id}/content`,
+  );
+  const old = await page.request.get(`${ACCOUNTS}/api/v1/content/${from}`);
+  expect(Buffer.compare(await made.body(), await old.body())).toBe(0);
+});

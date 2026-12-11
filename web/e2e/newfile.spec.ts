@@ -14,7 +14,7 @@ test("new files start from a template and open in their editor", async ({
 }, info) => {
   const stamp = `e2e-${info.project.name}-${Date.now()}`;
   await page.goto("/#file=maps/test/dance.animation");
-  await page.getByRole("button", { name: "New file" }).click();
+  await page.getByRole("button", { name: "New file", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "New file" });
   await expect(dialog.getByLabel("Kind")).toBeFocused();
   // It starts in the folder of the file on screen.
@@ -40,7 +40,7 @@ test("new files start from a template and open in their editor", async ({
 
   // An image: a blank tile in the arch repository, then replaced.
   const sceneUrl = page.url();
-  await page.getByRole("button", { name: "New file" }).click();
+  await page.getByRole("button", { name: "New file", exact: true }).click();
   await dialog.getByLabel("Kind").selectOption("image");
   await expect(dialog.getByLabel("Folder")).toHaveValue("arch");
   await dialog.getByLabel("Folder").fill("arch/misc");

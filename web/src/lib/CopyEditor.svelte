@@ -3,6 +3,7 @@
   import ImpactView from "./ImpactView.svelte";
   import TestServer from "./TestServer.svelte";
   import MoveDialog from "./MoveDialog.svelte";
+  import DuplicateDialog from "./DuplicateDialog.svelte";
   import { useCommands, type Command } from "./commands.svelte";
   import type { Problem } from "./checks";
   import { summaryOf } from "./checks.svelte";
@@ -80,6 +81,8 @@
   let viewing = $state<{ number: number; text: string } | null>(null);
   /** The Move dialog is open. */
   let moving = $state(false);
+  /** The "Copy to a new file" dialog is open. */
+  let duplicating = $state(false);
   let moved = $state<string | null>(null);
 
   const dirty = $derived(detail !== null && text !== saved);
@@ -641,6 +644,16 @@
         Move or rename…
       </button>
     {/if}
+    {#if detail.current}
+      <button
+        class="link"
+        disabled={busy || dirty}
+        title={dirty ? "Save your changes first" : undefined}
+        onclick={() => (duplicating = true)}
+      >
+        Copy to a new file…
+      </button>
+    {/if}
     {#if isMap && mapInfo}
       <span class="mapinfo">
         <strong>{mapInfo.name ?? "(unnamed map)"}</strong>
@@ -1127,6 +1140,21 @@
 
   {#if detail.current}
     <TestServer overlay={{ kind: "copy", id }} unsaved={dirty} />
+  {/if}
+
+  {#if duplicating}
+    <DuplicateDialog
+      path={detail.path}
+      text={isImage ? null : saved}
+      imageUrl={detail.current
+        ? copyContentUrl(id, detail.current.number)
+        : undefined}
+      {index}
+      onclose={() => {
+        duplicating = false;
+        onchange();
+      }}
+    />
   {/if}
 
   {#if moving}

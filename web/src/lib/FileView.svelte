@@ -12,6 +12,7 @@
   import { isLicenceFile } from "./licensefile";
   import MapCanvas from "./MapCanvas.svelte";
   import DiffView from "./DiffView.svelte";
+  import DuplicateDialog from "./DuplicateDialog.svelte";
   import {
     contentUrl,
     fileHistory,
@@ -73,6 +74,8 @@
   /** The tab below the file; kept while moving between files. */
   let tab = $state<"history" | "source">("history");
   let starting = $state(false);
+  /** The "Copy to a new file" dialog is open. */
+  let duplicating = $state(false);
   /** The history entry being viewed, when looking at an old version. */
   const viewing = $derived(
     at ? history.find((h) => h.commit.startsWith(at)) : undefined,
@@ -453,6 +456,11 @@
       {at ? "Edit this version" : "Edit (start a private copy)"}
     </button>
   {/if}
+  {#if shown && !loading && canEdit}
+    <button class="link" onclick={() => (duplicating = true)}>
+      Copy to a new file…
+    </button>
+  {/if}
   {#if shown && !loading && shown.kind === "map"}
     <span class="mapinfo">
       <strong>{shown.map.name ?? "(unnamed map)"}</strong>
@@ -715,6 +723,16 @@
       </button>
     {/if}
   {/if}
+{/if}
+
+{#if duplicating && shown}
+  <DuplicateDialog
+    {path}
+    text={shown.kind === "image" ? null : shown.text}
+    imageUrl={contentUrl(path, at)}
+    {index}
+    onclose={() => (duplicating = false)}
+  />
 {/if}
 
 <style>
