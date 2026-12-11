@@ -2,6 +2,7 @@
   import { useShortcuts } from "./shortcuts.svelte";
   import ImpactView from "./ImpactView.svelte";
   import TestServer from "./TestServer.svelte";
+  import MoveDialog from "./MoveDialog.svelte";
   import { useCommands, type Command } from "./commands.svelte";
   import type { Problem } from "./checks";
   import { summaryOf } from "./checks.svelte";
@@ -77,6 +78,9 @@
   let rebased = $state<string | null>(null);
   /** An older version being looked at, read-only. */
   let viewing = $state<{ number: number; text: string } | null>(null);
+  /** The Move dialog is open. */
+  let moving = $state(false);
+  let moved = $state<string | null>(null);
 
   const dirty = $derived(detail !== null && text !== saved);
   const isMap = $derived(
@@ -622,7 +626,21 @@
   <div class="title">
     <h2>{detail.path}</h2>
     <span class="badge">private copy</span>
-    <a href={`#file=${encodeURIComponent(detail.path)}`}>view in git</a>
+    {#if detail.origin_commit}
+      <a href={`#file=${encodeURIComponent(detail.moved_from ?? detail.path)}`}>
+        view in git
+      </a>
+    {/if}
+    {#if !locked && !detail.request}
+      <button
+        class="link"
+        disabled={busy || dirty}
+        title={dirty ? "Save your changes first" : undefined}
+        onclick={() => (moving = true)}
+      >
+        Move or rename…
+      </button>
+    {/if}
     {#if isMap && mapInfo}
       <span class="mapinfo">
         <strong>{mapInfo.name ?? "(unnamed map)"}</strong>
@@ -634,12 +652,37 @@
   </div>
   <p class="muted">
     {#if detail.origin_commit}
-      Started from <code>{detail.origin_commit.slice(0, 9)}</code>.
+      Started from <code>
+        {detail.origin_commit.slice(0, 9)}
+      </code>{#if detail.moved_from}
+        as <code>{detail.moved_from}</code>, which is deleted when this is
+        committed{/if}.
     {:else}
       New file.
     {/if}
     Current version {detail.current?.number}.
   </p>
+  {#if moved}
+    <p class="ok" role="status">
+      {moved}
+      <button
+        class="link"
+        title="Dismiss"
+        aria-label="Dismiss"
+        onclick={() => (moved = null)}
+      >
+        ✕
+      </button>
+    </p>
+  {/if}
+  {#if detail.path_taken}
+    <div class="warn-box">
+      <p>
+        A file has been added at <code>{detail.path}</code> in git since you moved
+        this copy there: move it somewhere else before it can be committed.
+      </p>
+    </div>
+  {/if}
   {#if changedUpstream}
     <div class="warn-box">
       <p>
@@ -1084,6 +1127,22 @@
 
   {#if detail.current}
     <TestServer overlay={{ kind: "copy", id }} unsaved={dirty} />
+  {/if}
+
+  {#if moving}
+    <MoveDialog
+      copy={detail}
+      text={saved}
+      {isMap}
+      {index}
+      onclose={(report) => {
+        moving = false;
+        if (report === null) return;
+        moved = report;
+        onchange();
+        void load();
+      }}
+    />
   {/if}
 
   <p>

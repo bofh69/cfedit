@@ -1883,3 +1883,125 @@ async fn a_direct_commit_shows_the_impact_check_first_and_needs_a_reason_to_brea
     assert!(message.contains("The armoury is next."), "{message}");
     assert!(message.contains("Committed without review"), "{message}");
 }
+
+#[tokio::test]
+async fn a_moved_copy_is_committed_as_a_rename() {
+    let w = setup().await;
+    make_reviewer(&w).await;
+    commit_file(&w.repo(), "test/taken", MAP, "Add another map");
+    let r = w
+        .alice
+        .post(
+            &w.app,
+            "/api/v1/copies",
+            json!({ "path": "maps/test/small" }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let copy = r.json()["id"].as_i64().unwrap();
+    let to = |path: &str| json!({ "path": path });
+    let uri = format!("/api/v1/copies/{copy}/move");
+
+    // Not onto a file in git, nor where it is.
+    let r = w.alice.post(&w.app, &uri, to("maps/test/taken")).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    let r = w.alice.post(&w.app, &uri, to("maps/test/small")).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    // Nor by anyone else.
+    let r = w.bob.post(&w.app, &uri, to("maps/test/other")).await;
+    assert_eq!(r.status, StatusCode::NOT_FOUND, "{}", r.body);
+
+    // Moved, and moved back: it is the plain copy again.
+    let r = w.alice.post(&w.app, &uri, to("maps/test/hall")).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.json()["moved_from"], "maps/test/small");
+    let r = w.alice.post(&w.app, &uri, to("maps/test/small")).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(r.json().get("moved_from").is_none(), "{}", r.body);
+
+    // Into another folder. Its origin is still the file it came from.
+    let r = w.alice.post(&w.app, &uri, to("maps/other/big")).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.json()["path"], "maps/other/big");
+    let c = w
+        .alice
+        .get(&w.app, &format!("/api/v1/copies/{copy}"))
+        .await
+        .json();
+    assert_eq!(c["moved_from"], "maps/test/small");
+    assert_eq!(c["changed_in_git"], false);
+    assert_eq!(c["path_taken"], false);
+
+    // The same content is still a change to review: the move.
+    let r = w
+        .alice
+        .post(
+            &w.app,
+            "/api/v1/requests",
+            json!({ "copy_id": copy, "title": "Move the small map" }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let d = r.json();
+    let id = d["id"].as_i64().unwrap();
+    assert_eq!(d["files"][0]["path"], "maps/other/big");
+    assert_eq!(d["files"][0]["moved_from"], "maps/test/small");
+    assert_eq!(d["files"][0]["stale"], false);
+    let req = format!("/api/v1/requests/{id}");
+    let old = w.bob.get(&w.app, &format!("{req}/content?side=old")).await;
+    assert_eq!(old.body, MAP);
+    let diff = w.bob.get(&w.app, &format!("{req}/diff")).await.json();
+    assert_eq!(diff["changes"]["added"], 0, "{diff}");
+    // Not moved again while in review.
+    let r = w.alice.post(&w.app, &uri, to("maps/other/huge")).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+
+    let r = review(&w, &w.bob, id, json!({ "action": "approve", "version": 1 })).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert_eq!(r.json()["state"], "committed", "{}", r.body);
+    let files = git(&w.repo(), &["ls-files"]);
+    assert!(files.contains("other/big"), "{files}");
+    assert!(!files.contains("test/small"), "{files}");
+    let message = git(&w.repo(), &["log", "-1", "--format=%B"]);
+    assert!(
+        message.contains("maps/other/big (moved from maps/test/small)"),
+        "{message}"
+    );
+    let shown = git(&w.repo(), &["show", "--stat", "--format=", "-M", "HEAD"]);
+    assert!(shown.contains("=>"), "a rename: {shown}");
+}
+
+#[tokio::test]
+async fn a_moved_copy_waits_when_its_new_path_is_taken_in_git() {
+    let w = setup().await;
+    make_reviewer(&w).await;
+    let copy = changed_copy(&w).await;
+    let r = w
+        .alice
+        .post(
+            &w.app,
+            &format!("/api/v1/copies/{copy}/move"),
+            json!({ "path": "maps/test/big" }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let d = submit(&w, copy).await;
+    let id = d["id"].as_i64().unwrap();
+    commit_file(&w.repo(), "test/big", MAP, "Someone else's big map");
+    let c = w
+        .alice
+        .get(&w.app, &format!("/api/v1/copies/{copy}"))
+        .await
+        .json();
+    assert_eq!(c["path_taken"], true);
+    let d = w
+        .bob
+        .get(&w.app, &format!("/api/v1/requests/{id}"))
+        .await
+        .json();
+    assert_eq!(d["files"][0]["stale"], true, "{d}");
+    let r = review(&w, &w.bob, id, json!({ "action": "approve", "version": 2 })).await;
+    assert_ne!(r.status, StatusCode::OK, "{}", r.body);
+    let files = git(&w.repo(), &["ls-files"]);
+    assert!(files.contains("test/small"), "{files}");
+}

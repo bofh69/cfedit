@@ -165,6 +165,7 @@ Official versions are git commits; everything a user does before approval happen
 
 - If the file changes in git after the copy's origin commit (through cfedit or from elsewhere), the editor shows “3 newer commits” and offers to merge them in: line merge for text, per-tile merge for maps. The merge is saved as a new copy version and records `rebased_onto = commit`; the original origin is kept for the review.
 - If the file is deleted or renamed upstream, the copy is flagged and the user decides to keep it as a new file or discard it.
+- A copy can be moved (renamed) within its repository. It keeps the path it started from (`moved_from`): its origin, diff and "bring in changes" use the file there, and its commit adds the file at the new path and deletes the old one in one commit. Reviewing or committing it needs the rights on both paths. Moving a map rewrites the paths to it on other maps (exits, teleporters, `tile_path_N`, found by `/links-into`) in the user's copies of those maps, as for a shrink, and its own relative paths from its new folder.
 
 ### After the commit
 

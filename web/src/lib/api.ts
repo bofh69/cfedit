@@ -315,6 +315,11 @@ export interface CopyInfo {
   path: string;
   /** The git commit the copy started from; `null` for a new file. */
   origin_commit: string | null;
+  /**
+   * The path the copy started from, when it was moved since: its origin
+   * is the file there, and committing it deletes that file.
+   */
+  moved_from?: string;
   state: "open" | "in_review" | "committed";
   created_at: string;
   updated_at: string;
@@ -335,6 +340,8 @@ export interface CopyDetail extends CopyInfo {
   latest_commit: string | null;
   /** Whether the file in git differs from the copy's starting point. */
   changed_in_git: boolean;
+  /** A moved copy's new path has a file in git now. */
+  path_taken: boolean;
   /** The copy's open review request, if it has one. */
   request: { id: number; state: RequestState } | null;
   /** You may commit it without review: review is optional on its path,
@@ -480,6 +487,15 @@ export async function saveCopyOverlay(
     method: "PUT",
     ...json(data),
   });
+}
+
+/** Moves (renames) a copy to another path in the same repository. */
+export async function moveCopy(id: number, path: string): Promise<CopyInfo> {
+  const res = await request(`${BASE}/copies/${id}/move`, {
+    method: "POST",
+    ...json({ path }),
+  });
+  return (await res.json()) as CopyInfo;
 }
 
 export async function discardCopy(id: number): Promise<void> {
@@ -762,6 +778,29 @@ export async function exitsInto(path: string): Promise<ExitInto[]> {
   ).json() as Promise<ExitInto[]>;
 }
 
+/** A path on another map that names a map (`/links-into`). */
+export interface LinkInto {
+  /** The map it is on (`maps/…`). */
+  file: string;
+  /** Where it lies there; 0, 0 for a `tile_path_N`. */
+  x: number;
+  y: number;
+  /** The object's arch, or `map` for the header. */
+  arch: string;
+  name?: string;
+  /** `slaying` or `tile_path_N`. */
+  attr: string;
+  /** The path as written. */
+  value: string;
+}
+
+/** Exits, teleporters and tiled maps on maps in git that name map `path`. */
+export async function linksInto(path: string): Promise<LinkInto[]> {
+  return (
+    await request(`${BASE}/links-into/${encodePath(path)}`)
+  ).json() as Promise<LinkInto[]>;
+}
+
 export type RequestState =
   | "submitted"
   | "changes_requested"
@@ -796,6 +835,8 @@ export interface RequestFile {
   /** Gone once the copy is (after the commit, or discarded). */
   copy_id: number | null;
   path: string;
+  /** The path it is moved from (deleted there when committed). */
+  moved_from?: string;
   /** The copy version the request shows. */
   version: number | null;
   origin: { commit: string; last_change: HistoryEntry | null } | null;

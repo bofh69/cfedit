@@ -28,11 +28,6 @@ These should be done last:
 - [ ] TOTP as a second sign-in step.
 - [ ] A passkey sign-in should skip TOTP.
 
-## Editors
-
-- [ ] Renaming and moving files, with exits into a moved map fixed as for
-      a shrink.
-
 ## Map editor
 
 - [ ] Checking:

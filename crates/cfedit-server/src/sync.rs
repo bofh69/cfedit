@@ -396,8 +396,9 @@ async fn remove(
 /// and each overlay file's blob. The same inputs make the same manifest.
 struct Inputs {
     commits: Vec<String>,
-    /// (path, SHA-256 in the store), in the order they are laid on.
-    overlays: Vec<(String, String)>,
+    /// (path, SHA-256 in the store), in the order they are laid on; no
+    /// SHA-256 takes the file away (a moved copy's old path).
+    overlays: Vec<(String, Option<String>)>,
     key: String,
 }
 
@@ -414,17 +415,20 @@ async fn inputs(state: &SharedState, user: &CurrentUser, row: &Row) -> ApiResult
     for o in row.overlays() {
         match o {
             Overlay::Copy(c) => {
-                let path: Option<(String, i64)> =
-                    sqlx::query_as("SELECT path, owner_id FROM copy WHERE id = ?")
+                let path: Option<(String, i64, Option<String>)> =
+                    sqlx::query_as("SELECT path, owner_id, moved_from FROM copy WHERE id = ?")
                         .bind(c)
                         .fetch_optional(&state.store.pool)
                         .await?;
                 // A copy gone (committed or discarded) lays nothing on.
-                let Some((path, _)) = path.filter(|p| p.1 == user.id) else {
+                let Some((path, _, moved_from)) = path.filter(|p| p.1 == user.id) else {
                     continue;
                 };
+                if let Some(from) = moved_from {
+                    overlays.push((from, None));
+                }
                 if let Some(v) = crate::copies::current_version(state, c).await? {
-                    overlays.push((path, v.blob_sha256));
+                    overlays.push((path, Some(v.blob_sha256)));
                 }
             }
             // A request closed, or no longer visible, lays nothing on.
@@ -445,7 +449,7 @@ async fn inputs(state: &SharedState, user: &CurrentUser, row: &Row) -> ApiResult
         h.update(b"\n");
     }
     for (p, b) in &overlays {
-        h.update(format!("{p}\t{b}\n").as_bytes());
+        h.update(format!("{p}\t{}\n", b.as_deref().unwrap_or("-")).as_bytes());
     }
     Ok(Inputs {
         commits,
@@ -498,6 +502,10 @@ async fn current(
         if !access.can(path, Permission::Read) {
             continue;
         }
+        let Some(sha) = sha else {
+            files.remove(path);
+            continue;
+        };
         let bytes = state.store.get_blob(sha).await?;
         files.insert(
             path.clone(),

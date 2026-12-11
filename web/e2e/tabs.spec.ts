@@ -201,7 +201,9 @@ test("an exit double-clicked with the Move tool says to use Select", async ({
 }, info) => {
   const name = `e2e-tabs-move-${info.project.name}-${Date.now()}`;
   const id = await openCopy(page, name);
-  await shown(page).getByRole("button", { name: /^Move/ }).click();
+  await shown(page)
+    .getByRole("button", { name: /^Move(?! or rename)/ })
+    .click();
   const exit = await tile(page, 6, 2, 2);
   await page.mouse.dblclick(exit.x, exit.y);
   await expect(

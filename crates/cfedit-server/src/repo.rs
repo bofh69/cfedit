@@ -114,7 +114,8 @@ pub struct Committed {
 pub struct FileChange<'a> {
     pub rel: &'a str,
     pub expected: Option<&'a str>,
-    pub bytes: &'a [u8],
+    /// The new content; `None` deletes the file.
+    pub bytes: Option<&'a [u8]>,
 }
 
 /// Why nothing was committed.
@@ -346,7 +347,7 @@ impl Repository {
             &[FileChange {
                 rel,
                 expected,
-                bytes,
+                bytes: Some(bytes),
             }],
             message,
         )
@@ -393,10 +394,13 @@ impl Repository {
         for f in files {
             let file = self.path.join(f.rel);
             let written = async {
+                let Some(bytes) = f.bytes else {
+                    return tokio::fs::remove_file(&file).await;
+                };
                 if let Some(dir) = file.parent() {
                     tokio::fs::create_dir_all(dir).await?;
                 }
-                tokio::fs::write(&file, f.bytes).await
+                tokio::fs::write(&file, bytes).await
             }
             .await;
             if let Err(e) = written {

@@ -41,6 +41,7 @@ pub fn router() -> Router<SharedState> {
         )
         .route("/copies/{id}/restore", post(restore))
         .route("/copies/{id}/rebase", post(rebase))
+        .route("/copies/{id}/move", post(move_copy))
         .route("/copies/{id}/overlay", get(overlay).put(set_overlay))
 }
 
@@ -113,6 +114,10 @@ pub struct CopyInfo {
     pub id: i64,
     pub path: String,
     pub origin_commit: Option<String>,
+    /// The path the copy started from, when it was moved (renamed) since:
+    /// its origin is the file there, and committing it deletes that file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub moved_from: Option<String>,
     pub state: String,
     pub created_at: String,
     pub updated_at: String,
@@ -128,6 +133,13 @@ pub struct CopyInfo {
     #[sqlx(skip)]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub request_id: Option<i64>,
+}
+
+impl CopyInfo {
+    /// The path of the file the copy started from.
+    pub fn origin_path(&self) -> &str {
+        self.moved_from.as_deref().unwrap_or(&self.path)
+    }
 }
 
 fn not_found() -> ApiError {
@@ -154,7 +166,7 @@ async fn load_copy(
     usage: Use,
 ) -> ApiResult<CopyInfo> {
     let row: Option<(i64, CopyInfo)> = sqlx::query_as::<_, CopyRow>(
-        "SELECT owner_id, id, path, origin_commit, state, created_at, updated_at
+        "SELECT owner_id, id, path, origin_commit, moved_from, state, created_at, updated_at
          FROM copy WHERE id = ?",
     )
     .bind(id)
@@ -395,7 +407,7 @@ async fn list(
     user: CurrentUser,
 ) -> ApiResult<Json<Vec<CopyInfo>>> {
     let mut copies: Vec<CopyInfo> = sqlx::query_as(
-        "SELECT id, path, origin_commit, state, created_at, updated_at
+        "SELECT id, path, origin_commit, moved_from, state, created_at, updated_at
          FROM copy WHERE owner_id = ? AND state != 'committed'
          ORDER BY updated_at DESC, id DESC",
     )
@@ -424,6 +436,9 @@ struct CopyDetail {
     /// Whether the file in git differs from the copy's starting point (it
     /// changed, was deleted, or a new file now exists).
     changed_in_git: bool,
+    /// A moved copy's new path has a file in git now: it cannot be
+    /// committed there.
+    path_taken: bool,
     /// The copy's open review request, if it has one.
     request: Option<OpenRequest>,
     /// Whether the user may commit it without review: it is theirs, they
@@ -451,7 +466,7 @@ async fn show(
     .bind(id)
     .fetch_all(&state.store.pool)
     .await?;
-    let (repo, rel) = resolve(&state, &copy.path)?;
+    let (repo, rel) = resolve(&state, copy.origin_path())?;
     let latest_commit = repo
         .history(rel, 1)
         .await
@@ -463,14 +478,23 @@ async fn show(
         Some(c) => repo.blob_id(c, rel).await?,
         None => None,
     };
+    // A moved copy's new path, taken in git since.
+    let path_taken = match &copy.moved_from {
+        Some(_) => {
+            let (repo, rel) = resolve(&state, &copy.path)?;
+            repo.blob_id("HEAD", rel).await?.is_some()
+        }
+        None => false,
+    };
     let request = crate::requests::open_for_copy(&state.store.pool, id)
         .await?
         .map(|(id, state)| OpenRequest { id, state });
+    let access = user.access(&state).await?;
+    // A moved copy deletes the file it came from: that path too.
     let can_commit = copy.can_edit
-        && user
-            .access(&state)
-            .await?
-            .can(&copy.path, crate::access::Permission::Commit)
+        && [copy.path.as_str(), copy.origin_path()]
+            .iter()
+            .all(|p| access.can(p, crate::access::Permission::Commit))
         && match versions.first() {
             Some(v) => {
                 let patterns = crate::requests::optional_patterns(&state.store.pool).await?;
@@ -482,6 +506,7 @@ async fn show(
                 let mut contents: Vec<&[u8]> = vec![&bytes];
                 contents.extend(old.as_deref());
                 crate::requests::review_optional(&patterns, &copy.path, &contents)
+                    && crate::requests::review_optional(&patterns, copy.origin_path(), &contents)
             }
             None => false,
         };
@@ -490,6 +515,7 @@ async fn show(
         versions,
         latest_commit,
         changed_in_git: now != then,
+        path_taken,
         request,
         can_commit,
     }))
@@ -711,6 +737,84 @@ async fn restore(
     Ok((StatusCode::CREATED, Json(version)).into_response())
 }
 
+#[derive(Deserialize)]
+struct MoveCopy {
+    path: String,
+}
+
+/// Moves (renames) a copy to another path in the same repository. A copy
+/// of a file in git remembers the path it started from: committing it
+/// adds the file at the new path and deletes the old one. Needs `edit` on
+/// both paths, and no file in git at the new one (but moving back).
+async fn move_copy(
+    State(state): State<SharedState>,
+    user: CurrentUser,
+    Path(id): Path<i64>,
+    Json(req): Json<MoveCopy>,
+) -> ApiResult<Json<CopyInfo>> {
+    let copy = load_copy(&state, &user, id, Use::Change).await?;
+    require_open(&copy)?;
+    if crate::requests::open_for_copy(&state.store.pool, id)
+        .await?
+        .is_some()
+    {
+        return Err(ApiError::conflict(
+            "the copy has an open review request; withdraw it first",
+        ));
+    }
+    let path = req.path.trim().to_string();
+    if path == copy.path {
+        return Err(ApiError::bad_request("the copy is already there"));
+    }
+    let (repo, rel) = resolve(&state, &path)?;
+    let (from_repo, _) = resolve(&state, &copy.path)?;
+    if repo.name != from_repo.name {
+        return Err(ApiError::bad_request(format!(
+            "a file is moved within {} only",
+            from_repo.mount
+        )));
+    }
+    let access = user.access(&state).await?;
+    crate::auth::require(&access, &path, Permission::Edit)?;
+    crate::auth::require(&access, copy.origin_path(), Permission::Edit)?;
+    let back = copy.origin_commit.is_some() && path == copy.origin_path();
+    if !back && repo.blob_id("HEAD", rel).await?.is_some() {
+        return Err(ApiError::conflict(format!("{path} already exists in git")));
+    }
+    let moved_from = match &copy.origin_commit {
+        Some(_) if !back => Some(copy.origin_path().to_string()),
+        _ => None,
+    };
+    let done = sqlx::query(
+        "UPDATE copy SET path = ?, moved_from = ?,
+             updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
+         WHERE id = ? AND state = 'open'",
+    )
+    .bind(&path)
+    .bind(&moved_from)
+    .bind(id)
+    .execute(&state.store.pool)
+    .await;
+    match done {
+        Err(sqlx::Error::Database(e)) if e.is_unique_violation() => {
+            return Err(ApiError::conflict(format!(
+                "you already have a copy of {path}"
+            )));
+        }
+        other => other?,
+    };
+    state.sync.changed();
+    audit::record(
+        &state.store.pool,
+        Some(&user),
+        "copy_moved",
+        Some(&path),
+        serde_json::json!({ "copy": id, "from": copy.path }),
+    )
+    .await;
+    Ok(Json(load_copy(&state, &user, id, Use::Look).await?))
+}
+
 #[derive(Serialize)]
 struct RebaseResult {
     /// The commit the copy now starts from.
@@ -729,7 +833,7 @@ async fn rebase(
 ) -> ApiResult<Response> {
     let (copy, ours) = version_bytes(&state, &user, id, None, Use::Change).await?;
     require_open(&copy)?;
-    let (repo, rel) = resolve(&state, &copy.path)?;
+    let (repo, rel) = resolve(&state, copy.origin_path())?;
     let head = repo.head().await?;
     let Some(origin) = copy.origin_commit.clone() else {
         return Err(match repo.blob_id(&head, rel).await? {

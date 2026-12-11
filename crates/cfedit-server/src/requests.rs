@@ -124,11 +124,21 @@ struct FileRow {
     version: Option<i64>,
     blob_sha256: Option<String>,
     commit_hash: Option<String>,
+    /// The path the copy was moved from: committing deletes it.
+    moved_from: Option<String>,
+}
+
+impl FileRow {
+    /// The path of the file the copy started from.
+    fn origin_path(&self) -> &str {
+        self.moved_from.as_deref().unwrap_or(&self.path)
+    }
 }
 
 async fn files_of(state: &SharedState, id: i64) -> ApiResult<Vec<FileRow>> {
     Ok(sqlx::query_as(
-        "SELECT position, copy_id, path, origin_commit, version, blob_sha256, commit_hash
+        "SELECT position, copy_id, path, origin_commit, version, blob_sha256, commit_hash,
+             moved_from
          FROM request_file WHERE request_id = ? ORDER BY position",
     )
     .bind(id)
@@ -179,7 +189,11 @@ async fn load(
         .ok_or_else(not_found)?;
     let files = files_of(state, id).await?;
     let access = user.access(state).await?;
-    let paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
+    // A moved file deletes the one it came from: reviewing it needs both.
+    let paths: Vec<&str> = files
+        .iter()
+        .flat_map(|f| [f.path.as_str(), f.origin_path()])
+        .collect();
     let rights = rights(user, &access, &r, &paths).ok_or_else(not_found)?;
     Ok((r, files, rights))
 }
@@ -269,14 +283,22 @@ async fn old_bytes(
 
 /// Whether the file in git differs from the copy's origin (changed,
 /// deleted, or a new file now there).
-async fn stale(state: &SharedState, path: &str, origin: Option<&str>) -> ApiResult<bool> {
-    let (repo, rel) = resolve(state, path)?;
+/// For a moved file, also whether a file now exists at its new path.
+async fn stale(state: &SharedState, f: &FileRow, origin: Option<&str>) -> ApiResult<bool> {
+    let (repo, rel) = resolve(state, f.origin_path())?;
     let now = repo.blob_id("HEAD", rel).await?;
     let then = match origin {
         Some(c) => repo.blob_id(c, rel).await?,
         None => None,
     };
-    Ok(now != then)
+    if now != then {
+        return Ok(true);
+    }
+    if f.moved_from.is_some() {
+        let (repo, rel) = resolve(state, &f.path)?;
+        return Ok(repo.blob_id("HEAD", rel).await?.is_some());
+    }
+    Ok(false)
 }
 
 /// The checks of a proposed version, asked as its author would: their
@@ -312,7 +334,7 @@ async fn arch_change(
     let mut olds = Vec::new();
     let mut proposed = Vec::new();
     for (f, s) in files.iter().zip(shown) {
-        let old = old_bytes(state, &f.path, s.origin_commit.as_deref())
+        let old = old_bytes(state, f.origin_path(), s.origin_commit.as_deref())
             .await?
             .map(|b| String::from_utf8_lossy(&b).into_owned());
         olds.push(old);
@@ -580,12 +602,13 @@ async fn copy_impact(
     let mut files = Vec::new();
     let mut shown = Vec::new();
     for (position, c) in ids.iter().enumerate() {
-        let row: Option<(i64, String, Option<String>)> =
-            sqlx::query_as("SELECT owner_id, path, origin_commit FROM copy WHERE id = ?")
-                .bind(c)
-                .fetch_optional(&state.store.pool)
-                .await?;
-        let Some((_, path, origin)) = row.filter(|r| r.0 == user.id) else {
+        let row: Option<(i64, String, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT owner_id, path, origin_commit, moved_from FROM copy WHERE id = ?",
+        )
+        .bind(c)
+        .fetch_optional(&state.store.pool)
+        .await?;
+        let Some((_, path, origin, moved_from)) = row.filter(|r| r.0 == user.id) else {
             return Err(ApiError::not_found("no such copy"));
         };
         user.require(&state, &path, Permission::Read).await?;
@@ -600,6 +623,7 @@ async fn copy_impact(
             version: Some(current.number),
             blob_sha256: Some(current.blob_sha256.clone()),
             commit_hash: None,
+            moved_from,
         });
         shown.push(Shown {
             origin_commit: origin,
@@ -649,7 +673,7 @@ async fn blockers(
                 )
             });
         }
-        if f.commit_hash.is_none() && stale(state, &f.path, s.origin_commit.as_deref()).await? {
+        if f.commit_hash.is_none() && stale(state, f, s.origin_commit.as_deref()).await? {
             out.push(if many {
                 format!(
                     "{} has changed in git since its copy was started: the author must bring in those changes first.",
@@ -753,6 +777,7 @@ struct Ready {
     copy: i64,
     path: String,
     origin: Option<String>,
+    moved_from: Option<String>,
     version: i64,
     blob: String,
 }
@@ -765,15 +790,34 @@ async fn ready(
     copy: i64,
     alone: bool,
 ) -> ApiResult<Result<Ready, Response>> {
-    let row: Option<(i64, String, Option<String>, String)> =
-        sqlx::query_as("SELECT owner_id, path, origin_commit, state FROM copy WHERE id = ?")
-            .bind(copy)
-            .fetch_optional(&state.store.pool)
-            .await?;
-    let Some((_, path, origin, copy_state)) = row.filter(|r| r.0 == user.id) else {
+    #[derive(sqlx::FromRow)]
+    struct CopyRow {
+        owner_id: i64,
+        path: String,
+        origin_commit: Option<String>,
+        state: String,
+        moved_from: Option<String>,
+    }
+    let row: Option<CopyRow> = sqlx::query_as(
+        "SELECT owner_id, path, origin_commit, state, moved_from FROM copy WHERE id = ?",
+    )
+    .bind(copy)
+    .fetch_optional(&state.store.pool)
+    .await?;
+    let Some(CopyRow {
+        path,
+        origin_commit: origin,
+        state: copy_state,
+        moved_from,
+        ..
+    }) = row.filter(|r| r.owner_id == user.id)
+    else {
         return Err(ApiError::not_found("no such copy"));
     };
     user.require(state, &path, Permission::Submit).await?;
+    if let Some(from) = &moved_from {
+        user.require(state, from, Permission::Submit).await?;
+    }
     if copy_state != "open" {
         return Err(ApiError::conflict(format!(
             "the copy of {path} is not open"
@@ -795,7 +839,10 @@ async fn ready(
         .await?
         .ok_or_else(|| ApiError::not_found("no such copy"))?;
     let bytes = state.store.get_blob(&current.blob_sha256).await?;
-    if let Some(old) = old_bytes(state, &path, origin.as_deref()).await?
+    let origin_path = moved_from.as_deref().unwrap_or(&path);
+    // A moved file changes even with the same content.
+    if moved_from.is_none()
+        && let Some(old) = old_bytes(state, origin_path, origin.as_deref()).await?
         && old == bytes
     {
         return Err(ApiError::new(
@@ -813,6 +860,7 @@ async fn ready(
         copy,
         path,
         origin,
+        moved_from,
         version: current.number,
         blob: current.blob_sha256,
     }))
@@ -826,8 +874,8 @@ async fn insert_file(
 ) -> ApiResult<()> {
     let done = sqlx::query(
         "INSERT INTO request_file (request_id, position, copy_id, path, origin_commit,
-             version, blob_sha256)
-         VALUES (?, ?, ?, ?, ?, ?, ?)",
+             version, blob_sha256, moved_from)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(id)
     .bind(position)
@@ -836,6 +884,7 @@ async fn insert_file(
     .bind(&c.origin)
     .bind(c.version)
     .bind(&c.blob)
+    .bind(&c.moved_from)
     .execute(&mut *tx)
     .await;
     match done {
@@ -937,12 +986,16 @@ async fn submit(
         }
         let patterns = optional_patterns(&state.store.pool).await?;
         for c in &ready_copies {
+            let from = c.moved_from.as_deref().unwrap_or(&c.path);
             user.require(&state, &c.path, Permission::Commit).await?;
+            user.require(&state, from, Permission::Commit).await?;
             let bytes = state.store.get_blob(&c.blob).await?;
-            let old = old_bytes(&state, &c.path, c.origin.as_deref()).await?;
+            let old = old_bytes(&state, from, c.origin.as_deref()).await?;
             let mut contents: Vec<&[u8]> = vec![&bytes];
             contents.extend(old.as_deref());
-            if !review_optional(&patterns, &c.path, &contents) {
+            if !review_optional(&patterns, &c.path, &contents)
+                || !review_optional(&patterns, from, &contents)
+            {
                 return Err(ApiError::forbidden(format!(
                     "{} needs a review before it is committed",
                     c.path
@@ -1051,22 +1104,28 @@ async fn commit_directly(
 
 /// For a sync profile's overlay: the files of a request the user can see,
 /// at the versions it shows, as (path, SHA-256 of the blob), while it is
-/// open (once committed, they are in git).
+/// open (once committed, they are in git). A moved file's old path comes
+/// first, with no blob: it is gone.
 pub async fn overlay_files(
     state: &SharedState,
     user: &CurrentUser,
     id: i64,
-) -> ApiResult<Vec<(String, String)>> {
+) -> ApiResult<Vec<(String, Option<String>)>> {
     let (r, files, _) = load(state, user, id).await?;
     if !is_open(&r.state) {
         return Ok(Vec::new());
     }
     let shown = shown_all(state, &r, &files).await?;
-    Ok(files
-        .iter()
-        .zip(&shown)
-        .filter_map(|(f, s)| Some((f.path.clone(), s.blob.clone()?)))
-        .collect())
+    let mut out = Vec::new();
+    for (f, s) in files.iter().zip(&shown) {
+        if let Some(from) = &f.moved_from {
+            out.push((from.clone(), None));
+        }
+        if let Some(blob) = &s.blob {
+            out.push((f.path.clone(), Some(blob.clone())));
+        }
+    }
+    Ok(out)
 }
 
 /// The author may change which files a request has until it is approved.
@@ -1298,6 +1357,9 @@ struct FileDetail {
     /// The copy, while it exists.
     copy_id: Option<i64>,
     path: String,
+    /// The path the file is moved from (deleted there).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    moved_from: Option<String>,
     /// The copy version the request shows (its current one while open).
     version: Option<i64>,
     origin: Option<Origin>,
@@ -1336,7 +1398,7 @@ async fn detail(state: &SharedState, user: &CurrentUser, id: i64) -> ApiResult<D
     let mut details = Vec::new();
     let mut all_problems = Vec::new();
     for (f, s) in files.iter().zip(&shown) {
-        let (repo, rel) = resolve(state, &f.path)?;
+        let (repo, rel) = resolve(state, f.origin_path())?;
         let origin = match &s.origin_commit {
             Some(c) => Some(Origin {
                 commit: c.clone(),
@@ -1352,7 +1414,7 @@ async fn detail(state: &SharedState, user: &CurrentUser, id: i64) -> ApiResult<D
                 .unwrap_or_default(),
             _ => Vec::new(),
         };
-        let is_stale = pending && stale(state, &f.path, s.origin_commit.as_deref()).await?;
+        let is_stale = pending && stale(state, f, s.origin_commit.as_deref()).await?;
         let problems = match &s.blob {
             Some(sha) => match state.store.get_blob(sha).await {
                 Ok(bytes) => problems(state, &r, f, &bytes).await,
@@ -1365,6 +1427,7 @@ async fn detail(state: &SharedState, user: &CurrentUser, id: i64) -> ApiResult<D
             position: f.position,
             copy_id: f.copy_id,
             path: f.path.clone(),
+            moved_from: f.moved_from.clone(),
             version: s.version,
             origin,
             newer_commits,
@@ -1465,10 +1528,10 @@ async fn diff(
     let (_, f, s) = file_of(&state, &user, id, q.file).await?;
     let new = match q.of.as_deref().unwrap_or("request") {
         "request" => Some(new_bytes(&state, &s).await?),
-        "git" => git_bytes(&state, &f.path).await?,
+        "git" => git_bytes(&state, f.origin_path()).await?,
         _ => return Err(ApiError::bad_request("of is request or git")),
     };
-    let old = old_bytes(&state, &f.path, s.origin_commit.as_deref()).await?;
+    let old = old_bytes(&state, f.origin_path(), s.origin_commit.as_deref()).await?;
     let git_diff = match (&old, &new) {
         (Some(o), Some(n)) => Some(crate::repo::Repository::diff_bytes(o, n).await?),
         (Some(o), None) => Some(crate::repo::Repository::diff_bytes(o, b"").await?),
@@ -1493,10 +1556,10 @@ async fn side_bytes(
     let (_, f, s) = file_of(state, user, id, q.file).await?;
     let bytes = match q.side.as_deref().unwrap_or("new") {
         "new" => new_bytes(state, &s).await?,
-        "old" => old_bytes(state, &f.path, s.origin_commit.as_deref())
+        "old" => old_bytes(state, f.origin_path(), s.origin_commit.as_deref())
             .await?
             .ok_or_else(|| ApiError::not_found("a new file has no old side"))?,
-        "git" => git_bytes(state, &f.path)
+        "git" => git_bytes(state, f.origin_path())
             .await?
             .ok_or_else(|| ApiError::not_found("the file is not in git"))?,
         _ => return Err(ApiError::bad_request("side is old, new or git")),
@@ -2193,25 +2256,32 @@ async fn commit_request(state: &SharedState, user: &CurrentUser, id: i64) -> Api
     let mut made: Vec<(String, String)> = Vec::new();
     let mut failure: Option<CommitError> = None;
     for (repo, idx) in &groups {
-        let mut contents = Vec::new();
-        let mut expected = Vec::new();
+        // (path in the repository, expected blob, content or None to delete)
+        let mut planned: Vec<(String, Option<String>, Option<Vec<u8>>)> = Vec::new();
         for &i in idx {
-            let (_, rel) = resolve(state, &files[i].path)?;
-            contents.push(new_bytes(state, &shown[i]).await?);
-            expected.push(match &shown[i].origin_commit {
-                Some(c) => repo.blob_id(c, rel).await?,
+            let f = &files[i];
+            let (_, origin_rel) = resolve(state, f.origin_path())?;
+            let was = match &shown[i].origin_commit {
+                Some(c) => repo.blob_id(c, origin_rel).await?,
                 None => None,
-            });
+            };
+            let bytes = Some(new_bytes(state, &shown[i]).await?);
+            if f.moved_from.is_some() {
+                // Added at the new path, which must still be free, and
+                // deleted where it was.
+                let (_, rel) = resolve(state, &f.path)?;
+                planned.push((rel.to_string(), None, bytes));
+                planned.push((origin_rel.to_string(), was, None));
+            } else {
+                planned.push((origin_rel.to_string(), was, bytes));
+            }
         }
-        let changes: Vec<FileChange> = idx
+        let changes: Vec<FileChange> = planned
             .iter()
-            .enumerate()
-            .map(|(k, &i)| FileChange {
-                rel: resolve(state, &files[i].path)
-                    .map(|(_, rel)| rel)
-                    .unwrap_or(""),
-                expected: expected[k].as_deref(),
-                bytes: &contents[k],
+            .map(|(rel, expected, bytes)| FileChange {
+                rel,
+                expected: expected.as_deref(),
+                bytes: bytes.as_deref(),
             })
             .collect();
         let paths: Vec<&str> = idx.iter().map(|&i| files[i].path.as_str()).collect();
@@ -2221,10 +2291,18 @@ async fn commit_request(state: &SharedState, user: &CurrentUser, id: i64) -> Api
             .filter(|f| resolve(state, &f.path).is_ok_and(|(r, _)| r.name != repo.name))
             .map(|f| f.path.as_str())
             .collect();
+        let described: Vec<String> = idx
+            .iter()
+            .map(|&i| match &files[i].moved_from {
+                Some(from) => format!("{} (moved from {from})", files[i].path),
+                None => files[i].path.clone(),
+            })
+            .collect();
+        let described: Vec<&str> = described.iter().map(String::as_str).collect();
         let message = commit_message(
             &r.title,
             &description,
-            &paths,
+            &described,
             &elsewhere,
             &link,
             trailer("Co-authored-by", &author),

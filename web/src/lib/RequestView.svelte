@@ -485,7 +485,11 @@
                 <code>{f.path}</code>
               </button>
               <span class="muted">
-                {f.origin ? "changed" : "new"}, version {f.version ?? "?"}
+                {f.moved_from
+                  ? `moved from ${f.moved_from}`
+                  : f.origin
+                    ? "changed"
+                    : "new"}, version {f.version ?? "?"}
               </span>
               {#if errorsIn(f)}
                 <span class="bad">
@@ -539,7 +543,10 @@
         {d.mine ? "Your" : `${d.author}'s`} copy →
         <a href={formatRoute({ kind: "file", path: f.path })}>
           <code>{f.path}</code>
-        </a>.
+        </a>{#if f.moved_from}, moved from
+          <a href={formatRoute({ kind: "file", path: f.moved_from })}>
+            <code>{f.moved_from}</code>
+          </a>, which is deleted when it is committed{/if}.
         {#if f.origin}
           Started from
           {#if f.origin.last_change}
@@ -564,14 +571,24 @@
 
       {#if f.stale}
         <div class="warn-box">
-          <p>
-            The file has changed in git since the copy was started:
-            {f.newer_commits.length}{f.newer_commits.length >= 20 ? "+" : ""} newer
-            commit{f.newer_commits.length === 1 ? "" : "s"}.
-            {d.mine
-              ? "Bring them into your copy (in the copy's page) before it can be approved."
-              : "The author must bring them into the copy before it can be approved."}
-          </p>
+          {#if f.moved_from && f.newer_commits.length === 0}
+            <p>
+              A file has been added at <code>{f.path}</code> in git since the
+              copy was moved there.
+              {d.mine
+                ? "Move your copy somewhere else (in the copy's page) before it can be approved."
+                : "The author must move the copy somewhere else before it can be approved."}
+            </p>
+          {:else}
+            <p>
+              The file has changed in git since the copy was started:
+              {f.newer_commits.length}{f.newer_commits.length >= 20 ? "+" : ""} newer
+              commit{f.newer_commits.length === 1 ? "" : "s"}.
+              {d.mine
+                ? "Bring them into your copy (in the copy's page) before it can be approved."
+                : "The author must bring them into the copy before it can be approved."}
+            </p>
+          {/if}
           {#if both}
             <p aria-label="Changed by both">
               {#if both.tiles.length || both.header.length || both.lines.length}

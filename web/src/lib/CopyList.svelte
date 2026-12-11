@@ -50,6 +50,7 @@
             version {c.current?.number ?? "?"} · {c.updated_at
               .slice(0, 16)
               .replace("T", " ")}
+            {#if c.moved_from}· moved from {c.moved_from}{/if}
             {#if c.state !== "open"}· {c.state.replace("_", " ")}{/if}
             {#if !c.can_edit}· read-only{/if}
           </span>

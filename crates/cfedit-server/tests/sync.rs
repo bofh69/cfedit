@@ -482,3 +482,44 @@ async fn get_raw(
         .to_vec();
     (status, headers, body)
 }
+
+#[tokio::test]
+async fn a_moved_copy_takes_its_old_path_away() {
+    let env = setup().await;
+    let alice = user(&env, "alice").await;
+    let r = alice
+        .post(
+            &env.app,
+            "/api/v1/copies",
+            json!({ "path": "maps/test/small" }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let copy = r.json()["id"].as_i64().unwrap();
+    let r = alice
+        .post(
+            &env.app,
+            "/api/v1/sync/profiles",
+            json!({ "name": "Home", "include": ["maps/test/**"],
+                    "overlays": [{ "kind": "copy", "id": copy }] }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let id = r.json()["id"].as_i64().unwrap();
+    let manifest = format!("/api/v1/sync/profiles/{id}/manifest");
+    let before = alice.get(&env.app, &manifest).await.json();
+    assert!(entry(&before, "maps/test/small").is_some());
+
+    let r = alice
+        .post(
+            &env.app,
+            &format!("/api/v1/copies/{copy}/move"),
+            json!({ "path": "maps/test/big" }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let after = alice.get(&env.app, &manifest).await.json();
+    assert!(entry(&after, "maps/test/small").is_none(), "{after}");
+    assert!(entry(&after, "maps/test/big").is_some(), "{after}");
+    assert!(after["generation"].as_i64() > before["generation"].as_i64());
+}
