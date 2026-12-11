@@ -31,7 +31,6 @@ These should be done last:
 ## Map editor
 
 - [ ] Checking:
-  - [ ] a diff overlay on the map against the copy's starting commit;
   - [ ] blocked exits whose destination is on another map, and big exits
         (the arch index does not say which parts block);
   - [ ] value ranges (the type schema has none; they would have to come

@@ -26,6 +26,8 @@ export interface ViewSettings {
   minimapAt: { right: number; bottom: number };
   /** Layers not drawn. */
   hidden: Layer[];
+  /** In the editor: mark the tiles changed since the copy started. */
+  showChanges: boolean;
 }
 
 export type ViewKind = "view" | "edit";
@@ -48,6 +50,7 @@ function create(kind: ViewKind): ViewSettings {
       ? { right: Number(at[1]), bottom: Number(at[2]) }
       : { right: 8, bottom: 8 },
     hidden,
+    showChanges: load(`cfedit.${kind}.showChanges`) === "1",
   });
   $effect.root(() => {
     $effect(() =>
@@ -65,6 +68,9 @@ function create(kind: ViewKind): ViewSettings {
     );
     $effect(() => save(`cfedit.${kind}.neighbours`, String(state.depth)));
     $effect(() => save(`cfedit.${kind}.hidden`, state.hidden.join(",")));
+    $effect(() =>
+      save(`cfedit.${kind}.showChanges`, state.showChanges ? "1" : "0"),
+    );
   });
   return state;
 }

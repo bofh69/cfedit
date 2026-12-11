@@ -55,6 +55,7 @@
     type Link,
   } from "./exits";
   import { randomText } from "./overview";
+  import { CHANGE_COLOUR, CHANGE_TEXT, type TileChange } from "./mapdiff";
   import { tabContext } from "./tabs.svelte";
   import {
     fileExists,
@@ -100,6 +101,7 @@
     overlay = [],
     marks = [],
     problems = [],
+    changes = [],
     keyTile = null,
     label,
     ondestination,
@@ -159,6 +161,11 @@
      * error, orange for a warning), and `text` as the tile's tooltip.
      */
     problems?: { x: number; y: number; error: boolean; text: string }[];
+    /**
+     * Tiles that differ from the version the copy started from, framed
+     * green (filled), red (emptied) or blue (changed).
+     */
+    changes?: TileChange[];
     /** The keyboard's tile cursor: outlined, and kept in view. */
     keyTile?: { x: number; y: number } | null;
     /** What a screen reader says for the map, which can take focus. */
@@ -500,12 +507,23 @@
       const name = o.attrs.find(([k]) => k === "name")?.[1];
       return name ? `${o.arch} “${name}”` : o.arch;
     });
-    const problem = problems.find((p) => p.x === t.x && p.y === t.y)?.text;
+    const notes = tileNotes(t);
     return (
       `Tile ${t.x}, ${t.y}: ${names.length ? names.join(", ") : "empty"}` +
-      (problem ? `. ${problem}` : "")
+      (notes ? `. ${notes}` : "")
     );
   });
+
+  /** What the checks and the changes say about tile `t`, if anything. */
+  function tileNotes(t: { x: number; y: number }): string | undefined {
+    const at = (p: { x: number; y: number }) => p.x === t.x && p.y === t.y;
+    const change = changes.find(at);
+    const notes = [
+      problems.find(at)?.text,
+      change && CHANGE_TEXT[change.kind],
+    ].filter(Boolean);
+    return notes.length ? notes.join(". ") : undefined;
+  }
 
   /** In the viewer: inspects tile `t`, shows it and focuses the map. */
   export function inspect(t: { x: number; y: number }) {
@@ -974,6 +992,18 @@
       if (t.locked) drawLock(ctx, t.x * s + s - 2, t.y * s + 2, s);
     }
     ctx.globalAlpha = 1;
+    // Changes since the copy started: a faint tint and a frame.
+    ctx.lineWidth = 2;
+    for (const t of changes) {
+      if (!shows(t)) continue;
+      const colour = CHANGE_COLOUR[t.kind];
+      ctx.globalAlpha = 0.18;
+      ctx.fillStyle = colour;
+      ctx.fillRect(t.x * s, t.y * s, s, s);
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = colour;
+      ctx.strokeRect(t.x * s + 1, t.y * s + 1, s - 2, s - 2);
+    }
     ctx.lineWidth = 3;
     ctx.strokeStyle = "#ff3b30";
     for (const t of marks) {
@@ -1563,7 +1593,7 @@
                   ? ": double-click to go there"
                   : "")
             : hover
-              ? problems.find((p) => p.x === hover!.x && p.y === hover!.y)?.text
+              ? tileNotes(hover)
               : undefined}
           onpointerdown={ondown}
           onmousedown={(e) => {

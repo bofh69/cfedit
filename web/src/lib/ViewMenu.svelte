@@ -19,6 +19,7 @@
     kind,
     neighbours = false,
     arches = true,
+    changes,
   }: {
     /** The viewer's or the editor's settings. */
     kind: ViewKind;
@@ -26,6 +27,12 @@
     neighbours?: boolean;
     /** Arch images are shown, so smoothing and exits apply. */
     arches?: boolean;
+    /**
+     * In the editor of a copy that started from a file in git: what has
+     * changed since, said beside the button while the changes are shown
+     * (empty while they are read). Without it, they are not offered.
+     */
+    changes?: string;
   } = $props();
 
   // svelte-ignore state_referenced_locally
@@ -149,6 +156,14 @@
       <button class="link" onclick={() => (vs.hidden = [])}>Show all</button>
     </span>
   {/if}
+  {#if changes !== undefined && vs.showChanges}
+    <span class="hidden-note" role="status">
+      {changes}
+      <button class="link" onclick={() => (vs.showChanges = false)}>
+        Hide
+      </button>
+    </span>
+  {/if}
   {#if open}
     <div
       class="panel"
@@ -200,6 +215,14 @@
       >
         <input type="checkbox" bind:checked={vs.minimap} /> Minimap
       </label>
+      {#if changes !== undefined}
+        <label
+          title="Mark the tiles that differ from the file the copy started from: green filled, red emptied, blue changed"
+        >
+          <input type="checkbox" bind:checked={vs.showChanges} /> Changes since the
+          copy started
+        </label>
+      {/if}
       <fieldset>
         <legend>Layers shown</legend>
         {#each LAYERS as l (l)}

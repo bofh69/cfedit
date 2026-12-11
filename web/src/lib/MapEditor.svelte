@@ -1,7 +1,7 @@
 <script lang="ts" module>
   import { tick } from "svelte";
   import type { Clip } from "./editor";
-  import type { MapInfo } from "./api";
+  import type { MapInfo, MapView } from "./api";
   /** Copied objects, shared by every map editor in the page. */
   let clipboard = $state.raw<Clip | null>(null);
 </script>
@@ -38,7 +38,15 @@
     type TileMove,
   } from "./exitfix";
   import { isTiled } from "./neighbours";
-  import { exitsInto, faceUrl, type ArchIndex } from "./api";
+  import { exitsInto, faceUrl, fileText, type ArchIndex } from "./api";
+  import {
+    CHANGE_TEXT,
+    changedTiles,
+    headerChanged,
+    tileTexts,
+    type TileChange,
+  } from "./mapdiff";
+  import { viewSettings } from "./viewsettings.svelte";
   import {
     buildProblem,
     byTile,
@@ -170,6 +178,7 @@
     active: shown = true,
     path,
     copyId,
+    origin = null,
     focus = null,
     onopen,
     onchange,
@@ -185,6 +194,11 @@
     path?: string;
     /** The copy being edited, whose content-type overlay is shown. */
     copyId?: number;
+    /**
+     * The file the copy started from, in git, to mark the tiles changed
+     * since; `null` for a new file.
+     */
+    origin?: { path: string; commit: string } | null;
     /** A tile to scroll to and point out. */
     focus?: { x: number; y: number } | null;
     /** Called to go to another map, such as a neighbour. */
@@ -860,6 +874,79 @@
   let strokeSelection: Rect | null = null;
 
   const view = $derived(doc?.view() ?? null);
+
+  // ── Changes since the copy started ────────────────────────────────
+  const viewSet = viewSettings("edit");
+  /** The map the copy started from, read when the changes are first shown. */
+  let originMap = $state.raw<{
+    key: string;
+    view: MapView;
+    tiles: Map<string, string>;
+  } | null>(null);
+  let originError = $state<string | null>(null);
+  const originKey = $derived(origin ? `${origin.commit}:${origin.path}` : null);
+  $effect(() => {
+    const key = originKey;
+    if (!key || !origin || !viewSet.showChanges || originMap?.key === key)
+      return;
+    let live = true;
+    originError = null;
+    fileText(origin.path, origin.commit)
+      .then((t) => {
+        if (!live) return;
+        const v = MapDocument.parse(t).view();
+        originMap = { key, view: v, tiles: tileTexts(v) };
+      })
+      .catch((e: Error) => live && (originError = e.message));
+    return () => {
+      live = false;
+    };
+  });
+  const shownOrigin = $derived(
+    originMap && originMap.key === originKey && viewSet.showChanges
+      ? originMap
+      : null,
+  );
+  const changes = $derived<TileChange[]>(
+    shownOrigin && view ? changedTiles(shownOrigin.tiles, tileTexts(view)) : [],
+  );
+  /** What the view menu says about the changes; undefined: none to show. */
+  const changeSummary = $derived.by(() => {
+    if (!origin) return undefined;
+    if (originError) return `Changes not read: ${originError}`;
+    if (!shownOrigin || !view) return "";
+    const n = changes.length;
+    const head = headerChanged(shownOrigin.view, view);
+    if (n === 0) return head ? "Map properties changed" : "No changes";
+    return (
+      `${n} tile${n === 1 ? "" : "s"} changed` +
+      (head ? ", and the map properties" : "")
+    );
+  });
+  /** The change last gone to, for the next one. */
+  let changeAt = -1;
+
+  /** The next or previous tile changed since the copy started. */
+  function stepChange(by: 1 | -1) {
+    if (!origin) return;
+    if (!viewSet.showChanges) {
+      viewSet.showChanges = true;
+      flash("Showing the changes since the copy started.");
+      return;
+    }
+    if (changes.length === 0) {
+      flash(shownOrigin ? "No tiles changed." : "Reading the changes…");
+      return;
+    }
+    changeAt =
+      (Math.max(-1, Math.min(changeAt, changes.length)) + by + changes.length) %
+      changes.length;
+    const c = changes[changeAt]!;
+    goToTile(c);
+    flash(
+      `${changeAt + 1} of ${changes.length}: ${c.x}, ${c.y}, ${CHANGE_TEXT[c.kind].toLowerCase()}`,
+    );
+  }
 
   // ── Find, replace and mass change ─────────────────────────────────
   let findPanel: FindPanel | undefined = $state();
@@ -2402,6 +2489,21 @@
         c("Go to the previous exit", () => stepExit(-1), "Shift+X"),
         c("Go to the previous problem", () => stepProblem(-1), "Shift+F8"),
       ];
+      if (origin)
+        out.push(
+          c(
+            viewSet.showChanges
+              ? "Hide the changes since the copy started"
+              : "Show the changes since the copy started",
+            () => (viewSet.showChanges = !viewSet.showChanges),
+          ),
+          c("Go to the next change since the copy started", () =>
+            stepChange(1),
+          ),
+          c("Go to the previous change since the copy started", () =>
+            stepChange(-1),
+          ),
+        );
       if (path)
         out.push(
           c(
@@ -2738,6 +2840,7 @@
       canRedo={history.canRedo}
       neighbours={!!path && isTiled(view)}
       arches={!!index}
+      changes={changeSummary}
       canReroll={!!lastRoll}
       {hoverTile}
       onundo={undoStep}
@@ -2795,6 +2898,7 @@
         overlay={overlayTiles}
         marks={overlay.failed}
         problems={problemMarks}
+        {changes}
         inspector={false}
         heading={false}
         controls={false}

@@ -870,6 +870,12 @@
         active={mode === "map" && viewing === null}
         path={detail.path}
         copyId={detail.id}
+        origin={detail.origin_commit
+          ? {
+              path: detail.moved_from ?? detail.path,
+              commit: detail.origin_commit,
+            }
+          : null}
         focus={tile ?? null}
         onopen={openMap}
         onchange={(t) => (text = t)}

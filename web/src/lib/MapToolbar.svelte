@@ -30,6 +30,7 @@
     canRedo,
     neighbours,
     arches,
+    changes,
     canReroll,
     hoverTile,
     onundo,
@@ -57,6 +58,8 @@
     neighbours: boolean;
     /** Whether the view menu offers what needs the arches. */
     arches: boolean;
+    /** What changed since the copy started, for the view menu. */
+    changes?: string;
     /** Whether the last fill, line or rectangle can be drawn again. */
     canReroll: boolean;
     hoverTile: { x: number; y: number } | null;
@@ -195,7 +198,7 @@
     disabled={!canRedo}
     onclick={onredo}
   />
-  <ViewMenu kind="edit" {neighbours} {arches} />
+  <ViewMenu kind="edit" {neighbours} {arches} {changes} />
   {#if canReroll}
     <button
       onclick={onreroll}
