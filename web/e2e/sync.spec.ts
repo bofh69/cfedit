@@ -2,7 +2,7 @@
 // make one with a copy laid over git, see how its agent stands, change
 // and delete it.
 
-import { expect, test } from "@playwright/test";
+import { expect, test, type Browser } from "@playwright/test";
 import { ACCOUNTS, adminApi, invite } from "./accounts";
 
 test("a sync profile is made, reported on and deleted", async ({
@@ -187,4 +187,92 @@ test("a copy is pushed to the test server from its page", async ({
     page.getByRole("button", { name: "Push to “Test server”" }),
   ).toBeVisible();
   expect((await profiles())[0].overlays).toEqual([]);
+});
+
+/** A page signed in as a newly invited user, and their CSRF headers. */
+async function signedIn(browser: Browser, token: string) {
+  const page = await (await browser.newContext()).newPage();
+  const res = await page.request.post(`${ACCOUNTS}/api/v1/auth/setup`, {
+    data: { token, password: "try it test password" },
+  });
+  expect(res.ok(), await res.text()).toBe(true);
+  const { csrf } = (await res.json()) as { csrf: string };
+  return { page, headers: { "X-CSRF-Token": csrf } };
+}
+
+test("a reviewer tries a request on their test server", async ({
+  browser,
+  browserName,
+}) => {
+  const admin = await adminApi();
+  const author = await invite(admin, `tryauthor${browserName}`);
+  const reviewer = await invite(admin, `tryreviewer${browserName}`);
+  const grant = await admin.send("POST", "/api/v1/grants", {
+    user_id: reviewer.id,
+    pattern: "maps/**",
+    permissions: ["read", "review"],
+  });
+  expect(grant.status(), await grant.text()).toBe(201);
+
+  // The author's copy of maps/test/start with a chest added, submitted.
+  const a = await signedIn(browser, author.token);
+  const started = await a.page.request.post(`${ACCOUNTS}/api/v1/copies`, {
+    data: { path: "maps/test/start" },
+    headers: a.headers,
+  });
+  expect(started.status(), await started.text()).toBe(201);
+  const copy = ((await started.json()) as { id: number }).id;
+  const original = await (
+    await a.page.request.get(`${ACCOUNTS}/api/v1/copies/${copy}/content`)
+  ).text();
+  const saved = await a.page.request.post(
+    `${ACCOUNTS}/api/v1/copies/${copy}/versions?message=chest`,
+    {
+      data: `${original}arch chest\nend\n`,
+      headers: {
+        ...a.headers,
+        "If-Match": '"1"',
+        "Content-Type": "text/plain",
+      },
+    },
+  );
+  expect(saved.ok(), await saved.text()).toBe(true);
+  const submitted = await a.page.request.post(`${ACCOUNTS}/api/v1/requests`, {
+    data: { copy_id: copy, title: `Try it from ${author.name}` },
+    headers: a.headers,
+  });
+  expect(submitted.status(), await submitted.text()).toBe(201);
+  const request = ((await submitted.json()) as { id: number }).id;
+
+  // The reviewer has a profile already: one click lays the request on it.
+  const r = await signedIn(browser, reviewer.token);
+  const made = await r.page.request.post(`${ACCOUNTS}/api/v1/sync/profiles`, {
+    data: { name: "Home", include: ["maps/test/**"] },
+    headers: r.headers,
+  });
+  expect(made.status(), await made.text()).toBe(201);
+  const profile = (await made.json()) as { id: number };
+  const manifest = async () =>
+    (await (
+      await r.page.request.get(
+        `${ACCOUNTS}/api/v1/sync/profiles/${profile.id}/manifest`,
+      )
+    ).json()) as { files: { path: string; size: number }[] };
+  const sizeOfStart = async () =>
+    (await manifest()).files.find((f) => f.path === "maps/test/start")?.size;
+  const before = await sizeOfStart();
+
+  await r.page.goto(`${ACCOUNTS}/#request=${request}`);
+  await r.page.getByRole("button", { name: "Try it on “Home”" }).click();
+  await expect(r.page.getByText("On your sync profile “Home”.")).toBeVisible();
+  await expect(
+    r.page.getByText(/Its files go there as the request shows them/),
+  ).toBeVisible();
+  expect(await sizeOfStart()).toBe(before! + "arch chest\nend\n".length);
+
+  await r.page.getByRole("button", { name: "Take it off" }).click();
+  await expect(
+    r.page.getByRole("button", { name: "Try it on “Home”" }),
+  ).toBeVisible();
+  expect(await sizeOfStart()).toBe(before);
 });

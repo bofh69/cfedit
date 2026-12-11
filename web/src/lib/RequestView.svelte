@@ -5,6 +5,7 @@
   // tiles marked); the arch impact check of them all, the thread of
   // comments, and what the reader may do: review it, or, as its author,
   // change its files, withdraw or resubmit it.
+  import TestServer from "./TestServer.svelte";
   import { untrack } from "svelte";
   import DiffBody from "./DiffBody.svelte";
   import ImpactView from "./ImpactView.svelte";
@@ -979,6 +980,9 @@
           {/if}
         </div>
       </section>
+    {/if}
+    {#if open}
+      <TestServer overlay={{ kind: "request", id }} />
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
   </div>

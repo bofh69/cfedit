@@ -128,6 +128,8 @@ curl -H "Authorization: Bearer $CFEDIT_TOKEN" https://cfedit.example.org/api/v1/
 
 On a copy's page, "Push to your test server" under "Test server" lays the copy over git in one of your sync profiles (or makes one, "Test server", if you have none), and shows how its agent stands; each version you save then goes there by itself, until you take it off.
 
+On an open review request's page, "Try it" does the same with the request, so a reviewer can walk its maps on their own server: its files go there as the request shows them, new versions too, until it is closed or taken off.
+
 On the Crossfire server's host, with an API token for the profile ("Make a token for it" under "Set up cfsync" in the dialog; it may only read that profile's files and report how the server stands, and it goes when the profile does):
 
 ```bash

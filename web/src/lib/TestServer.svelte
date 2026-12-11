@@ -1,7 +1,8 @@
 <script lang="ts">
   // Pushes a copy (or a request) to the user's own test server: lays it
   // over git in one of their sync profiles, for the cfsync agent there to
-  // fetch. Saved versions then go there by themselves.
+  // fetch. Saved versions then go there by themselves. For a request this
+  // is "Try it": a reviewer walks its maps on their own server.
   import {
     describeStatus,
     firstProfile,
@@ -31,6 +32,7 @@
   const on = $derived(profiles?.filter((p) => lays(p, overlay)) ?? []);
   const off = $derived(profiles?.filter((p) => !lays(p, overlay)) ?? []);
   const what = $derived(overlay.kind === "copy" ? "this copy" : "this request");
+  const verb = $derived(overlay.kind === "copy" ? "Push to" : "Try it on");
 
   async function load() {
     const list = await listProfiles();
@@ -94,8 +96,13 @@
   {/each}
   {#if on.length}
     <p class="muted">
-      Each version you save goes there by itself{#if unsaved}; save your changes
-        to send them{/if}.
+      {#if overlay.kind === "copy"}
+        Each version you save goes there by itself{#if unsaved}; save your
+          changes to send them{/if}.
+      {:else}
+        Its files go there as the request shows them, new versions too, until it
+        is closed.
+      {/if}
     </p>
   {/if}
   {#if off.length || !profiles.length}
@@ -112,9 +119,9 @@
       {/if}
       <button onclick={push} disabled={busy}>
         {#if off.length === 1}
-          Push to “{off[0].name}”
+          {verb} “{off[0].name}”
         {:else}
-          Push to {on.length ? "another profile" : "your test server"}
+          {verb} {on.length ? "another profile" : "your test server"}
         {/if}
       </button>
       <span class="muted">
