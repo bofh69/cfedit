@@ -30,8 +30,6 @@ These should be done last:
 
 ## Editors
 
-- [ ] Dialogues: list the maps that use a dialogue (their `event_say`
-      objects).
 - [ ] Renaming and moving files, with exits into a moved map fixed as for
       a shrink.
 

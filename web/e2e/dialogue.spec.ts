@@ -56,3 +56,23 @@ test("a dialogue is shown and edited as rules", async ({ page }, info) => {
       .replace("Only with a pass.", "Show me your pass."),
   );
 });
+
+test("a dialogue lists the maps and dialogues that use it", async ({
+  page,
+}) => {
+  await page.goto("/#file=maps/test/guard.msg");
+  const users = page.getByRole("list", { name: "What uses this dialogue" });
+  await expect(users.getByRole("listitem")).toHaveCount(2);
+  await expect(
+    users.getByRole("link", { name: "test/gatehouse, tile 0, 2" }),
+  ).toHaveAttribute(
+    "href",
+    `#file=${encodeURIComponent("maps/test/gatehouse")}&x=0&y=2`,
+  );
+  await expect(users.getByText("Gate guard (chest) speaks it")).toBeVisible();
+  await users.getByRole("link", { name: "test/captain.msg, rule 1" }).click();
+  await expect(page.getByRole("listitem", { name: "Rule 1" })).toBeVisible();
+  await expect(
+    page.getByText("No map or dialogue in git uses it"),
+  ).toBeVisible();
+});

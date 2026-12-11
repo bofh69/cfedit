@@ -37,6 +37,7 @@ pub struct AppState {
     pub quest_refs: crate::quests::QuestRefCache,
     /// What starts each CFAnim scene.
     pub anim_refs: crate::anims::AnimRefCache,
+    pub dialogue_refs: crate::dialogues::DialogueRefCache,
     pub store: crate::store::Store,
     pub metrics: crate::metrics::Metrics,
     /// Requests without a session act as user 1, an administrator.
@@ -72,6 +73,7 @@ pub fn router(state: SharedState) -> Router {
         .route("/quests", get(crate::quests::quests))
         .route("/quest-refs", get(crate::quests::quest_refs))
         .route("/anim-refs", get(crate::anims::anim_refs))
+        .route("/dialogue-refs", get(crate::dialogues::dialogue_refs))
         .route("/exits-into/{*path}", get(crate::exits::exits_into_map))
         .route("/repositories/{name}/fetch", post(fetch))
         .route("/hooks/git/{name}", post(webhook))

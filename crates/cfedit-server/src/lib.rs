@@ -9,6 +9,7 @@ pub mod audit;
 pub mod auth;
 pub mod config;
 pub mod copies;
+pub mod dialogues;
 pub mod exits;
 pub mod impact;
 pub mod metrics;
@@ -117,6 +118,7 @@ pub async fn app(config: &config::Config) -> anyhow::Result<Router> {
         quest_index: Default::default(),
         quest_refs: Default::default(),
         anim_refs: Default::default(),
+        dialogue_refs: Default::default(),
         store,
         metrics: Default::default(),
         single_user: config.single_user,

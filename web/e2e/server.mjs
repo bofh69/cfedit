@@ -171,6 +171,16 @@ const maps = {
   "test/gatehouse": map("Gatehouse", 3, 3, [
     ...floor(3, 3),
     ["quest_advance_apply", 2, 1, "name test/Gate 10>20"],
+    // The guard at the gate speaks test/guard.msg.
+    [
+      "chest",
+      0,
+      2,
+      "name Gate guard",
+      "arch npc_dialog",
+      "name /test/guard.msg",
+      "end",
+    ],
   ]),
   // A CFAnim scene, started by an event in a chest in the hall and by a
   // dialogue rule that asks for its other scene. The scene has a command
@@ -204,6 +214,9 @@ const maps = {
   // quest does not have).
   "test/test.quests":
     "quest test/Gate\ntitle The gate\nstep 10\ndescription\nAsk the guard.\nend_description\nend_step\nstep 20\nfinishes_quest\ndescription\nDone.\nend_description\nend_step\nend_quest\n",
+  // A dialogue that takes the guard's rules.
+  "test/captain.msg": `{"rules": [{"include": ["guard.msg"]}]}
+`,
   "test/guard.msg": `{
   "location" : "test_guard",
   "rules": [

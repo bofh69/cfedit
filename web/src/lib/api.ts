@@ -716,6 +716,28 @@ export function animRefs(): Promise<Record<string, AnimRef[]> | null> {
   return animRefsPromise;
 }
 
+/** Something that uses an NPC dialogue (`/dialogue-refs`). */
+export interface DialogueRef {
+  /** The file it is in (`maps/…`). */
+  file: string;
+  kind: "map" | "dialogue";
+  /** `x, y` on a map, `rule N` in a dialogue. */
+  at: string;
+  what: string;
+}
+
+let dialogueRefsPromise: Promise<Record<string, DialogueRef[]> | null> | null =
+  null;
+/** What uses each dialogue file, from files you may read; fetched once. */
+export function dialogueRefs(): Promise<Record<string, DialogueRef[]> | null> {
+  dialogueRefsPromise ??= apiFetch(`${BASE}/dialogue-refs`)
+    .then((r) =>
+      r.ok ? (r.json() as Promise<Record<string, DialogueRef[]>>) : null,
+    )
+    .catch(() => null);
+  return dialogueRefsPromise;
+}
+
 /** An exit on another map that leads to a tile of a map (`/exits-into`). */
 export interface ExitInto {
   /** The map it is on (`maps/…`). */

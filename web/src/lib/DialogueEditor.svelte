@@ -6,7 +6,13 @@
   // A rule the form cannot show is edited as JSON in its card.
   import { tick } from "svelte";
   import { settle, shownElement } from "./keys";
-  import { questIndex, type QuestInfo } from "./api";
+  import {
+    dialogueRefs,
+    questIndex,
+    type DialogueRef,
+    type QuestInfo,
+  } from "./api";
+  import { formatRoute } from "./route";
   import {
     answers,
     asRule,
@@ -44,6 +50,19 @@
   let quests = $state.raw<Record<string, QuestInfo> | null>(null);
   void questIndex().then((q) => (quests = q));
   const uid = `msg-${Math.random().toString(36).slice(2, 8)}`;
+  let refs = $state.raw<Record<string, DialogueRef[]> | null>(null);
+  void dialogueRefs().then((r) => (refs = r));
+  /** The maps whose NPCs speak this dialogue, and dialogues including it. */
+  const users = $derived(path && refs ? (refs[path] ?? []) : []);
+
+  function refHref(r: DialogueRef): string {
+    const m = r.kind === "map" ? /^(\d+), (\d+)$/.exec(r.at) : null;
+    return formatRoute(
+      m
+        ? { kind: "file", path: r.file, tile: { x: +m[1]!, y: +m[2]! } }
+        : { kind: "file", path: r.file },
+    );
+  }
 
   $effect(() => {
     const t = text;
@@ -664,7 +683,48 @@
   {/if}
 {/if}
 
+{#if path}
+  <section class="users" aria-label="Used by">
+    <h3>Used by</h3>
+    {#if refs === null}
+      <p class="small muted">
+        What uses this dialogue is not known (an older server).
+      </p>
+    {:else if !users.length}
+      <p class="small muted">
+        No map or dialogue in git uses it (an NPC names it in an
+        <code>npc_dialog</code> event's name; a dialogue in an include).
+      </p>
+    {:else}
+      <ul class="refs" aria-label="What uses this dialogue">
+        {#each users as r, k (k)}
+          <li>
+            <span class="badge">{r.kind}</span>
+            <a href={refHref(r)} title={r.file}>
+              {r.file.replace(/^maps\//, "")}, {r.kind === "map"
+                ? `tile ${r.at}`
+                : r.at}
+            </a>: {r.what}
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </section>
+{/if}
+
 <style>
+  .users h3 {
+    margin: 12px 0 4px;
+  }
+  .refs {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 12px;
+  }
   .top {
     display: flex;
     flex-wrap: wrap;

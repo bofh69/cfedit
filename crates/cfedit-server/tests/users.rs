@@ -540,6 +540,55 @@ async fn scene_starters_come_from_files_the_user_may_read() {
 }
 
 #[tokio::test]
+async fn dialogue_users_come_from_files_the_user_may_read() {
+    let (dir, app, admin) = setup().await;
+    let maps = dir.path().join("maps");
+    commit_file(
+        &maps,
+        "test/common.msg",
+        r#"{"rules": [{"match": ["*"], "pre": [], "post": [], "msg": ["Hm?"]}]}"#,
+        "Add dialogue",
+    );
+    commit_file(
+        &maps,
+        "test/sage.msg",
+        r#"{"rules": [{"include": ["common.msg"]}]}"#,
+        "Add dialogue",
+    );
+    commit_file(
+        &maps,
+        "scorn/hall",
+        "arch map\nwidth 3\nheight 3\nend\narch sage\nname Ottar\nx 1\ny 2\narch npc_dialog\nname /test/common.msg\nend\nend\n",
+        "Add map",
+    );
+    let all = admin.get(&app, "/api/v1/dialogue-refs").await.json();
+    let refs = all["maps/test/common.msg"].as_array().unwrap();
+    assert_eq!(refs.len(), 2, "{refs:?}");
+    assert!(refs.contains(&json!({
+        "file": "maps/scorn/hall", "kind": "map", "at": "1, 2",
+        "what": "Ottar (sage) speaks it"
+    })));
+    assert!(refs.contains(&json!({
+        "file": "maps/test/sage.msg", "kind": "dialogue", "at": "rule 1",
+        "what": "includes it"
+    })));
+
+    let (bob_id, bob) = invite(&app, &admin, "bob").await;
+    let r = admin
+        .post(
+            &app,
+            "/api/v1/grants",
+            json!({ "user_id": bob_id, "pattern": "maps/scorn/**", "permissions": ["read"], "effect": "deny" }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED);
+    let mine = bob.get(&app, "/api/v1/dialogue-refs").await.json();
+    let refs = mine["maps/test/common.msg"].as_array().unwrap();
+    assert_eq!(refs.len(), 1);
+    assert_eq!(refs[0]["file"], "maps/test/sage.msg");
+}
+
+#[tokio::test]
 async fn editor_objects_belong_to_their_owner() {
     let (_dir, app, admin) = setup().await;
     let (_, bob) = invite(&app, &admin, "bob").await;
