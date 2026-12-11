@@ -1,17 +1,13 @@
 name: cfsync binaries
 
-# Builds cfsync for every platform it runs on. A tag `cfsync-v*` also makes
-# a GitHub release of them; other runs keep the binaries as artifacts, so a
-# change to cfsync is built everywhere before it is released.
+# Builds cfsync for every platform it runs on, for a tag `cfsync-v*`, and
+# makes a GitHub release of them. Pushes to main do not run it (the CI
+# workflow builds and tests cfsync on Linux); run it by hand ("Run
+# workflow") to build every platform before tagging, which keeps the
+# binaries as artifacts.
 on:
   push:
     tags: ["cfsync-v*"]
-    branches: [main]
-    paths:
-      - "crates/cfsync/**"
-      - "deploy/cfsync*"
-      - ".github/workflows/cfsync.yml"
-      - "Cargo.lock"
   workflow_dispatch:
 
 permissions:
