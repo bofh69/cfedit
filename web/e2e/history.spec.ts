@@ -3,14 +3,14 @@
 // e2e/server.mjs).
 
 import { expect, test } from "@playwright/test";
+import { mapOf, showPaneTab } from "./layout";
 
 test("shows what a commit changed in a map, and goes to a tile", async ({
   page,
 }) => {
   await page.goto(`/#file=${encodeURIComponent("maps/test/history")}`);
-  await expect(
-    page.getByRole("heading", { name: "maps/test/history" }),
-  ).toBeVisible();
+  await expect(mapOf(page, "maps/test/history")).toBeVisible();
+  await showPaneTab(page, "History");
   const rows = page.locator("table.history tbody tr");
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0)).toContainText("Wall it in");

@@ -17,13 +17,13 @@
   } = $props();
 </script>
 
-<section class="problems">
+<section class="problems pane-fill">
   <h3>
     Problems
     <span class="muted small">{summary}</span>
   </h3>
   {#if problems.length}
-    <ul use:listKeys>
+    <ul class="pane-scroll" use:listKeys>
       {#each problems as p, i (i)}
         <li>
           <button

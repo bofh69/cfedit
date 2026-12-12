@@ -190,7 +190,7 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-  class="palette"
+  class="palette pane-fill"
   bind:this={root}
   onkeydowncapture={listKeysExtra}
   use:listKeys={{ items: "ul button.pick" }}
@@ -202,7 +202,7 @@
     {onkeydown}
     aria-label="Search arches"
   />
-  <div class="lists">
+  <div class="lists pane-scroll">
     {#if query.trim()}
       <ul aria-label="Arches found">
         {#each results.slice(0, LIMIT) as arch (arch)}

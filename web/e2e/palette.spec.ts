@@ -2,6 +2,7 @@
 // the keyboard. Positions are those of maps/test/start (e2e/server.mjs).
 
 import { expect, test, type Page } from "@playwright/test";
+import { mapOf } from "./layout";
 
 /** Opens the palette, types `text` and runs the first result. */
 async function palette(page: Page, text: string, first?: RegExp | string) {
@@ -28,9 +29,7 @@ test("Ctrl+K opens files, goes to tiles, edits and paints", async ({
 
   // A file by part of its name.
   await palette(page, "test big", "maps/test/big");
-  await expect(
-    page.getByRole("heading", { name: "maps/test/big" }),
-  ).toBeVisible();
+  await expect(mapOf(page, "maps/test/big")).toBeVisible();
 
   // A tile, typed as x, y: the viewer inspects it.
   await palette(page, "2, 2", "Go to tile 2, 2");

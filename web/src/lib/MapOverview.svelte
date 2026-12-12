@@ -67,7 +67,7 @@
   </button>
 {/snippet}
 
-<div class="overview">
+<div class="overview pane-fill">
   <div
     class="tabs"
     role="group"
@@ -81,7 +81,7 @@
     {/each}
   </div>
 
-  <div class="list" use:listKeys={{ items: ".row" }}>
+  <div class="list pane-scroll" use:listKeys={{ items: ".row" }}>
     {#if tab === "connections"}
       {#each wires as w (w.value)}
         <h4>

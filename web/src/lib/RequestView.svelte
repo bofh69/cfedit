@@ -6,7 +6,9 @@
   // comments, and what the reader may do: review it, or, as its author,
   // change its files, withdraw or resubmit it.
   import TestServer from "./TestServer.svelte";
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
+  import PaneTab from "./PaneTab.svelte";
+  import { panes } from "./panes.svelte";
   import DiffBody from "./DiffBody.svelte";
   import ImpactView from "./ImpactView.svelte";
   import MapCanvas from "./MapCanvas.svelte";
@@ -275,6 +277,8 @@
     if (focus?.x !== t.x || focus?.y !== t.y) object = null;
     focus = { ...t };
     anchor = "tile";
+    // Where a comment on it is written.
+    panes.reveal("right", "conversation");
   }
 
   /** The object of the focused tile a comment is about (0 at the bottom),
@@ -294,7 +298,8 @@
   function pickLine(n: number) {
     line = n;
     anchor = "line";
-    document.getElementById(`comment-${id}`)?.focus();
+    panes.reveal("right", "conversation");
+    void tick().then(() => document.getElementById(`comment-${id}`)?.focus());
   }
 
   function postComment() {
@@ -472,68 +477,70 @@
     {#if d.description}<p class="description">{d.description}</p>{/if}
 
     {#if many || d.can_change_files}
-      <section class="files" aria-labelledby={`files-${id}`}>
-        <h3 id={`files-${id}`}>Files</h3>
-        <ul>
-          {#each d.files as f (f.position)}
-            <li class:picked={f.position === file?.position}>
-              <button
-                class="link"
-                aria-current={f.position === file?.position}
-                onclick={() => pick(f.position)}
-              >
-                <code>{f.path}</code>
-              </button>
-              <span class="muted">
-                {f.moved_from
-                  ? `moved from ${f.moved_from}`
-                  : f.origin
-                    ? "changed"
-                    : "new"}, version {f.version ?? "?"}
-              </span>
-              {#if errorsIn(f)}
-                <span class="bad">
-                  {errorsIn(f)} error{errorsIn(f) === 1 ? "" : "s"}
-                </span>
-              {/if}
-              {#if f.stale}<span class="bad">changed in git</span>{/if}
-              {#if f.commit_hash}
-                <a href={commitLink(f.commit_hash, f.path)}>
-                  <code>{f.commit_hash.slice(0, 9)}</code>
-                </a>
-              {/if}
-              {#if d.can_change_files && many}
+      <PaneTab side="right" id="files" label="Files" icon="files" order={0}>
+        <section class="files" aria-labelledby={`files-${id}`}>
+          <h3 id={`files-${id}`}>Files</h3>
+          <ul>
+            {#each d.files as f (f.position)}
+              <li class:picked={f.position === file?.position}>
                 <button
                   class="link"
-                  onclick={() => removeFile(f)}
-                  disabled={busy}
-                  aria-label={`Take ${f.path} out`}
+                  aria-current={f.position === file?.position}
+                  onclick={() => pick(f.position)}
                 >
-                  Take out
+                  <code>{f.path}</code>
                 </button>
-              {/if}
-            </li>
-          {/each}
-        </ul>
-        {#if d.can_change_files}
-          <div class="row">
-            <label>
-              Add one of your copies
-              <select bind:value={adding} disabled={!candidates.length}>
-                <option value="">
-                  {candidates.length ? "Pick a copy…" : "(no other copies)"}
-                </option>
-                {#each candidates as c (c.id)}
-                  <option value={c.id}>{c.path}</option>
-                {/each}
-              </select>
-            </label>
-            <button onclick={addFile} disabled={busy || adding === ""}>
-              Add
-            </button>
-          </div>
-        {/if}
-      </section>
+                <span class="muted">
+                  {f.moved_from
+                    ? `moved from ${f.moved_from}`
+                    : f.origin
+                      ? "changed"
+                      : "new"}, version {f.version ?? "?"}
+                </span>
+                {#if errorsIn(f)}
+                  <span class="bad">
+                    {errorsIn(f)} error{errorsIn(f) === 1 ? "" : "s"}
+                  </span>
+                {/if}
+                {#if f.stale}<span class="bad">changed in git</span>{/if}
+                {#if f.commit_hash}
+                  <a href={commitLink(f.commit_hash, f.path)}>
+                    <code>{f.commit_hash.slice(0, 9)}</code>
+                  </a>
+                {/if}
+                {#if d.can_change_files && many}
+                  <button
+                    class="link"
+                    onclick={() => removeFile(f)}
+                    disabled={busy}
+                    aria-label={`Take ${f.path} out`}
+                  >
+                    Take out
+                  </button>
+                {/if}
+              </li>
+            {/each}
+          </ul>
+          {#if d.can_change_files}
+            <div class="row">
+              <label>
+                Add one of your copies
+                <select bind:value={adding} disabled={!candidates.length}>
+                  <option value="">
+                    {candidates.length ? "Pick a copy…" : "(no other copies)"}
+                  </option>
+                  {#each candidates as c (c.id)}
+                    <option value={c.id}>{c.path}</option>
+                  {/each}
+                </select>
+              </label>
+              <button onclick={addFile} disabled={busy || adding === ""}>
+                Add
+              </button>
+            </div>
+          {/if}
+        </section>
+      </PaneTab>
     {/if}
 
     {#if file}
@@ -632,31 +639,42 @@
         </div>
       {/if}
 
-      {#if f.problems.length}
-        <details class="report" open={errors > 0}>
-          <summary>
-            Checks of version {f.version}:
-            {errors} error{errors === 1 ? "" : "s"},
-            {f.problems.length - errors} warning{f.problems.length - errors ===
-            1
-              ? ""
-              : "s"}
-          </summary>
-          <ul aria-label="Problems in the version proposed">
-            {#each f.problems as p, i (i)}
-              <li class={p.level}>
-                {#if p.line}line {p.line}:{/if}
-                {p.message}
-              </li>
-            {/each}
-          </ul>
-        </details>
-      {:else}
-        <p class="ok">The checks found nothing wrong in version {f.version}.</p>
-      {/if}
+      <PaneTab
+        side="right"
+        id="checks"
+        label="Checks"
+        icon="problems"
+        order={3}
+      >
+        {#if f.problems.length}
+          <details class="report" open={errors > 0}>
+            <summary>
+              Checks of version {f.version}:
+              {errors} error{errors === 1 ? "" : "s"},
+              {f.problems.length - errors} warning{f.problems.length -
+                errors ===
+              1
+                ? ""
+                : "s"}
+            </summary>
+            <ul aria-label="Problems in the version proposed">
+              {#each f.problems as p, i (i)}
+                <li class={p.level}>
+                  {#if p.line}line {p.line}:{/if}
+                  {p.message}
+                </li>
+              {/each}
+            </ul>
+          </details>
+        {:else}
+          <p class="ok">
+            The checks found nothing wrong in version {f.version}.
+          </p>
+        {/if}
+      </PaneTab>
 
       {#if maps}
-        <section aria-label="The map before and after">
+        <section class="maps" aria-label="The map before and after">
           <div class="views" role="group" aria-label="Show">
             <button
               aria-pressed={view === "new"}
@@ -704,6 +722,7 @@
                       path={f.path}
                       label={`${side.what}: the map, ${side.map.width} by ${side.map.height}.`}
                       heading={false}
+                      fill
                       controls={false}
                       inspector={false}
                       marks={side.marks}
@@ -718,7 +737,11 @@
               {/each}
             </div>
           {/if}
-          <div class:both={view === "both"} hidden={view === "three"}>
+          <div
+            class="pair"
+            class:both={view === "both"}
+            hidden={view === "three"}
+          >
             {#if view !== "old"}
               <div class="side">
                 <MapCanvas
@@ -727,6 +750,7 @@
                   path={f.path}
                   label={`The map as proposed, ${maps.new.width} by ${maps.new.height}.`}
                   heading={false}
+                  fill
                   inspector={view === "new"}
                   marks={changedTiles}
                   overlay={commented}
@@ -743,6 +767,7 @@
                   path={f.path}
                   label={`The map before, ${maps.old.width} by ${maps.old.height}.`}
                   heading={false}
+                  fill
                   controls={view === "old"}
                   inspector={view === "old"}
                   marks={changedTiles}
@@ -756,7 +781,20 @@
         </section>
       {/if}
 
-      {#if changes}
+      {#if changes && maps}
+        <PaneTab side="bottom" id="changes" label="Changes" order={0}>
+          <DiffBody
+            result={changes}
+            path={f.path}
+            oldUrl={f.origin
+              ? requestContentUrl(d.id, "old", f.position)
+              : null}
+            newUrl={requestContentUrl(d.id, "new", f.position)}
+            onshow={show}
+            online={pickLine}
+          />
+        </PaneTab>
+      {:else if changes}
         <h3>Changes</h3>
         <DiffBody
           result={changes}
@@ -769,237 +807,253 @@
       {/if}
 
       {#if gitChanges}
-        <section aria-label="Changes in git since the origin">
-          <h3>Changes in git since the origin</h3>
-          <p class="muted">
-            What the newer commits did to the file; the author brings them into
-            the copy before it can be approved.
-          </p>
-          <DiffBody
-            result={gitChanges}
-            path={f.path}
-            oldUrl={f.origin
-              ? requestContentUrl(d.id, "old", f.position)
-              : null}
-            newUrl={requestContentUrl(d.id, "git", f.position)}
-            onshow={show}
-          />
-        </section>
+        <PaneTab side="bottom" id="git" label="Changes in git" order={1}>
+          <section aria-label="Changes in git since the origin">
+            <h3>Changes in git since the origin</h3>
+            <p class="muted">
+              What the newer commits did to the file; the author brings them
+              into the copy before it can be approved.
+            </p>
+            <DiffBody
+              result={gitChanges}
+              path={f.path}
+              oldUrl={f.origin
+                ? requestContentUrl(d.id, "old", f.position)
+                : null}
+              newUrl={requestContentUrl(d.id, "git", f.position)}
+              onshow={show}
+            />
+          </section>
+        </PaneTab>
       {/if}
     {/if}
 
     {#if checked}
-      <ImpactView {id} version={versions} {index} bind:breaking />
+      <PaneTab side="bottom" id="impact" label="Arch impact" order={2}>
+        <ImpactView {id} version={versions} {index} bind:breaking />
+      </PaneTab>
     {/if}
 
-    <h3>Conversation</h3>
-    <ol class="timeline">
-      {#each entries as e (e.comment.id)}
-        <li
-          class:event={e.comment.kind !== "comment"}
-          class:resolved={e.comment.resolved}
-        >
-          {@render comment(e.comment)}
-          {#if e.replies.length}
-            <ol class="replies">
-              {#each e.replies as r (r.id)}
-                <li>{@render comment(r)}</li>
-              {/each}
-            </ol>
-          {/if}
-          {#if e.comment.kind === "comment"}
-            <div class="thread-actions">
-              {#if replyTo === e.comment.id}
-                <textarea
-                  bind:value={replyText}
-                  rows="2"
-                  aria-label="Reply"
-                  placeholder="Reply…"></textarea>
-                <button
-                  onclick={() => postReply(e.comment.id)}
-                  disabled={busy || !replyText.trim()}
-                >
-                  Reply
-                </button>
-                <button class="link" onclick={() => (replyTo = null)}>
-                  Cancel
-                </button>
-              {:else}
-                <button
-                  class="link"
-                  onclick={() => {
-                    replyTo = e.comment.id;
-                    replyText = "";
-                  }}
-                >
-                  Reply
-                </button>
-              {/if}
-              {#if e.comment.can_resolve}
-                <button
-                  class="link"
-                  onclick={() => toggleResolved(e.comment)}
-                  disabled={busy}
-                >
-                  {e.comment.resolved ? "Reopen" : "Resolve"}
-                </button>
-              {/if}
-            </div>
-          {/if}
-        </li>
-      {/each}
-    </ol>
-
-    <div class="new-comment">
-      <label for={`comment-${id}`}>Comment</label>
-      <textarea
-        id={`comment-${id}`}
-        bind:value={commentText}
-        rows="3"
-        placeholder="Write a comment…"></textarea>
-      <div class="row">
-        <span id={`about-${id}`}>About</span>
-        <div
-          class="about"
-          role="radiogroup"
-          aria-labelledby={`about-${id}`}
-          use:listKeys
-        >
-          <label>
-            <input type="radio" bind:group={anchor} value="request" />
-            the whole request
-          </label>
-          <label class:disabled={!focus}>
-            <input
-              type="radio"
-              bind:group={anchor}
-              value="tile"
-              disabled={!focus}
-            />
-            {focus ? `tile ${focus.x}, ${focus.y}` : "a tile (click one)"}
-          </label>
-          {#if focus && tileObjects.length}
-            <label class="object" class:disabled={anchor !== "tile"}>
-              on
-              <select
-                bind:value={object}
-                disabled={anchor !== "tile"}
-                aria-label="Which object of the tile"
-              >
-                <option value={null}>the whole tile</option>
-                {#each tileObjects
-                  .map((o, i) => ({ o, i }))
-                  .reverse() as { o, i } (i)}
-                  <option value={i}>
-                    the {o.arch}{o.attrs.find(([k]) => k === "name")
-                      ? ` (${o.attrs.find(([k]) => k === "name")![1]})`
-                      : ""}{i === tileObjects.length - 1 ? ", on top" : ""}
-                  </option>
+    <PaneTab
+      side="right"
+      id="conversation"
+      label="Conversation"
+      icon="comments"
+      order={1}
+    >
+      <h3>Conversation</h3>
+      <ol class="timeline pane-scroll">
+        {#each entries as e (e.comment.id)}
+          <li
+            class:event={e.comment.kind !== "comment"}
+            class:resolved={e.comment.resolved}
+          >
+            {@render comment(e.comment)}
+            {#if e.replies.length}
+              <ol class="replies">
+                {#each e.replies as r (r.id)}
+                  <li>{@render comment(r)}</li>
                 {/each}
-              </select>
+              </ol>
+            {/if}
+            {#if e.comment.kind === "comment"}
+              <div class="thread-actions">
+                {#if replyTo === e.comment.id}
+                  <textarea
+                    bind:value={replyText}
+                    rows="2"
+                    aria-label="Reply"
+                    placeholder="Reply…"></textarea>
+                  <button
+                    onclick={() => postReply(e.comment.id)}
+                    disabled={busy || !replyText.trim()}
+                  >
+                    Reply
+                  </button>
+                  <button class="link" onclick={() => (replyTo = null)}>
+                    Cancel
+                  </button>
+                {:else}
+                  <button
+                    class="link"
+                    onclick={() => {
+                      replyTo = e.comment.id;
+                      replyText = "";
+                    }}
+                  >
+                    Reply
+                  </button>
+                {/if}
+                {#if e.comment.can_resolve}
+                  <button
+                    class="link"
+                    onclick={() => toggleResolved(e.comment)}
+                    disabled={busy}
+                  >
+                    {e.comment.resolved ? "Reopen" : "Resolve"}
+                  </button>
+                {/if}
+              </div>
+            {/if}
+          </li>
+        {/each}
+      </ol>
+
+      <div class="new-comment">
+        <label for={`comment-${id}`}>Comment</label>
+        <textarea
+          id={`comment-${id}`}
+          bind:value={commentText}
+          rows="3"
+          placeholder="Write a comment…"></textarea>
+        <div class="row">
+          <span id={`about-${id}`}>About</span>
+          <div
+            class="about"
+            role="radiogroup"
+            aria-labelledby={`about-${id}`}
+            use:listKeys
+          >
+            <label>
+              <input type="radio" bind:group={anchor} value="request" />
+              the whole request
             </label>
-          {/if}
-          <label class:disabled={line === null}>
-            <input
-              type="radio"
-              bind:group={anchor}
-              value="line"
-              disabled={line === null}
-            />
-            {line !== null
-              ? `line ${line}`
-              : "a line (click its number in the changes)"}
-          </label>
+            <label class:disabled={!focus}>
+              <input
+                type="radio"
+                bind:group={anchor}
+                value="tile"
+                disabled={!focus}
+              />
+              {focus ? `tile ${focus.x}, ${focus.y}` : "a tile (click one)"}
+            </label>
+            {#if focus && tileObjects.length}
+              <label class="object" class:disabled={anchor !== "tile"}>
+                on
+                <select
+                  bind:value={object}
+                  disabled={anchor !== "tile"}
+                  aria-label="Which object of the tile"
+                >
+                  <option value={null}>the whole tile</option>
+                  {#each tileObjects
+                    .map((o, i) => ({ o, i }))
+                    .reverse() as { o, i } (i)}
+                    <option value={i}>
+                      the {o.arch}{o.attrs.find(([k]) => k === "name")
+                        ? ` (${o.attrs.find(([k]) => k === "name")![1]})`
+                        : ""}{i === tileObjects.length - 1 ? ", on top" : ""}
+                    </option>
+                  {/each}
+                </select>
+              </label>
+            {/if}
+            <label class:disabled={line === null}>
+              <input
+                type="radio"
+                bind:group={anchor}
+                value="line"
+                disabled={line === null}
+              />
+              {line !== null
+                ? `line ${line}`
+                : "a line (click its number in the changes)"}
+            </label>
+          </div>
+          <button
+            class="primary"
+            onclick={postComment}
+            disabled={busy || !commentText.trim()}
+          >
+            Comment
+          </button>
         </div>
-        <button
-          class="primary"
-          onclick={postComment}
-          disabled={busy || !commentText.trim()}
-        >
-          Comment
-        </button>
       </div>
-    </div>
+    </PaneTab>
 
     {#if d.can_review || (d.mine && open)}
-      <section class="decide" aria-labelledby={`decide-${id}`}>
-        <h3 id={`decide-${id}`}>
-          {d.can_review ? "Your review" : "Your request"}
-        </h3>
-        {#if d.can_review && d.blockers.length}
-          <div class="warn-box">
-            <p>It cannot be approved yet:</p>
-            <ul>
-              {#each d.blockers as b, i (i)}<li>{b}</li>{/each}
-            </ul>
-          </div>
-        {/if}
-        <textarea
-          bind:value={reviewText}
-          rows="2"
-          aria-label="A note to go with it"
-          placeholder={d.can_review
-            ? "A note to the author (needed when asking for changes)"
-            : "A note (optional)"}></textarea>
-        {#if d.can_review && breaking > 0 && d.state === "submitted"}
-          <label class="reason">
-            Why approve it although it breaks
-            {breaking === 1 ? "a file" : `${breaking} files`} (for the commit message)
-            <input
-              bind:value={breaksReason}
-              placeholder="For example: the maps are fixed in the next request"
-            />
-          </label>
-        {/if}
-        <div class="row">
-          {#if d.can_review}
-            <button
-              class="primary"
-              onclick={() => act("approve")}
-              disabled={busy || d.blockers.length > 0}
-              title={many
-                ? "Approve the versions shown of all its files"
-                : `Approve version ${d.files[0]?.version}`}
-            >
-              Approve
-            </button>
-            <button onclick={() => act("request_changes")} disabled={busy}>
-              Ask for changes
-            </button>
-            <button
-              class="danger"
-              onclick={() => act("reject")}
-              disabled={busy}
-            >
-              Reject
-            </button>
-          {:else}
-            {#if d.state === "changes_requested"}
-              <button class="primary" onclick={resubmit} disabled={busy}>
-                Submit again
-              </button>
-            {/if}
-            <button class="danger" onclick={withdraw} disabled={busy}>
-              Withdraw
-            </button>
-            {#if d.state !== "approved" && file?.copy_id != null}
-              {@const copy = file.copy_id}
-              <button
-                class="link"
-                onclick={() => go({ kind: "copy", id: copy })}
-              >
-                Edit your copy{many ? ` of ${file.path}` : ""}
-              </button>
-              <span class="muted">
-                Saving {many ? "a" : "the"} copy updates the request.
-              </span>
-            {/if}
+      <PaneTab side="bottom" id="decide" label="Review" order={3}>
+        <section class="decide" aria-labelledby={`decide-${id}`}>
+          <h3 id={`decide-${id}`}>
+            {d.can_review ? "Your review" : "Your request"}
+          </h3>
+          {#if d.can_review && d.blockers.length}
+            <div class="warn-box">
+              <p>It cannot be approved yet:</p>
+              <ul>
+                {#each d.blockers as b, i (i)}<li>{b}</li>{/each}
+              </ul>
+            </div>
           {/if}
-        </div>
-      </section>
+          <textarea
+            bind:value={reviewText}
+            rows="2"
+            aria-label="A note to go with it"
+            placeholder={d.can_review
+              ? "A note to the author (needed when asking for changes)"
+              : "A note (optional)"}></textarea>
+          {#if d.can_review && breaking > 0 && d.state === "submitted"}
+            <label class="reason">
+              Why approve it although it breaks
+              {breaking === 1 ? "a file" : `${breaking} files`} (for the commit message)
+              <input
+                bind:value={breaksReason}
+                placeholder="For example: the maps are fixed in the next request"
+              />
+            </label>
+          {/if}
+          <div class="row">
+            {#if d.can_review}
+              <button
+                class="primary"
+                onclick={() => act("approve")}
+                disabled={busy || d.blockers.length > 0}
+                title={many
+                  ? "Approve the versions shown of all its files"
+                  : `Approve version ${d.files[0]?.version}`}
+              >
+                Approve
+              </button>
+              <button onclick={() => act("request_changes")} disabled={busy}>
+                Ask for changes
+              </button>
+              <button
+                class="danger"
+                onclick={() => act("reject")}
+                disabled={busy}
+              >
+                Reject
+              </button>
+            {:else}
+              {#if d.state === "changes_requested"}
+                <button class="primary" onclick={resubmit} disabled={busy}>
+                  Submit again
+                </button>
+              {/if}
+              <button class="danger" onclick={withdraw} disabled={busy}>
+                Withdraw
+              </button>
+              {#if d.state !== "approved" && file?.copy_id != null}
+                {@const copy = file.copy_id}
+                <button
+                  class="link"
+                  onclick={() => go({ kind: "copy", id: copy })}
+                >
+                  Edit your copy{many ? ` of ${file.path}` : ""}
+                </button>
+                <span class="muted">
+                  Saving {many ? "a" : "the"} copy updates the request.
+                </span>
+              {/if}
+            {/if}
+          </div>
+        </section>
+      </PaneTab>
     {/if}
     {#if open}
-      <TestServer overlay={{ kind: "request", id }} />
+      <PaneTab side="bottom" id="server" label="Test server" order={4}>
+        <TestServer overlay={{ kind: "request", id }} />
+      </PaneTab>
     {/if}
     {#if error}<p class="error" role="alert">{error}</p>{/if}
   </div>
@@ -1008,6 +1062,34 @@
 <style>
   .page:focus {
     outline: none;
+  }
+  /* As tall as the place it is in, so a map fills what is left. */
+  .page {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .maps {
+    flex: 1;
+    min-height: 320px;
+    display: flex;
+    flex-direction: column;
+  }
+  .pair,
+  .three {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .pair[hidden] {
+    display: none;
+  }
+  .side {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
   }
   .title {
     display: flex;
@@ -1116,17 +1198,25 @@
   }
   /* Each map in a cell of its own (a MapCanvas is several elements), and
      the maps level at the bottom: only the first has the view menu above. */
+  /* Side by side, the maps start level: only the first has the view menu
+     above, so the menus share a row and the maps the row below. */
   .both {
-    display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 8px;
-    align-items: end;
+    grid-template-rows: auto minmax(0, 1fr);
+    column-gap: 8px;
+  }
+  .both > .side {
+    display: grid;
+    grid-row: span 2;
+    grid-template-rows: subgrid;
+  }
+  .both > .side > :global(.layout) {
+    grid-row: 2;
   }
   .side {
     min-width: 0;
   }
   .three {
-    display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: 8px;
   }

@@ -268,6 +268,7 @@ test("a reviewer tries a request on their test server", async ({
   const before = await sizeOfStart();
 
   await r.page.goto(`${ACCOUNTS}/#request=${request}`);
+  await showPaneTab(r.page, "Test server");
   await r.page.getByRole("button", { name: "Try it on “Home”" }).click();
   await expect(r.page.getByText("On your sync profile “Home”.")).toBeVisible();
   await expect(

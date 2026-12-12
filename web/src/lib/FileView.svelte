@@ -11,6 +11,9 @@
   import LicenceNote from "./LicenceNote.svelte";
   import { isLicenceFile } from "./licensefile";
   import MapCanvas from "./MapCanvas.svelte";
+  import PaneTab from "./PaneTab.svelte";
+  import { panes } from "./panes.svelte";
+  import { untrack } from "svelte";
   import DiffView from "./DiffView.svelte";
   import DuplicateDialog from "./DuplicateDialog.svelte";
   import {
@@ -71,8 +74,6 @@
   let shown = $state.raw<Shown | null>(null);
   let history = $state<HistoryEntry[]>([]);
   let error = $state<string | null>(null);
-  /** The tab below the file; kept while moving between files. */
-  let tab = $state<"history" | "source">("history");
   let starting = $state(false);
   /** The "Copy to a new file" dialog is open. */
   let duplicating = $state(false);
@@ -123,10 +124,11 @@
         shown?.kind === "scene" ||
         shown?.kind === "licence"),
   );
-  const shownTab = $derived(hasSource ? tab : "history");
-  // Changes asked for are shown in the History tab.
+  // Changes asked for are shown in the History tab, brought to the front
+  // once this file's tab is.
   $effect(() => {
-    if (diff) tab = "history";
+    if (diff && inTab.active())
+      untrack(() => panes.reveal("bottom", "history"));
   });
 
   /** The two versions picked to compare, as commits. */
@@ -442,8 +444,7 @@
 
 <svelte:window {onkeydown} />
 
-<div class="title">
-  <h2>{path}</h2>
+<div class="viewbar">
   {#if myCopy !== null}
     <button
       class="primary"
@@ -456,33 +457,22 @@
       {at ? "Edit this version" : "Edit (start a private copy)"}
     </button>
   {/if}
-  {#if shown && !loading && canEdit}
-    <button class="link" onclick={() => (duplicating = true)}>
-      Copy to a new file…
-    </button>
-  {/if}
-  {#if shown && !loading && shown.kind === "map"}
-    <span class="mapinfo">
-      <strong>{shown.map.name ?? "(unnamed map)"}</strong>
-      <span class="muted">
-        {shown.map.width} × {shown.map.height}, {shown.map.objects.length} objects
-      </span>
-    </span>
+  {#if at}
+    <p class="old">
+      Viewing an old version:
+      {#if viewing}
+        <code>{viewing.commit.slice(0, 9)}</code> from {viewing.date.slice(
+          0,
+          10,
+        )}
+        by {viewing.author}, “{viewing.subject}”.
+      {:else}
+        <code>{at.slice(0, 9)}</code>.
+      {/if}
+      <a href={formatRoute({ kind: "file", path })}>Show the current version</a>
+    </p>
   {/if}
 </div>
-
-{#if at}
-  <p class="old">
-    Viewing an old version:
-    {#if viewing}
-      <code>{viewing.commit.slice(0, 9)}</code> from {viewing.date.slice(0, 10)}
-      by {viewing.author}, “{viewing.subject}”.
-    {:else}
-      <code>{at.slice(0, 9)}</code>.
-    {/if}
-    <a href={formatRoute({ kind: "file", path })}>Show the current version</a>
-  </p>
-{/if}
 
 {#if error}
   <p class="error">{error}</p>
@@ -491,7 +481,12 @@
 {:else}
   <!-- While the next file loads, the last one stays (dimmed), so the page
      does not jump; a note floats over it. -->
-  <div class="shown" class:stale={loading} aria-busy={loading}>
+  <div
+    class="shown"
+    class:fills={shown.kind === "map"}
+    class:stale={loading}
+    aria-busy={loading}
+  >
     {#if loading}<p class="loading" role="status">Loading…</p>{/if}
     {#if shown.kind === "image"}
       <div class="image">
@@ -508,6 +503,7 @@
         commit={at}
         focus={tile ?? null}
         heading={false}
+        fill
         problems={marksOf(checks.problems)}
         ondestination={copyDestination}
         onfollow={(exit) =>
@@ -521,47 +517,60 @@
       {#if copied}
         <p class="muted copied" role="status">{copied}</p>
       {/if}
-      <details class="mapoverview">
-        <summary>
-          Overview: connections, exits, monsters, locks and keys
-        </summary>
-        <MapOverview
-          map={shown.map}
-          {index}
-          {path}
-          onshow={(e) => viewer?.inspect({ x: e.x, y: e.y })}
-          onfollow={(exit) =>
-            go({
-              kind: "file",
-              path: exit.path,
-              tile:
-                exit.x !== undefined
-                  ? { x: exit.x, y: exit.y ?? 0 }
-                  : undefined,
-            })}
-        />
-      </details>
-      {#if checks.problems.length}
-        <details class="problems">
-          <summary>Problems: {summaryOf(checks.problems)}</summary>
-          <ul use:listKeys>
-            {#each checks.problems as p, i (i)}
-              <li>
-                <button
-                  class:error={p.level === "error"}
-                  onclick={() => viewer?.inspect({ x: p.x, y: p.y })}
-                >
-                  <span class="muted">{p.x}, {p.y}</span>
-                  <span class="visually-hidden">
-                    {p.level === "error" ? "Error:" : "Warning:"}
-                  </span>
-                  {p.message}
-                </button>
-              </li>
-            {/each}
-          </ul>
-        </details>
-      {/if}
+      <PaneTab
+        side="right"
+        id="problems"
+        label="Problems"
+        icon="problems"
+        order={3}
+      >
+        <section class="problems pane-fill">
+          <h3>Problems: {summaryOf(checks.problems)}</h3>
+          {#if checks.problems.length}
+            <ul class="pane-scroll" use:listKeys>
+              {#each checks.problems as p, i (i)}
+                <li>
+                  <button
+                    class:error={p.level === "error"}
+                    onclick={() => viewer?.inspect({ x: p.x, y: p.y })}
+                  >
+                    <span class="muted">{p.x}, {p.y}</span>
+                    <span class="visually-hidden">
+                      {p.level === "error" ? "Error:" : "Warning:"}
+                    </span>
+                    {p.message}
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        </section>
+      </PaneTab>
+      <PaneTab
+        side="right"
+        id="overview"
+        label="Overview"
+        icon="overview"
+        order={4}
+      >
+        <section class="mapoverview pane-fill">
+          <MapOverview
+            map={shown.map}
+            {index}
+            {path}
+            onshow={(e) => viewer?.inspect({ x: e.x, y: e.y })}
+            onfollow={(exit) =>
+              go({
+                kind: "file",
+                path: exit.path,
+                tile:
+                  exit.x !== undefined
+                    ? { x: exit.x, y: exit.y ?? 0 }
+                    : undefined,
+              })}
+          />
+        </section>
+      </PaneTab>
     {:else if shown.kind === "arch"}
       <ArchEditor text={shown.text} {index} {path} readonly />
     {:else if shown.kind === "face"}
@@ -582,31 +591,26 @@
   </div>
 {/if}
 
-<div
-  class="tabs"
-  role="group"
-  aria-label="Below the file"
-  use:listKeys={{ grid: true }}
->
-  <button
-    aria-pressed={shownTab === "history"}
-    onclick={() => (tab = "history")}
-  >
-    History
-  </button>
-  {#if hasSource}
-    <button
-      aria-pressed={shownTab === "source"}
-      onclick={() => (tab = "source")}
-    >
-      Source
-    </button>
-  {/if}
-</div>
+<PaneTab side="bottom" id="file" label="File" order={0}>
+  <div class="title">
+    <code>{path}</code>
+    {#if shown && !loading && shown.kind === "map"}
+      <span class="mapinfo">
+        <strong>{shown.map.name ?? "(unnamed map)"}</strong>
+        <span class="muted">
+          {shown.map.width} × {shown.map.height}, {shown.map.objects.length} objects
+        </span>
+      </span>
+    {/if}
+    {#if shown && !loading && canEdit}
+      <button class="link" onclick={() => (duplicating = true)}>
+        Copy to a new file…
+      </button>
+    {/if}
+  </div>
+</PaneTab>
 
-{#if shownTab === "source" && shown && "text" in shown}
-  <pre>{shown.text}</pre>
-{:else}
+<PaneTab side="bottom" id="history" label="History" order={1}>
   {#if diff}
     <DiffView {path} {diff} {history} onshow={showTile} />
   {/if}
@@ -723,6 +727,12 @@
       </button>
     {/if}
   {/if}
+</PaneTab>
+
+{#if hasSource && shown && "text" in shown}
+  <PaneTab side="bottom" id="source" label="Source" order={3}>
+    <pre>{shown.text}</pre>
+  </PaneTab>
 {/if}
 
 {#if duplicating && shown}
@@ -736,23 +746,18 @@
 {/if}
 
 <style>
-  .mapoverview {
-    margin: 8px 0;
-    font-size: 13px;
-  }
-  .mapoverview summary {
-    margin-bottom: 4px;
-  }
+  .mapoverview,
   .problems {
-    margin: 8px 0;
     font-size: 13px;
+  }
+  .problems h3 {
+    font-size: 13px;
+    margin: 0 0 6px;
   }
   .problems ul {
     list-style: none;
     margin: 4px 0 0;
     padding: 0;
-    max-height: 200px;
-    overflow: auto;
   }
   .problems button {
     display: flex;
@@ -774,6 +779,23 @@
   }
   .shown {
     position: relative;
+  }
+  /* A map fills what is left of the page, and scrolls in its own view. */
+  .shown.fills {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .viewbar {
+    display: flex;
+    gap: 12px;
+    align-items: center;
+    flex-wrap: wrap;
+    margin: 0 0 6px;
+  }
+  .viewbar .old {
+    margin: 0;
   }
   .shown.stale > :not(.loading) {
     opacity: 0.5;
@@ -801,10 +823,6 @@
     gap: 8px;
     align-items: baseline;
   }
-  h2 {
-    font-size: 16px;
-    font-family: ui-monospace, monospace;
-  }
   .compare {
     display: flex;
     gap: 8px;
@@ -822,24 +840,6 @@
     text-align: left;
     font-weight: normal;
     color: var(--muted, #888);
-  }
-  .tabs {
-    display: flex;
-    gap: 4px;
-    margin: 16px 0 8px;
-    border-bottom: 1px solid var(--border);
-  }
-  .tabs button {
-    border: 0;
-    background: none;
-    padding: 6px 14px;
-    border-bottom: 2px solid transparent;
-    cursor: pointer;
-    color: inherit;
-  }
-  .tabs button[aria-pressed="true"] {
-    border-bottom-color: var(--accent);
-    font-weight: 600;
   }
   pre {
     background: var(--panel);

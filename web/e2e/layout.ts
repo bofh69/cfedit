@@ -34,3 +34,11 @@ export function frontTab(page: Page): Locator {
 export function tabTip(path: string): RegExp {
   return new RegExp(`^${path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\(`);
 }
+
+/** The map of `path` in the tab in front, in the viewer or the editor. */
+export function mapOf(page: Page, path: string): Locator {
+  const name = path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return page
+    .locator(".page:not([hidden])")
+    .getByRole("application", { name: new RegExp(`^Map ${name},`) });
+}

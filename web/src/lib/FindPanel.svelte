@@ -119,7 +119,7 @@
 {#if shown}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <section
-    class="find"
+    class="find pane-fill"
     aria-label="Find"
     onkeydown={(e) => {
       if (e.key === "Escape") {
@@ -179,7 +179,7 @@
       {/if}
     </p>
     {#if found.length}
-      <ul class="found" use:listKeys>
+      <ul class="found pane-scroll" use:listKeys>
         {#each found.slice(0, 500) as f, i (i)}
           <li>
             <button

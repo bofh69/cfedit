@@ -3048,7 +3048,7 @@
       shown={shown && !readonly}
     >
       {#if !readonly}
-        <section class="brushes">
+        <section class="brushes pane-fill">
           <BrushPanel
             {index}
             {brush}
@@ -3251,7 +3251,7 @@
       {shown}
     >
       {#if view}
-        <section class="overview">
+        <section class="overview pane-fill">
           <MapOverview
             map={view}
             {index}

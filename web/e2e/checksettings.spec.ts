@@ -3,22 +3,20 @@
 
 import { expect, test, type Page } from "@playwright/test";
 import { ACCOUNTS, adminApi, invite } from "./accounts";
+import { mapOf, showPaneTab } from "./layout";
 
 const PASSWORD = "check settings password";
 
 async function openStart(page: Page) {
   await page.goto(`${ACCOUNTS}/#file=${encodeURIComponent("maps/test/start")}`);
-  await expect(
-    page.getByRole("heading", { name: "maps/test/start" }),
-  ).toBeVisible();
+  await expect(mapOf(page, "maps/test/start")).toBeVisible();
 }
 
-/** The problems listed under the map, once the checks have run. */
+/** The problems listed beside the map, once the checks have run. */
 async function problems(page: Page) {
-  const list = page.locator("details.problems");
-  await expect(list.locator("summary")).toHaveText(/^Problems: /);
-  if (!(await list.evaluate((d) => (d as HTMLDetailsElement).open)))
-    await list.locator("summary").click();
+  const list = page.locator("section.problems");
+  await expect(list.locator("h3")).toHaveText(/^Problems: /);
+  await showPaneTab(page, "Problems");
   return list;
 }
 
@@ -46,7 +44,7 @@ test("checks turned off stay off for the user", async ({ page, browser }) => {
   expect((await saved).status()).toBe(204);
   await page.keyboard.press("Escape");
   // Both of the map's warnings are exit paths that are not absolute.
-  await expect(page.locator("details.problems")).toHaveCount(0);
+  await expect(page.locator("section.problems li")).toHaveCount(0);
 
   // After a reload...
   const loaded = page.waitForResponse((r) =>
@@ -62,7 +60,7 @@ test("checks turned off stay off for the user", async ({ page, browser }) => {
       .getByRole("checkbox", { name: "Exit paths that are not absolute" }),
   ).not.toBeChecked();
   await page.keyboard.press("Escape");
-  await expect(page.locator("details.problems")).toHaveCount(0);
+  await expect(page.locator("section.problems li")).toHaveCount(0);
 
   // ...and in another browser.
   const other = await browser.newContext();
@@ -86,9 +84,7 @@ test("a View menu taller than the window scrolls, by keyboard and wheel", async 
 }) => {
   await page.setViewportSize({ width: 1000, height: 420 });
   await page.goto(`/#file=${encodeURIComponent("maps/test/start")}`);
-  await expect(
-    page.getByRole("heading", { name: "maps/test/start" }),
-  ).toBeVisible();
+  await expect(mapOf(page, "maps/test/start")).toBeVisible();
   await page.getByRole("button", { name: "View", exact: true }).click();
   const panel = page.getByRole("group", { name: "View settings" });
   // It fits in the window, and scrolls inside.

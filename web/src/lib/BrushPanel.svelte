@@ -485,7 +485,7 @@
     <button onclick={newType}>New content type</button>
   </div>
   {#if library.error}<p class="error">{library.error}</p>{/if}
-  <ul use:listKeys={{ items: "li > button:first-child" }}>
+  <ul class="pane-scroll" use:listKeys={{ items: "li > button:first-child" }}>
     {#each typeTree as { o, depth } (o.id)}
       {@const b = contentBrush(o.id)}
       <li class:selected={sameBrush(brush, b)}>
@@ -551,7 +551,7 @@
   {/if}
   {#if examples.length > 0}
     <h4>Examples</h4>
-    <ul use:listKeys={{ items: "li > button:first-child" }}>
+    <ul class="pane-scroll" use:listKeys={{ items: "li > button:first-child" }}>
       {#each examples as o (o.id)}
         {@const ex = o.data as Example}
         <li>
@@ -657,7 +657,7 @@
     {/if}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
-      class="grid"
+      class="grid pane-scroll"
       class:dropping={dropAt !== null}
       use:keepFocus={".cell"}
       use:listKeys={{ items: ".cell", grid: true }}
@@ -729,7 +729,7 @@
       <button onclick={() => newGroup("random")}>New random group</button>
       <button onclick={() => newGroup("shape")}>New shape group</button>
     </div>
-    <ul use:listKeys={{ items: "li > button:first-child" }}>
+    <ul class="pane-scroll" use:listKeys={{ items: "li > button:first-child" }}>
       {#each randoms as o (o.id)}
         {@const n = (o.data as RandomGroup).entries.length}
         {@render row(
@@ -750,7 +750,10 @@
     {/if}
     {#if shownBuiltins.length > 0}
       <h4>Built-in shape groups</h4>
-      <ul use:listKeys={{ items: "li > button:first-child" }}>
+      <ul
+        class="pane-scroll"
+        use:listKeys={{ items: "li > button:first-child" }}
+      >
         {#each shownBuiltins as b (b.family)}
           {@const brushOf = familyBrush(b.family)}
           <li class:selected={sameBrush(brush, brushOf)}>
@@ -781,7 +784,7 @@
       </ul>
     {/if}
   {:else}
-    <ul use:listKeys={{ items: "li > button:first-child" }}>
+    <ul class="pane-scroll" use:listKeys={{ items: "li > button:first-child" }}>
       {#each prefabs as o (o.id)}
         {@const c = o.data as { width: number; height: number }}
         {@render row(
@@ -933,6 +936,7 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, 36px);
     gap: 2px;
+    align-content: start;
     max-height: 40vh;
     overflow: auto;
     margin-top: 6px;

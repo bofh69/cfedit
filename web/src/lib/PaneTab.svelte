@@ -74,8 +74,26 @@
 </div>
 
 <style>
+  /* At least as tall as the pane, so that a view's main list (marked
+     pane-scroll, inside blocks marked pane-fill) takes the height left. */
   .panetab {
     padding: 8px;
+    box-sizing: border-box;
+    min-height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+  .panetab :global(.pane-fill) {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .panetab :global(.pane-scroll) {
+    flex: 1 1 0;
+    min-height: 6em;
+    max-height: none;
+    overflow: auto;
   }
   .panetab[hidden] {
     display: none;

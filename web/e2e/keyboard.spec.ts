@@ -3,7 +3,7 @@
 // those of the fixture map maps/test/start in e2e/server.mjs.
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { showPaneTab } from "./layout";
+import { mapOf, showPaneTab } from "./layout";
 
 /** Presses `key` `n` times. */
 async function press(page: Page, key: string, n = 1) {
@@ -148,9 +148,7 @@ test("the file tree, the viewer and Ctrl+S work from the keyboard", async ({
     tree.getByRole("treeitem", { name: "start", exact: true }),
   ).toBeFocused();
   await press(page, "Enter");
-  await expect(
-    page.getByRole("heading", { name: "maps/test/start" }),
-  ).toBeVisible();
+  await expect(mapOf(page, "maps/test/start")).toBeVisible();
   await expect(page.getByText("6 × 5, 40 objects")).toBeVisible();
 
   // `?` lists the viewer's keys, with Ctrl+S as Edit, and no editor keys.
@@ -176,9 +174,7 @@ test("the file tree, the viewer and Ctrl+S work from the keyboard", async ({
   await expect(heading).toHaveText(/Tile 5, 2/);
   await press(page, "ArrowLeft", 3);
   await press(page, "Enter");
-  await expect(
-    page.getByRole("heading", { name: "maps/test/dest" }),
-  ).toBeVisible();
+  await expect(mapOf(page, "maps/test/dest")).toBeVisible();
   await expect(page).toHaveURL(/x=1&y=1/);
 
   // Ctrl+S in the viewer starts editing, not the browser's "save page".

@@ -47,14 +47,14 @@
   });
 </script>
 
-<section class="history">
+<section class="history pane-fill">
   <h3>
     History
     <span class="muted small">
       {undo.length} to undo{redo.length ? `, ${redo.length} to redo` : ""}
     </span>
   </h3>
-  <ol bind:this={list} use:listKeys aria-label="Edits">
+  <ol class="pane-scroll" bind:this={list} use:listKeys aria-label="Edits">
     {#each entries as e, i (i)}
       <li>
         <button

@@ -79,6 +79,7 @@ test("a copy is submitted, commented on and approved", async ({ browser }) => {
   await expect(
     a.page.getByRole("button", { name: "Approve", exact: true }),
   ).toHaveCount(0);
+  await showPaneTab(a.page, "Review");
   await expect(a.page.getByRole("button", { name: "Withdraw" })).toBeVisible();
 
   // The reviewer finds it among the requests.
@@ -119,6 +120,7 @@ test("a copy is submitted, commented on and approved", async ({ browser }) => {
 
   // The author answers.
   await a.page.reload();
+  await showPaneTab(a.page, "Conversation");
   const theirs = a.page.locator(".timeline > li", {
     hasText: "Is it locked?",
   });
@@ -128,6 +130,7 @@ test("a copy is submitted, commented on and approved", async ({ browser }) => {
   await expect(theirs).toContainText("No, it is a gift.");
 
   // Approved, and so committed to git.
+  await showPaneTab(r.page, "Review");
   await r.page.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(r.page.getByText("committed", { exact: true })).toBeVisible();
   await expect(r.page.getByText("Committed to git as")).toBeVisible();
@@ -266,6 +269,7 @@ test("renaming an arch shows what it breaks, and approving needs a reason", asyn
   await expect(row).toContainText("line 3");
 
   // Approving asks why first; nothing is approved (or committed) here.
+  await showPaneTab(r.page, "Review");
   await expect(
     r.page.getByLabel(/Why approve it although it breaks/),
   ).toBeVisible();
@@ -323,6 +327,7 @@ test("a request of two files is built, reviewed file by file and committed", asy
     .getByRole("button", { name: "Submit version 1 for review" })
     .click();
   await expect(a.page.getByRole("heading", { name: title })).toBeVisible();
+  await showPaneTab(a.page, "Files");
   const files = a.page.getByRole("region", { name: "Files" });
   await expect(files.getByRole("listitem")).toHaveCount(2);
 
@@ -340,6 +345,7 @@ test("a request of two files is built, reviewed file by file and committed", asy
   await r.page.getByRole("button", { name: "Requests" }).click();
   await r.page.getByRole("button", { name: new RegExp(title) }).click();
   await expect(r.page.getByText("and 1 other file").first()).toBeVisible();
+  await showPaneTab(r.page, "Files");
   await r.page
     .getByRole("region", { name: "Files" })
     .getByRole("button", { name: cellarPath })
@@ -352,6 +358,7 @@ test("a request of two files is built, reviewed file by file and committed", asy
   await expect(thread).toContainText(`on tile 1, 1 of ${cellarPath}`);
 
   // Approved: both files go into git.
+  await showPaneTab(r.page, "Review");
   await r.page.getByRole("button", { name: "Approve", exact: true }).click();
   await expect(r.page.getByText("committed", { exact: true })).toBeVisible();
   await expect(
@@ -461,6 +468,7 @@ test("a request whose map changed in git shows the three ways", async ({
   const both = r.page.getByLabel("Changed by both");
   await expect(both).toContainText("Changed both in git and in this request");
   await expect(both.getByRole("button", { name: "(1, 1)" })).toBeVisible();
+  await showPaneTab(r.page, "Changes in git");
   await expect(
     r.page.getByRole("heading", { name: "Changes in git since the origin" }),
   ).toBeVisible();

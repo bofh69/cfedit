@@ -2,6 +2,7 @@
 // e2e/server.mjs. Tile positions below are the fixture's.
 
 import { expect, test, type Page } from "@playwright/test";
+import { mapOf, showPaneTab } from "./layout";
 
 /** Opens a map in the viewer and waits until its arches are known. */
 async function openMap(page: Page, path: string) {
@@ -21,12 +22,12 @@ async function openMap(page: Page, path: string) {
 }
 
 /**
- * Waits until `path` is the map shown. The heading changes at once, but
+ * Waits until `path` is the map shown. Its label changes at once, but
  * the previous map stays drawn until the new one has loaded; its size line
  * only shows then.
  */
 async function loaded(page: Page, path: string) {
-  await expect(page.getByRole("heading", { name: path })).toBeVisible();
+  await expect(mapOf(page, path)).toBeVisible();
   await expect(page.getByText(/^\d+ × \d+, \d+ objects$/)).toBeVisible();
   await expect(page.locator(".scroll canvas")).toBeVisible();
 }
@@ -78,7 +79,7 @@ test.describe("map viewer", () => {
     await openMap(page, "maps/test/start");
     const t = await tile(page, 6, 4, 3);
     await page.mouse.move(t.x, t.y);
-    await expect(inspector(page).getByRole("heading")).toHaveText(/Tile 4, 3/);
+    await expect(inspector(page).locator("h3")).toHaveText(/Tile 4, 3/);
     expect(await listed(page)).toEqual(["chest", "grass"]);
   });
 
@@ -91,7 +92,7 @@ test.describe("map viewer", () => {
     // The pinned tile stays shown while the pointer is elsewhere.
     const other = await tile(page, 6, 4, 3);
     await page.mouse.move(other.x, other.y);
-    await expect(inspector(page).getByRole("heading")).toHaveText(/Tile 1, 1/);
+    await expect(inspector(page).locator("h3")).toHaveText(/Tile 1, 1/);
     await page.mouse.click(t.x, t.y);
     await expect(unpin).toHaveCount(0);
   });
@@ -105,7 +106,7 @@ test.describe("map viewer", () => {
     await page.mouse.move(to.x, to.y, { steps: 8 });
     await page.mouse.up();
     await page.mouse.move(5, 5);
-    await expect(inspector(page).getByRole("heading")).toHaveText(/Tile 4, 3/);
+    await expect(inspector(page).locator("h3")).toHaveText(/Tile 4, 3/);
   });
 
   test("big objects are listed on every tile they cover, as drawn", async ({
@@ -116,7 +117,7 @@ test.describe("map viewer", () => {
     for (const x of [3, 4]) {
       const t = await tile(page, 6, x, 0);
       await page.mouse.move(t.x, t.y);
-      await expect(inspector(page).getByRole("heading")).toHaveText(
+      await expect(inspector(page).locator("h3")).toHaveText(
         new RegExp(`Tile ${x}, 0`),
       );
       expect(await listed(page)).toEqual(["cart", "grass"]);
@@ -125,7 +126,7 @@ test.describe("map viewer", () => {
     await page.mouse.click(part.x, part.y);
     await expect(inspector(page)).toContainText("part of a big object at");
     await inspector(page).getByRole("button", { name: "3, 0" }).click();
-    await expect(inspector(page).getByRole("heading")).toHaveText(/Tile 3, 0/);
+    await expect(inspector(page).locator("h3")).toHaveText(/Tile 3, 0/);
   });
 
   test("double-clicking an exit opens the map it leads to", async ({
@@ -138,7 +139,7 @@ test.describe("map viewer", () => {
     await loaded(page, "maps/test/dest");
     await expect(page.getByText("4 × 4, 17 objects")).toBeVisible();
     // The tile the exit leads to is pointed out.
-    await expect(inspector(page).getByRole("heading")).toHaveText(/Tile 1, 1/);
+    await expect(inspector(page).locator("h3")).toHaveText(/Tile 1, 1/);
     // The new map has the focus, so + and - and the arrow keys work on it.
     await expect(
       page.getByRole("application", { name: /^Map maps\/test\/dest/ }),
@@ -155,9 +156,9 @@ test.describe("map viewer", () => {
     page,
   }) => {
     await openMap(page, "maps/test/random");
-    await expect(page.locator("details.problems")).toHaveCount(0);
-    const overview = page.locator("details.mapoverview");
-    await overview.locator("summary").click();
+    await expect(page.locator("section.problems li")).toHaveCount(0);
+    const overview = page.locator("section.mapoverview");
+    await showPaneTab(page, "Overview");
     await overview.getByRole("button", { name: /^Exits/ }).click();
     await expect(overview.locator(".row")).toHaveText([
       /1, 1\s*door\s*→ a random map \(onion, 20 × 20, 2 levels\), ending at maps\/test\/start/,
@@ -176,32 +177,32 @@ test.describe("map viewer", () => {
 
   test("the overview and X go to the map's exits", async ({ page }) => {
     await openMap(page, "maps/test/start");
-    await page.locator("details.mapoverview summary").click();
-    const overview = page.locator("details.mapoverview");
+    await showPaneTab(page, "Overview");
+    const overview = page.locator("section.mapoverview");
     await overview.getByRole("button", { name: /^Exits/ }).click();
     await overview.locator(".row").nth(1).click();
-    await expect(inspector(page).getByRole("heading")).toHaveText(/Tile 0, 2/);
+    await expect(inspector(page).locator("h3")).toHaveText(/Tile 0, 2/);
     await page.keyboard.press("x");
-    await expect(inspector(page).getByRole("heading")).toHaveText(/Tile 2, 2/);
+    await expect(inspector(page).locator("h3")).toHaveText(/Tile 2, 2/);
     await page.keyboard.press("x");
-    await expect(inspector(page).getByRole("heading")).toHaveText(/Tile 0, 2/);
+    await expect(inspector(page).locator("h3")).toHaveText(/Tile 0, 2/);
     // Also with a button focused, after clicking it.
     await overview.getByRole("button", { name: /^Exits/ }).click();
     await page.keyboard.press("x");
-    await expect(inspector(page).getByRole("heading")).toHaveText(/Tile 2, 2/);
+    await expect(inspector(page).locator("h3")).toHaveText(/Tile 2, 2/);
   });
 
   test("lists the map's problems; choosing one inspects its tile", async ({
     page,
   }) => {
     await openMap(page, "maps/test/start");
-    const problems = page.locator("details.problems");
-    await expect(problems.locator("summary")).toHaveText(
+    const problems = page.locator("section.problems");
+    await expect(problems.locator("h3")).toHaveText(
       "Problems: 0 errors, 2 warnings",
     );
-    await problems.locator("summary").click();
+    await showPaneTab(page, "Problems");
     await problems.getByRole("button", { name: /tower/ }).click();
-    await expect(inspector(page).getByRole("heading")).toHaveText(/Tile 0, 2/);
+    await expect(inspector(page).locator("h3")).toHaveText(/Tile 0, 2/);
     // The tile's problems are its tooltip. (The click on the problem may
     // have scrolled the page past the map.)
     await page.locator(".scroll .area").scrollIntoViewIfNeeded();

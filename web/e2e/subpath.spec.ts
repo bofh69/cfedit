@@ -3,6 +3,7 @@
 // the way back), against the third server in e2e/server.mjs.
 
 import { expect, test } from "@playwright/test";
+import { mapOf } from "./layout";
 
 const port = Number(process.env.E2E_PORT ?? 8790);
 const SUBPATH = `http://localhost:${port + 3}/cfedit`;
@@ -27,9 +28,7 @@ test("signing in with GitHub under /cfedit/", async ({ page }) => {
     `${SUBPATH}/#file=${encodeURIComponent("maps/test/history")}`,
   );
   await map;
-  await expect(
-    page.getByRole("heading", { name: "maps/test/history" }),
-  ).toBeVisible();
+  await expect(mapOf(page, "maps/test/history")).toBeVisible();
   await expect(page.getByText(/^\d+ × \d+, \d+ objects$/)).toBeVisible();
   await expect(page.locator(".scroll canvas")).toBeVisible();
   // A reload keeps the session (its cookie's path is /cfedit/).

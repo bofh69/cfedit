@@ -26,6 +26,7 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import ViewMenu from "./ViewMenu.svelte";
+  import PaneTab from "./PaneTab.svelte";
   import { useCommands } from "./commands.svelte";
   import { useShortcuts } from "./shortcuts.svelte";
   import { inDialog, onButton } from "./keys";
@@ -1660,124 +1661,129 @@
     {/if}
   </div>
   {#if inspector}
-    <aside>
-      {#if shown}
-        <h3>
-          Tile {shown.x}, {shown.y}
-          {#if pinned}
-            <button class="link" onclick={() => (pinned = null)}>unpin</button>
-            {#if ondestination}
-              <button
-                class="link"
-                title="Copy this tile as the destination of exits (Shift+D)"
-                onclick={() => {
-                  const t = inspected();
-                  if (t) ondestination(t);
-                }}
-              >
-                copy as destination
+    <!-- The tile inspector is a tab of the right pane. -->
+    <PaneTab side="right" id="tile" label="Tile" icon="tile" order={2}>
+      <aside>
+        {#if shown}
+          <h3>
+            Tile {shown.x}, {shown.y}
+            {#if pinned}
+              <button class="link" onclick={() => (pinned = null)}>
+                unpin
               </button>
+              {#if ondestination}
+                <button
+                  class="link"
+                  title="Copy this tile as the destination of exits (Shift+D)"
+                  onclick={() => {
+                    const t = inspected();
+                    if (t) ondestination(t);
+                  }}
+                >
+                  copy as destination
+                </button>
+              {/if}
             {/if}
+          </h3>
+          {#if shown.stack.length === 0}
+            <p class="muted">Empty</p>
           {/if}
-        </h3>
-        {#if shown.stack.length === 0}
-          <p class="muted">Empty</p>
-        {/if}
-        <ol reversed>
-          {#each [...shown.stack].reverse() as o, i (i)}
-            {@const src = thumb(o)}
-            <li>
-              {#if src}
-                <img class="thumb" {src} alt="" />
-              {:else}
-                <span class="swatch" style:background={archColour(o.arch)}
-                ></span>
-              {/if}
-              {o.arch}
-              {#if o.x !== shown.x || o.y !== shown.y}
-                <div class="attr part">
-                  part of a big object at
-                  <button
-                    class="link"
-                    onclick={() => (pinned = { x: o.x, y: o.y })}
-                  >
-                    {o.x}, {o.y}
-                  </button>
-                </div>
-              {/if}
-              {#each o.attrs as [k, v], j (j)}
-                <div class="attr">{k} {v}</div>
-              {/each}
-              {#each exitsOn([o], index, path, map) as { exit }, j (j)}
-                <div class="exit">
-                  {#if exit.kind === "here"}
-                    leads to
-                    <button class="link" onclick={() => follow(exit)}>
-                      {exit.x}, {exit.y} on this map
+          <ol reversed>
+            {#each [...shown.stack].reverse() as o, i (i)}
+              {@const src = thumb(o)}
+              <li>
+                {#if src}
+                  <img class="thumb" {src} alt="" />
+                {:else}
+                  <span class="swatch" style:background={archColour(o.arch)}
+                  ></span>
+                {/if}
+                {o.arch}
+                {#if o.x !== shown.x || o.y !== shown.y}
+                  <div class="attr part">
+                    part of a big object at
+                    <button
+                      class="link"
+                      onclick={() => (pinned = { x: o.x, y: o.y })}
+                    >
+                      {o.x}, {o.y}
                     </button>
-                  {:else if exit.kind === "map"}
-                    leads to
-                    {#if onfollow && exists[exit.path] !== false}
+                  </div>
+                {/if}
+                {#each o.attrs as [k, v], j (j)}
+                  <div class="attr">{k} {v}</div>
+                {/each}
+                {#each exitsOn([o], index, path, map) as { exit }, j (j)}
+                  <div class="exit">
+                    {#if exit.kind === "here"}
+                      leads to
                       <button class="link" onclick={() => follow(exit)}>
-                        {exit.path}{exit.x !== undefined
-                          ? ` (${exit.x}, ${exit.y})`
-                          : ""}
+                        {exit.x}, {exit.y} on this map
                       </button>
-                    {:else}
-                      {exit.path}
-                    {/if}
-                    {#if exists[exit.path] === false}
-                      <span class="missing">(no such map)</span>
-                    {/if}
-                  {:else if exit.kind === "random"}
-                    leads to {randomText(exit)}{#if exit.final}, ending at
-                      {#if onfollow && exists[exit.final] !== false}
-                        {@const final = exit.final}
-                        <button
-                          class="link"
-                          onclick={() => follow({ kind: "map", path: final })}
-                        >
-                          {final}
+                    {:else if exit.kind === "map"}
+                      leads to
+                      {#if onfollow && exists[exit.path] !== false}
+                        <button class="link" onclick={() => follow(exit)}>
+                          {exit.path}{exit.x !== undefined
+                            ? ` (${exit.x}, ${exit.y})`
+                            : ""}
                         </button>
                       {:else}
-                        {exit.final}
+                        {exit.path}
                       {/if}
-                      {#if exists[exit.final] === false}
+                      {#if exists[exit.path] === false}
                         <span class="missing">(no such map)</span>
                       {/if}
+                    {:else if exit.kind === "random"}
+                      leads to {randomText(exit)}{#if exit.final}, ending at
+                        {#if onfollow && exists[exit.final] !== false}
+                          {@const final = exit.final}
+                          <button
+                            class="link"
+                            onclick={() => follow({ kind: "map", path: final })}
+                          >
+                            {final}
+                          </button>
+                        {:else}
+                          {exit.final}
+                        {/if}
+                        {#if exists[exit.final] === false}
+                          <span class="missing">(no such map)</span>
+                        {/if}
+                      {/if}
+                    {:else}
+                      leads to {exit.target}
+                      <span class="missing">(not a map in the repository)</span>
                     {/if}
-                  {:else}
-                    leads to {exit.target}
-                    <span class="missing">(not a map in the repository)</span>
-                  {/if}
-                </div>
-              {/each}
-              {#if o.inventory?.length}
-                <div class="attr">
-                  inventory: {o.inventory.map((i) => i.arch).join(", ")}
-                </div>
-              {/if}
-            </li>
-          {/each}
-        </ol>
-      {:else if hoverNb}
-        <p>
-          {hoverNb.p.path}, tile {hoverNb.x}, {hoverNb.y}{hoverNb.p.map
-            ? ""
-            : ": no such map"}.
-        </p>
-        {#if hoverNb.p.map && onfollow}
-          <p class="muted">Double-click to go there.</p>
+                  </div>
+                {/each}
+                {#if o.inventory?.length}
+                  <div class="attr">
+                    inventory: {o.inventory.map((i) => i.arch).join(", ")}
+                  </div>
+                {/if}
+              </li>
+            {/each}
+          </ol>
+        {:else if hoverNb}
+          <p>
+            {hoverNb.p.path}, tile {hoverNb.x}, {hoverNb.y}{hoverNb.p.map
+              ? ""
+              : ": no such map"}.
+          </p>
+          {#if hoverNb.p.map && onfollow}
+            <p class="muted">Double-click to go there.</p>
+          {/if}
+        {:else}
+          <p class="muted">
+            Point at a tile to see what is on it (top first){onpointer
+              ? ""
+              : "; click to keep it shown, or drag to move it. Double-click an exit to follow it"}.
+            Drag with the middle button to scroll.
+          </p>
         {/if}
-      {:else}
-        <p class="muted">
-          Point at a tile to see what is on it (top first){onpointer
-            ? ""
-            : "; click to keep it shown, or drag to move it. Double-click an exit to follow it"}.
-          Drag with the middle button to scroll.
-        </p>
-      {/if}
-    </aside>
+      </aside>
+    </PaneTab>
   {/if}
 </div>
 
@@ -1864,10 +1870,7 @@
     outline: 2px solid var(--accent);
     outline-offset: -2px;
   }
-  aside {
-    width: 260px;
-    flex: none;
-  }
+
   h3 {
     margin: 0 0 8px;
     font-size: 14px;

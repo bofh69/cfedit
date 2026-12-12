@@ -4,6 +4,7 @@
 // (e2e/server.mjs).
 
 import { expect, test, type Page } from "@playwright/test";
+import { mapOf } from "./layout";
 
 const tabs = (page: Page) => page.getByRole("tablist", { name: "Open files" });
 const tab = (page: Page, name: RegExp) => tabs(page).getByRole("tab", { name });
@@ -48,25 +49,19 @@ test("files open in the preview tab, and a kept tab stays", async ({
   );
   // The next file takes the preview tab's place.
   await page.goto("/#file=maps%2Ftest%2Fdest");
-  await expect(shown(page).getByRole("heading", { level: 2 })).toHaveText(
-    "maps/test/dest",
-  );
+  await expect(mapOf(page, "maps/test/dest")).toBeVisible();
   expect(await names(page)).toEqual(["dest (in git)"]);
   // Kept, it stays when another file opens.
   await tab(page, /^dest/).dblclick();
   await page.goto("/#file=maps%2Ftest%2Fstart");
-  await expect(shown(page).getByRole("heading", { level: 2 })).toHaveText(
-    "maps/test/start",
-  );
+  await expect(mapOf(page, "maps/test/start")).toBeVisible();
   expect(await names(page)).toEqual(["dest (in git)", "start (in git)"]);
   await expect(tab(page, /^start/)).toHaveAttribute("aria-selected", "true");
 
   // A click shows a tab; Alt+. and Alt+, step through them.
   await tab(page, /^dest/).click();
   await expect(page).toHaveURL(/#file=maps%2Ftest%2Fdest$/);
-  await expect(shown(page).getByRole("heading", { level: 2 })).toHaveText(
-    "maps/test/dest",
-  );
+  await expect(mapOf(page, "maps/test/dest")).toBeVisible();
   await page.keyboard.press("Alt+.");
   await expect(page).toHaveURL(/#file=maps%2Ftest%2Fstart$/);
   await page.keyboard.press("Alt+,");
@@ -102,9 +97,7 @@ test("a copy keeps its edits behind another tab, and asks before closing", async
 
   // A file opens in a tab of its own; the copy's stays.
   await page.goto("/#file=maps%2Ftest%2Fdest");
-  await expect(shown(page).getByRole("heading", { level: 2 })).toHaveText(
-    "maps/test/dest",
-  );
+  await expect(mapOf(page, "maps/test/dest")).toBeVisible();
   expect(await names(page)).toHaveLength(2);
   // The copy behind it answers no keys and lists no commands.
   await shown(page).getByRole("application").click();
@@ -229,9 +222,7 @@ test("a tab brought to the front at a tile shows that tile", async ({
   // Another tab in front, then the big map's tab at a far tile, as when
   // an exit on another map leads there.
   await page.goto("/#file=maps%2Ftest%2Fdest");
-  await expect(shown(page).getByRole("heading", { level: 2 })).toHaveText(
-    "maps/test/dest",
-  );
+  await expect(mapOf(page, "maps/test/dest")).toBeVisible();
   const far = `/#copy=${id}&x=70&y=60`;
   await page.goto(far);
   await expect(
@@ -253,9 +244,7 @@ test("a tab brought to the front at a tile shows that tile", async ({
     .evaluate((el) => el.scrollTo(0, 0));
   await page.goto("/#file=maps%2Ftest%2Fdest");
   await page.reload();
-  await expect(shown(page).getByRole("heading", { level: 2 })).toHaveText(
-    "maps/test/dest",
-  );
+  await expect(mapOf(page, "maps/test/dest")).toBeVisible();
   await page.goto(far);
   await inView(page, 70, 60);
 });
