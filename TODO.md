@@ -2,43 +2,46 @@
 
 What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
-## Review and commit
+## Map viewer
 
-- [ ] The arch impact check's reverse index _arch → (file, tiles)_, if
-      it gets slow. On the real repositories (December 2026) checking all
-      1,933 files that mention `grass` took 3.5 s, and the first batch
-      under a second.
+- [ ] Make it possible to view the object's values too. When selecting a
+      new tile, the top object is selected in the object list and the
+      selected object's values are shown below the object list.
 
-## Sync
+## Seeing maps and NPCs in action
 
-- [ ] Sync over a WebSocket, and a zstd-compressed batch, if the long poll
-      and plain batches turn out too slow.
+In this order, cheapest first:
 
-## Users and rights
-
-These should be done last:
-
-- [ ] Kinds in grants (`map`, `arch`, `text`, …), as in DESIGN.md.
-- [ ] Limit failed sign-ins per client address too (needs a trusted-proxy
-      setting for `X-Forwarded-For`); the per-name limit lets anyone lock
-      a known user out for 15 minutes.
-- [ ] Show administrators a user's sessions, not just "sign out
-      everywhere".
-- [ ] Metrics behind an API token.
-- [ ] TOTP as a second sign-in step.
-- [ ] A passkey sign-in should skip TOTP.
+- [ ] Animated faces on the map: redraw the visible tiles on a timer,
+      each object at its own `anim_speed` (or `speed`), with frames picked
+      by direction for `facings`. A View menu setting, off by default.
+      The frames are already in the arch index; `FacePreview.svelte`
+      already plays them.
+- [ ] A dialogue tester for `.msg` files: say a line to the NPC and see
+      the answer and the replies offered. A pretend player in a side
+      panel (quest steps, tokens, items carried, level) that `pre`
+      checks read and `post` effects change. The standard
+      `python/dialog/pre` and `post` scripts rewritten in TypeScript;
+      custom Python checks shown as "unknown", with true or false picked
+      by hand. Old-style `@match` messages too.
+- [ ] Play a CFAnim scene on the map it runs on: the steps (`moveto`,
+      `say`, waits, …) shown as they happen, with a timeline to scrub.
+- [ ] Show how monsters will move, without simulating the server's AI:
+      waypoint paths as lines, stand-still monsters marked, wander
+      areas, and the range of each spawn generator.
+- [ ] In the CFAnim scene editor, pick a `moveto` or `teleport`
+      destination by pointing at a tile on the map instead of typing
+      x and y (for `teleport`, after choosing the map; for `moveto`, on
+      the map that calls the scene, from the `/anim-refs` index).
+- [ ] Maybe later: run the edited map on a real Crossfire server in a
+      sandbox, to watch monsters exactly as the game moves them. Only if
+      the overlays above are not enough.
 
 ## Map editor
 
 - [ ] Checking:
   - [ ] value ranges (the type schema has none; they would have to come
         from the server's documentation).
-- [ ] Workflow:
-  - [ ] configurable shortcuts, with a Gridarta-like preset (numpad
-        cursor, insert and delete);
-  - [ ] a second view of one map;
-  - [ ] recently opened maps and bookmarks;
-  - [ ] export the map as a PNG, optionally with its neighbours.
 
 The items below come from a survey of Gridarta's Crossfire editor
 (`net.sf.gridarta`), in order of value. Split `MapEditor.svelte` before
@@ -87,44 +90,10 @@ the object editor and map properties.
         find;
   - [ ] create a tiled neighbour map; Ctrl+arrows go to a neighbour.
 
-Left out on purpose: Gridarta's MDI windows and movable docks, a tool per
-mouse button, BeanShell plugins, and running a server or client from the
-editor.
-
-## Seeing maps and NPCs in action
-
-In this order, cheapest first:
-
-- [ ] Animated faces on the map: redraw the visible tiles on a timer,
-      each object at its own `anim_speed` (or `speed`), with frames picked
-      by direction for `facings`. A View menu setting, off by default.
-      The frames are already in the arch index; `FacePreview.svelte`
-      already plays them.
-- [ ] A dialogue tester for `.msg` files: say a line to the NPC and see
-      the answer and the replies offered. A pretend player in a side
-      panel (quest steps, tokens, items carried, level) that `pre`
-      checks read and `post` effects change. The standard
-      `python/dialog/pre` and `post` scripts rewritten in TypeScript;
-      custom Python checks shown as "unknown", with true or false picked
-      by hand. Old-style `@match` messages too.
-- [ ] Play a CFAnim scene on the map it runs on: the steps (`moveto`,
-      `say`, waits, …) shown as they happen, with a timeline to scrub.
-- [ ] Show how monsters will move, without simulating the server's AI:
-      waypoint paths as lines, stand-still monsters marked, wander
-      areas, and the range of each spawn generator.
-- [ ] In the CFAnim scene editor, pick a `moveto` or `teleport`
-      destination by pointing at a tile on the map instead of typing
-      x and y (for `teleport`, after choosing the map; for `moveto`, on
-      the map that calls the scene, from the `/anim-refs` index).
-- [ ] Maybe later: run the edited map on a real Crossfire server in a
-      sandbox, to watch monsters exactly as the game moves them. Only if
-      the overlays above are not enough.
 
 ## Code quality
 
-- [ ] Split `MapEditor.svelte` further (about 3,200 lines; the content-type
-      bar, inventory box and shrink dialog are already components of their
-      own).
+- [ ] Split `MapEditor.svelte` further.
 - [ ] Use `UndoHistory` (`history.svelte.ts`, so far only in the map
       editor) for the copy editor's form undo and the group dialog, which
       each keep their own undo and redo lists, and share their
@@ -134,8 +103,8 @@ In this order, cheapest first:
       quest, scene and licence editors.
 - [ ] Use `Splitter.svelte` for the file panel in `App.svelte` too (it
       already shares `resize.ts` with it).
-- [ ] Add helpers for the `"x,y"` tile keys, which are built about 25
-      times and parsed about 9 times across 9 files (`contentfill.ts`
+- [ ] Add helpers for the `"x,y"` tile keys, which are built many
+      times and parsed in many files (`contentfill.ts`
       already has a `tileKey` for something else).
 
 ## Accessibility
@@ -143,7 +112,7 @@ In this order, cheapest first:
 - [ ] One input device at a time (DESIGN.md): go through every screen
       and dialog and fix what needs both the mouse and the keyboard, such
       as a command with only a shortcut and no button or menu entry, or a
-      task that needs a key held while clicking.
+      task that can't be done without a mouse.
 
 ## Tests
 
@@ -177,3 +146,43 @@ In this order, cheapest first:
       unchanged (its text the same as the file in git it started from),
       such as those started by following exits, after a list of them and a
       question first.
+
+## Documentation
+
+- [ ] The `README.md` file should only give a brief overview of
+      the project and major features. No details here. Use links to
+      specialized documents where needed.
+- [ ] There is no need for history lessons anywhere outside of git
+      commit messages. The project hasn't been released yet so nobody is
+      interested in what has changed along the way.
+
+## Users and rights
+
+- [ ] Kinds in grants (`map`, `arch`, `text`, …), as in DESIGN.md.
+- [ ] Recommend on the login page to use passkeys. Add a link to [https://whatarepasskeys.info/?ref=passkeys.dev#credential-managers](https://whatarepasskeys.info/?ref=passkeys.dev#credential-managers)
+      for users to get a passkeys implementation.
+- [ ] Limit failed sign-ins per client address too (needs a trusted-proxy
+      setting for `X-Forwarded-For`); the per-name limit lets anyone lock
+      a known user out for 15 minutes.
+- [ ] Metrics behind an API token.
+
+## Map editor
+
+- [ ] Workflow:
+  - [ ] configurable shortcuts, with a Gridarta-like preset (numpad
+        cursor, insert and delete);
+  - [ ] recently opened maps and bookmarks;
+  - [ ] export the map as a PNG, optionally with its neighbours.
+
+## Review and commit
+
+- [ ] The arch impact check's reverse index _arch → (file, tiles)_, if
+      it gets slow. On the real repositories (December 2026) checking all
+      1,933 files that mention `grass` took 3.5 s, and the first batch
+      under a second.
+
+## Sync
+
+- [ ] Sync over a WebSocket, and a zstd-compressed batch, if the long poll
+      and plain batches turn out too slow.
+
