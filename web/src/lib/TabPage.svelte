@@ -12,3 +12,17 @@
 <div class="page" role="tabpanel" hidden={tabs.active !== key}>
   {@render children()}
 </div>
+
+<style>
+  /* As tall as the place it is in, so an editor can fill it; what is
+     taller goes past it, and the place scrolls. */
+  .page {
+    flex: 1 1 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .page[hidden] {
+    display: none;
+  }
+</style>

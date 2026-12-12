@@ -4,6 +4,7 @@
 
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { ACCOUNTS, adminApi, invite, signInAsAdmin } from "./accounts";
+import { showPaneTab } from "./layout";
 
 /**
  * Opens a copy's page once its check has come back: the problems it lists
@@ -65,6 +66,7 @@ test("a copy is submitted, commented on and approved", async ({ browser }) => {
 
   // Submitted from the copy's page.
   await openCopy(a.page, copy);
+  await showPaneTab(a.page, "Review");
   await a.page.getByRole("button", { name: "Submit for review…" }).click();
   await a.page.getByLabel("Title").fill(title);
   await a.page.getByLabel("What changed, and why").fill("Loot for the hall.");
@@ -313,6 +315,7 @@ test("a request of two files is built, reviewed file by file and committed", asy
 
   // Submitted together from the hall's page.
   await openCopy(a.page, hall);
+  await showPaneTab(a.page, "Review");
   await a.page.getByRole("button", { name: "Submit for review…" }).click();
   await a.page.getByLabel("Title").fill(title);
   await a.page.getByRole("checkbox", { name: cellarPath }).check();
@@ -502,6 +505,7 @@ test("a file where review is optional is committed without review", async ({
   expect(started.status(), await started.text()).toBe(201);
   const copy = ((await started.json()) as { id: number }).id;
   await openCopy(a.page, copy);
+  await showPaneTab(a.page, "Review");
   await a.page.getByRole("button", { name: "Submit for review…" }).click();
   const title = `Notes from ${author.name}`;
   await a.page.getByLabel("Title").fill(title);
@@ -596,6 +600,7 @@ test("a direct commit of an arch file shows what it breaks first", async ({
   );
   expect(res.ok(), await res.text()).toBe(true);
   await openCopy(a.page, copy.id);
+  await showPaneTab(a.page, "Review");
   await a.page.getByRole("button", { name: "Submit for review…" }).click();
   await expect(
     a.page.getByRole("heading", { name: "Arch impact" }),

@@ -3,6 +3,7 @@
 // maps/test/start (e2e/server.mjs): a cart at 3,0 and a chest at 4,3.
 
 import { expect, test, type Page } from "@playwright/test";
+import { showPaneTab } from "./layout";
 
 /** The middle of tile (x, y) of the map, `width` tiles wide. */
 async function tile(page: Page, width: number, x: number, y: number) {
@@ -43,10 +44,9 @@ test("the History panel lists the edits and goes back and forth", async ({
     await page.mouse.click(at.x, at.y);
   }
 
-  const history = page.locator("details.history");
-  // Closed at first.
-  await history.locator("summary").click();
-  await expect(history.locator("summary")).toContainText("2 to undo");
+  const history = page.locator("section.history");
+  await showPaneTab(page, "History");
+  await expect(history.locator("h3")).toContainText("2 to undo");
   const edits = history.getByRole("list", { name: "Edits" });
   const steps = edits.getByRole("button");
   await expect(steps).toHaveText(["Start", "Erase", "Erase"]);
@@ -54,17 +54,13 @@ test("the History panel lists the edits and goes back and forth", async ({
 
   // Back to the start, in one go: both are undone, and can be redone.
   await steps.nth(0).click();
-  await expect(history.locator("summary")).toContainText(
-    "0 to undo, 2 to redo",
-  );
+  await expect(history.locator("h3")).toContainText("0 to undo, 2 to redo");
   await expect(steps.nth(0)).toHaveAttribute("aria-current", "step");
   await expect(tools.getByRole("button", { name: /^Undo/ })).toBeDisabled();
 
   // Forward to the first erase only.
   await steps.nth(1).click();
-  await expect(history.locator("summary")).toContainText(
-    "1 to undo, 1 to redo",
-  );
+  await expect(history.locator("h3")).toContainText("1 to undo, 1 to redo");
   const saved = page.waitForResponse(
     (r) =>
       r.url().includes(`/api/v1/copies/${id}`) &&
@@ -87,6 +83,6 @@ test("the History panel lists the edits and goes back and forth", async ({
     ...(Object.values(await tile(page, 6, 0, 0)) as [number, number]),
   );
   await expect(steps).toHaveText(["Start", "Erase", "Erase"]);
-  await expect(history.locator("summary")).toContainText("2 to undo");
-  await expect(history.locator("summary")).not.toContainText("redo");
+  await expect(history.locator("h3")).toContainText("2 to undo");
+  await expect(history.locator("h3")).not.toContainText("redo");
 });

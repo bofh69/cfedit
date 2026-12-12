@@ -13,6 +13,10 @@
     active,
     expanded,
     disabled = false,
+    tip = "start",
+    flat = false,
+    badge,
+    describedby,
     onclick,
   }: {
     icon: IconName;
@@ -25,20 +29,29 @@
     /** For menu buttons: whether the menu is open (`aria-expanded`). */
     expanded?: boolean;
     disabled?: boolean;
+    /** Which edge the tooltip lines up with: "end" near the window's right. */
+    tip?: "start" | "end" | "left";
+    /** Without a border, as in the menu bar and the panes' tabs. */
+    flat?: boolean;
+    /** A count, or a dot for `true`, on the icon's corner. */
+    badge?: number | boolean;
+    /** Ids of more description, such as a count read out with the name. */
+    describedby?: string;
     onclick: () => void;
   } = $props();
 
   const id = `tip-${Math.random().toString(36).slice(2, 10)}`;
 </script>
 
-<span class="wrap">
+<span class="wrap" class:end={tip === "end"} class:left={tip === "left"}>
   <button
     type="button"
     class:active
+    class:flat
     aria-label={label}
     aria-pressed={active}
     aria-expanded={expanded}
-    aria-describedby={id}
+    aria-describedby={describedby ? `${id} ${describedby}` : id}
     {disabled}
     {onclick}
   >
@@ -55,6 +68,13 @@
     >
       <path d={ICONS[icon]} />
     </svg>
+    {#if badge}<span
+        class="badge"
+        class:dot={badge === true}
+        aria-hidden="true"
+      >
+        {badge === true ? "" : badge}
+      </span>{/if}
   </button>
   <span class="tip" role="tooltip" {id}>
     <!-- The name is the button's label; the description adds the rest. -->
@@ -86,6 +106,45 @@
   button:hover:not(:disabled) {
     border-color: var(--accent);
   }
+  button {
+    position: relative;
+  }
+  button.flat {
+    border-color: transparent;
+    background: none;
+  }
+  button.flat:hover:not(:disabled) {
+    border-color: transparent;
+    background: var(--panel);
+    color: var(--accent);
+  }
+  button.flat.active {
+    background: none;
+    color: var(--accent);
+    border-color: transparent;
+    box-shadow: inset 0 -2px 0 var(--accent);
+  }
+  .badge {
+    position: absolute;
+    top: 0;
+    right: 0;
+    min-width: 14px;
+    height: 14px;
+    padding: 0 3px;
+    box-sizing: border-box;
+    border-radius: 7px;
+    background: var(--accent);
+    color: white;
+    font-size: 10px;
+    line-height: 14px;
+    text-align: center;
+  }
+  .badge.dot {
+    min-width: 8px;
+    height: 8px;
+    top: 3px;
+    right: 3px;
+  }
   button.active {
     background: var(--accent);
     border-color: var(--accent);
@@ -114,6 +173,15 @@
     opacity: 0;
     visibility: hidden;
     transition: opacity 0.1s;
+  }
+  .end .tip {
+    left: auto;
+    right: 0;
+  }
+  .left .tip {
+    top: 0;
+    left: auto;
+    right: calc(100% + 6px);
   }
   .wrap:hover .tip,
   button:focus-visible + .tip {

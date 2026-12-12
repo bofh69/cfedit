@@ -68,6 +68,7 @@ test("unsaved edits are kept in the browser and brought back", async ({
   );
   await expect(again.getByText("Unsaved changes")).toBeVisible();
   // Saved, they are forgotten.
+  await again.getByRole("button", { name: "Save a version…" }).click();
   await again.getByRole("button", { name: "Save version" }).click();
   await expect(again.getByText("All changes saved")).toBeVisible();
   await expect.poll(() => keptBase(again, id)).toBeNull();

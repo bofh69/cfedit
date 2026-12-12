@@ -6,6 +6,7 @@
 
 import { expect, test, type Page } from "@playwright/test";
 import { ACCOUNTS, adminApi, invite } from "./accounts";
+import { openMenu } from "./layout";
 
 // They share the server's first administrator.
 test.describe.configure({ mode: "serial" });
@@ -32,11 +33,13 @@ test("an invitation finishes with the provider, which then signs in", async ({
   await expect(page.getByText(user.name, { exact: true })).toBeVisible();
   // The used setup link is not put back in the address.
   await expect(page).toHaveURL(`${ACCOUNTS}/`);
+  await openMenu(page);
   await expect(
     page.getByRole("button", { name: "Set a password" }),
   ).toBeVisible();
 
   // The linked account is listed; as the only way in it cannot go.
+  await openMenu(page);
   await linkedLink(page).click();
   const dialog = page.getByRole("dialog", { name: "Linked accounts" });
   await expect(dialog.getByText(`(${user.name}@example.org)`)).toBeVisible();
@@ -44,6 +47,7 @@ test("an invitation finishes with the provider, which then signs in", async ({
   await dialog.getByRole("button", { name: "Close" }).click();
 
   // Sign out, and in again with the button, from the keyboard.
+  await openMenu(page);
   await page.getByRole("button", { name: "Sign out" }).click();
   const button = page.getByRole("button", { name: "Sign in with Fake SSO" });
   await button.focus();
@@ -65,9 +69,11 @@ test("a password user links an account, and unlinks it", async ({ page }) => {
   await page.getByLabel("New password").fill("a good password");
   await page.getByLabel("The same password again").fill("a good password");
   await page.getByRole("button", { name: "Set password and sign in" }).click();
+  await openMenu(page);
   await expect(linkedLink(page)).toBeVisible();
 
   // Not linked yet: the provider's sign-in is refused, and says why.
+  await openMenu(page);
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.getByRole("button", { name: "Sign in with Fake SSO" }).click();
   await atProvider(page, user.name);
@@ -83,6 +89,7 @@ test("a password user links an account, and unlinks it", async ({ page }) => {
   await page.getByLabel("User name").fill(user.name);
   await page.getByLabel("Password").fill("a good password");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await openMenu(page);
   await linkedLink(page).click();
   let dialog = page.getByRole("dialog", { name: "Linked accounts" });
   await expect(
@@ -99,12 +106,14 @@ test("a password user links an account, and unlinks it", async ({ page }) => {
   await dialog.getByRole("button", { name: "Close" }).click();
 
   // Now it signs in.
+  await openMenu(page);
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.getByRole("button", { name: "Sign in with Fake SSO" }).click();
   await atProvider(page, user.name);
   await expect(page.getByText(user.name, { exact: true })).toBeVisible();
 
   // Unlink it (the password is still there).
+  await openMenu(page);
   await linkedLink(page).click();
   dialog = page.getByRole("dialog", { name: "Linked accounts" });
   page.once("dialog", (d) => d.accept());
@@ -126,6 +135,7 @@ test("signing in with GitHub makes a new user", async ({ page }) => {
   await page.getByRole("button", { name: "Continue" }).click();
   // Named after the GitHub login; the account is linked.
   await expect(page.getByText(`${name} Hub`, { exact: true })).toBeVisible();
+  await openMenu(page);
   await linkedLink(page).click();
   const dialog = page.getByRole("dialog", { name: "Linked accounts" });
   await expect(dialog.getByText(`(${name}@example.org)`)).toBeVisible();

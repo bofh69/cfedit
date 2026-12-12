@@ -19,6 +19,8 @@
   import { isLicenceFile } from "./licensefile";
   import IconButton from "./IconButton.svelte";
   import MapEditor from "./MapEditor.svelte";
+  import PaneTab from "./PaneTab.svelte";
+  import { panes } from "./panes.svelte";
   import CodeEditor from "./CodeEditor.svelte";
   import {
     checkCopy,
@@ -458,6 +460,27 @@
     }
   }
 
+  /** Errors the checks found in the saved version. */
+  const checkErrors = $derived(
+    report?.problems.filter((p) => p.level === "error").length ?? 0,
+  );
+
+  let saveDialog: HTMLDialogElement | undefined = $state();
+  let saveOpen = $state(false);
+
+  /** Opens the dialog that saves a version, with a message. */
+  function openSave() {
+    if (locked || viewing !== null) return;
+    error = null;
+    saveOpen = true;
+    saveDialog?.showModal();
+  }
+
+  async function saveFromDialog() {
+    await save();
+    if (!error) saveDialog?.close();
+  }
+
   function save() {
     if (!detail?.current || !dirty || busy || locked) return;
     const current = detail.current.number;
@@ -697,60 +720,107 @@
 
 <svelte:window {onkeydown} />
 
+{#snippet copyTools()}
+  <span class="copytools">
+    {#if isMap || formKind}
+      <div
+        class="modes"
+        role="group"
+        aria-label={locked ? "Show as" : "Edit as"}
+        use:listKeys={{ grid: true }}
+      >
+        <button
+          aria-pressed={mode === "map"}
+          onclick={() => (mode = "map")}
+          title="Ctrl+E switches"
+        >
+          {isMap ? "Map" : "Form"}
+        </button>
+        <button
+          aria-pressed={mode === "text"}
+          onclick={() => (mode = "text")}
+          title="Ctrl+E switches"
+        >
+          Text
+        </button>
+      </div>
+    {/if}
+    {#if !locked}
+      <IconButton
+        icon="save"
+        label="Save a version…"
+        shortcut="Ctrl+S"
+        hint={dirty
+          ? "Save your changes as a new version, with a message if you like. Ctrl+S saves at once."
+          : "Nothing to save: all changes are saved."}
+        tip="end"
+        badge={dirty || undefined}
+        disabled={busy || viewing !== null}
+        onclick={openSave}
+      />
+      <span class="muted savestate" aria-live="polite">
+        {dirty ? "Unsaved changes" : "All changes saved"}
+      </span>
+    {/if}
+    {#if checkErrors}
+      <button
+        class="link checks"
+        onclick={() => panes.reveal("bottom", "copy")}
+        title="The checks of the saved version found errors"
+      >
+        Checks: {checkErrors} error{checkErrors === 1 ? "" : "s"}
+      </button>
+    {/if}
+  </span>
+{/snippet}
+
+<dialog
+  class="savedlg"
+  bind:this={saveDialog}
+  aria-labelledby={`save-title-${id}`}
+  onclose={() => (saveOpen = false)}
+>
+  <form
+    onsubmit={(e) => {
+      e.preventDefault();
+      void saveFromDialog();
+    }}
+  >
+    <h2 id={`save-title-${id}`}>Save a version</h2>
+    <p class="muted">
+      {#if dirty}
+        Your edits become version {(detail?.current?.number ?? 0) + 1}.
+      {:else}
+        There is nothing to save.
+      {/if}
+      {#if isMap && mapProblems.length}
+        The map has {summaryOf(mapProblems)} (F8 goes to them).
+      {/if}
+    </p>
+    <label>
+      What did you change? (optional)
+      <input
+        type="text"
+        bind:value={message}
+        disabled={busy}
+        aria-label="Version message"
+      />
+    </label>
+    {#if error && saveOpen}<p class="error" role="alert">{error}</p>{/if}
+    <div class="buttons">
+      <button class="primary" type="submit" disabled={!dirty || busy}>
+        Save version
+      </button>
+      <button type="button" onclick={() => saveDialog?.close()}>Cancel</button>
+    </div>
+  </form>
+</dialog>
+
 {#if !detail || loading}
   {#if error}<p class="error">{error}</p>{:else}<p class="muted">
       Loading…
     </p>{/if}
 {:else}
-  <div class="title">
-    <h2>{detail.path}</h2>
-    <span class="badge">private copy</span>
-    {#if detail.origin_commit}
-      <a href={`#file=${encodeURIComponent(detail.moved_from ?? detail.path)}`}>
-        view in git
-      </a>
-    {/if}
-    {#if !locked && !detail.request}
-      <button
-        class="link"
-        disabled={busy || dirty}
-        title={dirty ? "Save your changes first" : undefined}
-        onclick={() => (moving = true)}
-      >
-        Move or rename…
-      </button>
-    {/if}
-    {#if detail.current}
-      <button
-        class="link"
-        disabled={busy || dirty}
-        title={dirty ? "Save your changes first" : undefined}
-        onclick={() => (duplicating = true)}
-      >
-        Copy to a new file…
-      </button>
-    {/if}
-    {#if isMap && mapInfo}
-      <span class="mapinfo">
-        <strong>{mapInfo.name ?? "(unnamed map)"}</strong>
-        <span class="muted">
-          {mapInfo.width} × {mapInfo.height}, {mapInfo.objects} objects
-        </span>
-      </span>
-    {/if}
-  </div>
-  <p class="muted">
-    {#if detail.origin_commit}
-      Started from <code>
-        {detail.origin_commit.slice(0, 9)}
-      </code>{#if detail.moved_from}
-        as <code>{detail.moved_from}</code>, which is deleted when this is
-        committed{/if}.
-    {:else}
-      New file.
-    {/if}
-    Current version {detail.current?.number}.
-  </p>
   {#if moved}
     <p class="ok" role="status">
       {moved}
@@ -875,61 +945,8 @@
         The map has {summaryOf(mapProblems)} (F8 goes to them).
       </p>
     {/if}
-  {:else}
-    <div class="savebar">
-      <input
-        type="text"
-        placeholder="What did you change? (optional)"
-        bind:value={message}
-        disabled={busy || viewing !== null}
-        aria-label="Version message"
-      />
-      <button
-        class="primary"
-        onclick={save}
-        disabled={!dirty || busy || viewing !== null}
-      >
-        Save version
-      </button>
-      <span class="muted" aria-live="polite">
-        {dirty
-          ? "Unsaved changes (Ctrl+S saves)"
-          : "All changes saved"}{#if isMap && mapProblems.length}
-          · the map has {summaryOf(mapProblems)} (F8 goes to them){/if}
-      </span>
-    </div>
   {/if}
   {#if error}<p class="error">{error}</p>{/if}
-  {#if report && report.problems.length}
-    {@const errors = report.problems.filter((p) => p.level === "error").length}
-    {@const warnings = report.problems.length - errors}
-    <details class="report" open={errors > 0}>
-      <summary>
-        Checks of version {report.version}:
-        {[
-          errors ? `${errors} error${errors > 1 ? "s" : ""}` : "",
-          warnings ? `${warnings} warning${warnings > 1 ? "s" : ""}` : "",
-        ]
-          .filter(Boolean)
-          .join(", ")}
-      </summary>
-      <ul aria-label="Problems in the saved version">
-        {#each report.problems as p, i (i)}
-          <li class={p.level}>
-            {#if p.line}
-              <button class="link" onclick={() => showLine(p.line!)}>
-                line {p.line}
-              </button>:
-            {/if}
-            {p.message}
-          </li>
-        {/each}
-      </ul>
-    </details>
-  {:else if report}
-    <p class="muted small">Version {report.version} passes the checks.</p>
-  {/if}
-
   {#if viewing}
     <p class="viewing">
       Looking at version {viewing.number} (read-only).
@@ -942,36 +959,39 @@
     </p>
   {/if}
 
-  {#if isMap || formKind}
-    <div
-      class="modes"
-      role="group"
-      aria-label={locked ? "Show as" : "Edit as"}
-      use:listKeys={{ grid: true }}
-    >
-      <button
-        aria-pressed={mode === "map"}
-        onclick={() => (mode = "map")}
-        title="Ctrl+E switches"
-      >
-        {isMap ? "Map" : "Form"}
-      </button>
-      <button
-        aria-pressed={mode === "text"}
-        onclick={() => (mode = "text")}
-        title="Ctrl+E switches"
-      >
-        Text
-      </button>
+  {#if !(isMap && mode === "map" && viewing === null && !locked)}
+    <div class="edbar" role="toolbar" aria-label="Editing tools">
+      {#if formShown}
+        <IconButton
+          icon="undo"
+          label="Undo"
+          shortcut="Ctrl+Z"
+          hint="Undo the last change made in the form"
+          disabled={formUndo.length === 0}
+          onclick={formUndoStep}
+        />
+        <IconButton
+          icon="redo"
+          label="Redo"
+          shortcut="Ctrl+Y"
+          hint="Redo what was undone"
+          disabled={formRedo.length === 0}
+          onclick={formRedoStep}
+        />
+      {/if}
+      {@render copyTools()}
     </div>
   {/if}
 
   {#if isMap}
     <!-- Kept mounted while hidden (behind the Text tab, or while an old
          version is shown) so its undo history survives. -->
-    <div hidden={mode !== "map" || viewing !== null}>
+    <div class="mapwrap" hidden={mode !== "map" || viewing !== null}>
       <MapEditor
         {text}
+        tools={locked || mode !== "map" || viewing !== null
+          ? undefined
+          : copyTools}
         {index}
         readonly={locked}
         active={mode === "map" && viewing === null}
@@ -992,36 +1012,18 @@
     </div>
     {#if viewing && mode === "map"}
       {#key viewing.number}
-        <MapEditor
-          text={viewing.text}
-          {index}
-          readonly
-          active
-          path={detail.path}
-          onopen={openMap}
-        />
+        <div class="mapwrap">
+          <MapEditor
+            text={viewing.text}
+            {index}
+            readonly
+            active
+            path={detail.path}
+            onopen={openMap}
+          />
+        </div>
       {/key}
     {/if}
-  {/if}
-  {#if formShown}
-    <div class="formbar">
-      <IconButton
-        icon="undo"
-        label="Undo"
-        shortcut="Ctrl+Z"
-        hint="Undo the last change made in the form"
-        disabled={formUndo.length === 0}
-        onclick={formUndoStep}
-      />
-      <IconButton
-        icon="redo"
-        label="Redo"
-        shortcut="Ctrl+Y"
-        hint="Redo what was undone"
-        disabled={formRedo.length === 0}
-        onclick={formRedoStep}
-      />
-    </div>
   {/if}
   {#if formKind && !isMap && mode === "map"}
     {#if formKind === "arch"}
@@ -1115,146 +1117,6 @@
     {/key}
   {/if}
 
-  <h3>Versions</h3>
-  <table use:tableKeys>
-    <tbody>
-      {#each detail.versions as v (v.number)}
-        <tr class:current={v.number === detail.current?.number}>
-          <td>{v.number}</td>
-          <td>{v.created_at.slice(0, 16).replace("T", " ")}</td>
-          <td>{v.message || "—"}</td>
-          <td>{v.size} bytes</td>
-          <td>
-            {#if v.number === detail.current?.number}
-              <span class="muted">current</span>
-            {:else}
-              <button
-                class="link"
-                onclick={() => view(v.number)}
-                disabled={busy}
-              >
-                View
-              </button>
-              {#if !locked}
-                <button
-                  class="link"
-                  onclick={() => restore(v.number)}
-                  disabled={busy}
-                >
-                  Restore
-                </button>
-              {/if}
-            {/if}
-          </td>
-        </tr>
-      {/each}
-    </tbody>
-  </table>
-
-  {#if !detail.request && !locked}
-    <h3>Review</h3>
-    {#if submitting}
-      {#if impactChecked}
-        <ImpactView
-          {id}
-          copies={along}
-          version={commitFiles.join(",")}
-          {index}
-          bind:breaking
-        />
-      {/if}
-      <form
-        class="submit"
-        onsubmit={(e) => {
-          e.preventDefault();
-          void submitForReview();
-        }}
-      >
-        <label>
-          Title
-          <input
-            type="text"
-            bind:value={requestTitle}
-            maxlength="200"
-            placeholder={`${detail.origin_commit ? "Change" : "Add"} ${detail.path}`}
-          />
-        </label>
-        <label>
-          What changed, and why
-          <textarea bind:value={requestDescription} rows="3"></textarea>
-        </label>
-        {#if others.length}
-          <fieldset class="along">
-            <legend>
-              With your other copies (committed together, such as a map and the
-              arches it needs)
-            </legend>
-            {#each others as c (c.id)}
-              <label>
-                <input type="checkbox" bind:group={along} value={c.id} />
-                <code>{c.path}</code>
-              </label>
-            {/each}
-          </fieldset>
-        {/if}
-        {#if report?.problems.some((p) => p.level === "error")}
-          <p class="muted">
-            The checks found errors in this version: it can be reviewed, but not
-            approved until they are fixed.
-          </p>
-        {/if}
-        {#if changedUpstream}
-          <p class="muted">
-            The file has changed in git: bring in those changes before it can be
-            approved.
-          </p>
-        {/if}
-        {#if detail.can_commit && (needsReason || breaking > 0)}
-          <label>
-            Why commit it although it breaks other files
-            <textarea bind:value={breaksReason} rows="2"></textarea>
-          </label>
-        {/if}
-        <div class="buttons">
-          <button class="primary" type="submit" disabled={busy || dirty}>
-            Submit version {detail.current?.number} for review
-          </button>
-          {#if detail.can_commit}
-            <button
-              type="button"
-              disabled={busy ||
-                dirty ||
-                ((needsReason || breaking > 0) && !breaksReason.trim())}
-              title="Review is optional for this file: commit it to git now"
-              onclick={() => submitForReview(true)}
-            >
-              Commit without review
-            </button>
-          {/if}
-          <button type="button" onclick={() => (submitting = false)}>
-            Cancel
-          </button>
-          {#if dirty}<span class="muted">Save your changes first.</span>{/if}
-        </div>
-      </form>
-    {:else}
-      <p>
-        <button onclick={() => (submitting = true)} disabled={busy}>
-          Submit for review…
-        </button>
-        <span class="muted">
-          A reviewer looks at the changes; once approved they go into git.
-          {#if detail.can_commit}Review is optional for this file: you may also
-            commit it yourself.{/if}
-        </span>
-      </p>
-    {/if}
-  {/if}
-
-  {#if detail.current}
-    <TestServer overlay={{ kind: "copy", id }} unsaved={dirty} />
-  {/if}
-
   {#if duplicating}
     <DuplicateDialog
       path={detail.path}
@@ -1286,16 +1148,238 @@
     />
   {/if}
 
-  <p>
-    <button
-      class="danger"
-      onclick={discard}
-      disabled={busy || detail.request !== null}
-      title={detail.request ? "Withdraw its review request first" : undefined}
-    >
-      Discard this copy
-    </button>
-  </p>
+  <PaneTab side="bottom" id="copy" label="Copy" order={0}>
+    <div class="title">
+      <span class="badge">private copy</span>
+      {#if detail.origin_commit}
+        <a
+          href={`#file=${encodeURIComponent(detail.moved_from ?? detail.path)}`}
+        >
+          view in git
+        </a>
+      {/if}
+      {#if !locked && !detail.request}
+        <button
+          class="link"
+          disabled={busy || dirty}
+          title={dirty ? "Save your changes first" : undefined}
+          onclick={() => (moving = true)}
+        >
+          Move or rename…
+        </button>
+      {/if}
+      {#if detail.current}
+        <button
+          class="link"
+          disabled={busy || dirty}
+          title={dirty ? "Save your changes first" : undefined}
+          onclick={() => (duplicating = true)}
+        >
+          Copy to a new file…
+        </button>
+      {/if}
+      <button
+        class="danger"
+        onclick={discard}
+        disabled={busy || detail.request !== null}
+        title={detail.request ? "Withdraw its review request first" : undefined}
+      >
+        Discard this copy
+      </button>
+      {#if isMap && mapInfo}
+        <span class="mapinfo">
+          <strong>{mapInfo.name ?? "(unnamed map)"}</strong>
+          <span class="muted">
+            {mapInfo.width} × {mapInfo.height}, {mapInfo.objects} objects
+          </span>
+        </span>
+      {/if}
+    </div>
+    <p class="muted">
+      {#if detail.origin_commit}
+        Started from <code>
+          {detail.origin_commit.slice(0, 9)}
+        </code>{#if detail.moved_from}
+          as <code>{detail.moved_from}</code>, which is deleted when this is
+          committed{/if}.
+      {:else}
+        New file.
+      {/if}
+      Current version {detail.current?.number}.
+    </p>
+    {#if report && report.problems.length}
+      {@const errors = report.problems.filter(
+        (p) => p.level === "error",
+      ).length}
+      {@const warnings = report.problems.length - errors}
+      <details class="report" open={errors > 0}>
+        <summary>
+          Checks of version {report.version}:
+          {[
+            errors ? `${errors} error${errors > 1 ? "s" : ""}` : "",
+            warnings ? `${warnings} warning${warnings > 1 ? "s" : ""}` : "",
+          ]
+            .filter(Boolean)
+            .join(", ")}
+        </summary>
+        <ul aria-label="Problems in the saved version">
+          {#each report.problems as p, i (i)}
+            <li class={p.level}>
+              {#if p.line}
+                <button class="link" onclick={() => showLine(p.line!)}>
+                  line {p.line}
+                </button>:
+              {/if}
+              {p.message}
+            </li>
+          {/each}
+        </ul>
+      </details>
+    {:else if report}
+      <p class="muted small">Version {report.version} passes the checks.</p>
+    {/if}
+  </PaneTab>
+  <PaneTab side="bottom" id="versions" label="Versions" order={1}>
+    <table use:tableKeys>
+      <tbody>
+        {#each detail.versions as v (v.number)}
+          <tr class:current={v.number === detail.current?.number}>
+            <td>{v.number}</td>
+            <td>{v.created_at.slice(0, 16).replace("T", " ")}</td>
+            <td>{v.message || "—"}</td>
+            <td>{v.size} bytes</td>
+            <td>
+              {#if v.number === detail.current?.number}
+                <span class="muted">current</span>
+              {:else}
+                <button
+                  class="link"
+                  onclick={() => view(v.number)}
+                  disabled={busy}
+                >
+                  View
+                </button>
+                {#if !locked}
+                  <button
+                    class="link"
+                    onclick={() => restore(v.number)}
+                    disabled={busy}
+                  >
+                    Restore
+                  </button>
+                {/if}
+              {/if}
+            </td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  </PaneTab>
+  {#if !detail.request && !locked}
+    <PaneTab side="bottom" id="review" label="Review" order={2}>
+      {#if submitting}
+        {#if impactChecked}
+          <ImpactView
+            {id}
+            copies={along}
+            version={commitFiles.join(",")}
+            {index}
+            bind:breaking
+          />
+        {/if}
+        <form
+          class="submit"
+          onsubmit={(e) => {
+            e.preventDefault();
+            void submitForReview();
+          }}
+        >
+          <label>
+            Title
+            <input
+              type="text"
+              bind:value={requestTitle}
+              maxlength="200"
+              placeholder={`${detail.origin_commit ? "Change" : "Add"} ${detail.path}`}
+            />
+          </label>
+          <label>
+            What changed, and why
+            <textarea bind:value={requestDescription} rows="3"></textarea>
+          </label>
+          {#if others.length}
+            <fieldset class="along">
+              <legend>
+                With your other copies (committed together, such as a map and
+                the arches it needs)
+              </legend>
+              {#each others as c (c.id)}
+                <label>
+                  <input type="checkbox" bind:group={along} value={c.id} />
+                  <code>{c.path}</code>
+                </label>
+              {/each}
+            </fieldset>
+          {/if}
+          {#if report?.problems.some((p) => p.level === "error")}
+            <p class="muted">
+              The checks found errors in this version: it can be reviewed, but
+              not approved until they are fixed.
+            </p>
+          {/if}
+          {#if changedUpstream}
+            <p class="muted">
+              The file has changed in git: bring in those changes before it can
+              be approved.
+            </p>
+          {/if}
+          {#if detail.can_commit && (needsReason || breaking > 0)}
+            <label>
+              Why commit it although it breaks other files
+              <textarea bind:value={breaksReason} rows="2"></textarea>
+            </label>
+          {/if}
+          <div class="buttons">
+            <button class="primary" type="submit" disabled={busy || dirty}>
+              Submit version {detail.current?.number} for review
+            </button>
+            {#if detail.can_commit}
+              <button
+                type="button"
+                disabled={busy ||
+                  dirty ||
+                  ((needsReason || breaking > 0) && !breaksReason.trim())}
+                title="Review is optional for this file: commit it to git now"
+                onclick={() => submitForReview(true)}
+              >
+                Commit without review
+              </button>
+            {/if}
+            <button type="button" onclick={() => (submitting = false)}>
+              Cancel
+            </button>
+            {#if dirty}<span class="muted">Save your changes first.</span>{/if}
+          </div>
+        </form>
+      {:else}
+        <p>
+          <button onclick={() => (submitting = true)} disabled={busy}>
+            Submit for review…
+          </button>
+          <span class="muted">
+            A reviewer looks at the changes; once approved they go into git.
+            {#if detail.can_commit}Review is optional for this file: you may
+              also commit it yourself.{/if}
+          </span>
+        </p>
+      {/if}
+    </PaneTab>
+  {/if}
+  {#if detail.current}
+    <PaneTab side="bottom" id="server" label="Test server" order={3}>
+      <TestServer overlay={{ kind: "copy", id }} unsaved={dirty} />
+    </PaneTab>
+  {/if}
 {/if}
 
 <style>
@@ -1345,14 +1429,8 @@
     gap: 12px;
     flex-wrap: wrap;
   }
-  h2 {
-    font-size: 16px;
-    font-family: ui-monospace, monospace;
-    margin-bottom: 4px;
-  }
-  h3 {
-    font-size: 14px;
-    margin-top: 24px;
+  .title + p {
+    margin: 6px 0;
   }
   .mapinfo {
     display: inline-flex;
@@ -1366,21 +1444,6 @@
     background: var(--accent);
     color: white;
   }
-  .savebar {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-    flex-wrap: wrap;
-    margin: 8px 0;
-  }
-  .savebar input {
-    flex: 1;
-    min-width: 200px;
-    padding: 6px 8px;
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    background: var(--bg);
-  }
   table {
     border-collapse: collapse;
   }
@@ -1390,26 +1453,86 @@
   tr.current {
     font-weight: 600;
   }
-  .formbar {
+  .edbar {
     display: flex;
     gap: 4px;
-    margin: 0 0 8px;
+    align-items: center;
+    margin: 0 0 6px;
+  }
+  /* Map or text, and saving: at the end of the editor's toolbar. */
+  .copytools {
+    display: inline-flex;
+    gap: 8px;
+    align-items: center;
+    margin-left: auto;
+  }
+  .savestate {
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .checks {
+    color: #c0392b;
+    white-space: nowrap;
   }
   .modes {
     display: flex;
-    gap: 4px;
-    margin: 8px 0;
-    border-bottom: 1px solid var(--border);
+    gap: 2px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    overflow: hidden;
   }
   .modes button {
     border: 0;
     background: none;
-    padding: 6px 14px;
-    border-bottom: 2px solid transparent;
+    padding: 4px 10px;
   }
   .modes button[aria-pressed="true"] {
-    border-bottom-color: var(--accent);
-    font-weight: 600;
+    background: var(--accent);
+    color: white;
+  }
+  /* The map fills what the page leaves. */
+  .mapwrap {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .mapwrap[hidden] {
+    display: none;
+  }
+  .savedlg {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--panel);
+    color: var(--text);
+    width: min(420px, calc(100vw - 32px));
+  }
+  .savedlg form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .savedlg h2 {
+    font-size: 16px;
+    margin: 0;
+  }
+  .savedlg p {
+    margin: 0;
+  }
+  .savedlg label {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .savedlg input {
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+  }
+  .savedlg .buttons {
+    display: flex;
+    gap: 8px;
   }
   .warn-box,
   .error-box {

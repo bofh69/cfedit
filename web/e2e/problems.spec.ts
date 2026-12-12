@@ -5,10 +5,12 @@
 
 import { expect, test } from "@playwright/test";
 import { ACCOUNTS, signInAsAdmin } from "./accounts";
+import { openMenu } from "./layout";
 
 test("administrators have a Problems tab", async ({ page }) => {
   await signInAsAdmin(page);
   await page.goto(ACCOUNTS);
+  await openMenu(page);
   const admin = page.getByRole("button", { name: "Administration" });
   await expect(admin).toBeVisible();
   await expect(admin).toHaveAccessibleName("Administration");

@@ -4,13 +4,58 @@
   // open, click × or the middle button to close it. With the keyboard:
   // Alt+. and Alt+, show the next and previous tab, Alt+W closes the tab
   // in front; on a focused tab, Left, Right, Home and End move between
-  // tabs and Delete closes it.
+  // tabs and Delete closes it. They sit in the menu bar: when there are
+  // more than fit, the arrows at either end (or the mouse wheel) scroll
+  // them.
+  import { tick } from "svelte";
   import { useCommands, type Command } from "./commands.svelte";
+  import IconButton from "./IconButton.svelte";
   import { inDialog } from "./keys";
   import { useShortcuts } from "./shortcuts.svelte";
   import { tabs, type Tab } from "./tabs.svelte";
 
   let bar: HTMLElement | undefined = $state();
+  /** The tabs are scrolled away from that end. */
+  let canLeft = $state(false);
+  let canRight = $state(false);
+  const overflows = $derived(canLeft || canRight);
+
+  function measure() {
+    if (!bar) return;
+    canLeft = bar.scrollLeft > 0;
+    canRight = bar.scrollLeft + bar.clientWidth < bar.scrollWidth - 1;
+  }
+
+  $effect(() => {
+    if (!bar) return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(bar);
+    return () => ro.disconnect();
+  });
+
+  // The tab in front is scrolled into sight, and the arrows follow the
+  // tabs as they come and go.
+  $effect(() => {
+    void tabs.active;
+    void tabs.list.length;
+    void tick().then(() => {
+      bar
+        ?.querySelector(".tab.shown")
+        ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      measure();
+    });
+  });
+
+  function scrollBy(by: number) {
+    bar?.scrollBy({ left: by * Math.max(120, bar.clientWidth * 0.6) });
+  }
+
+  /** The wheel scrolls the tabs sideways. */
+  function onwheel(e: WheelEvent) {
+    if (!bar || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    bar.scrollLeft += e.deltaY;
+    e.preventDefault();
+  }
 
   function label(t: Tab): string {
     const where =
@@ -139,7 +184,16 @@
 
 <svelte:window onkeydown={onwindowkey} />
 
-{#if tabs.list.length > 0}
+<div class="strip">
+  {#if overflows}
+    <IconButton
+      icon="left"
+      label="Scroll the tabs left"
+      flat
+      disabled={!canLeft}
+      onclick={() => scrollBy(-1)}
+    />
+  {/if}
   <!-- The tabs take Left, Right, Home, End and Delete. -->
   <!-- svelte-ignore a11y_interactive_supports_focus -->
   <div
@@ -147,8 +201,11 @@
     role="tablist"
     aria-label="Open files"
     tabindex="-1"
+    hidden={tabs.list.length === 0}
     bind:this={bar}
     onkeydown={onbarkey}
+    onscroll={measure}
+    {onwheel}
   >
     {#each tabs.list as t (t.key)}
       {@const shown = t.key === tabs.active}
@@ -201,23 +258,45 @@
       </div>
     {/each}
   </div>
-{/if}
+  {#if overflows}
+    <IconButton
+      icon="right"
+      label="Scroll the tabs right"
+      flat
+      tip="end"
+      disabled={!canRight}
+      onclick={() => scrollBy(1)}
+    />
+  {/if}
+</div>
 
 <style>
-  /* Across the top of the page, which scrolls under it. */
-  .tabbar {
-    flex: none;
+  /* In the menu bar, between the name and the account. */
+  .strip {
+    flex: 1;
+    min-width: 0;
     display: flex;
+    align-items: flex-end;
+    align-self: stretch;
+  }
+  .strip > :global(.wrap) {
+    align-self: center;
+  }
+  .tabbar {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-self: stretch;
+    align-items: flex-end;
     gap: 2px;
     overflow-x: auto;
-    border-bottom: 1px solid var(--border);
-    padding: 0 24px;
-    scrollbar-width: thin;
+    scrollbar-width: none;
   }
-  @media (max-width: 700px) {
-    .tabbar {
-      padding: 0 16px;
-    }
+  .tabbar[hidden] {
+    display: none;
+  }
+  .tabbar::-webkit-scrollbar {
+    display: none;
   }
   .tab {
     display: flex;
@@ -228,12 +307,12 @@
     border-bottom: 0;
     border-radius: 4px 4px 0 0;
     background: var(--panel);
-    margin-top: 4px;
   }
   .tab.shown {
     background: var(--bg);
-    border-top: 2px solid var(--accent);
+    box-shadow: inset 0 2px 0 var(--accent);
     margin-bottom: -1px;
+    padding-bottom: 1px;
   }
   .tab button {
     border: 0;

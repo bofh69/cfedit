@@ -4,6 +4,7 @@
 // maps/test/narrowdoor-<browser>, whose door leads to its tile 2,0.
 
 import { expect, test, type APIRequestContext } from "@playwright/test";
+import { showPaneTab } from "./layout";
 
 /** Starts a copy of `path`, throwing away any copy left by an earlier run. */
 async function freshCopy(request: APIRequestContext, path: string) {
@@ -41,6 +42,7 @@ test("exits into a map that shrinks are fixed in copies", async ({
   ).toBeVisible();
 
   // Two columns of grass, so the editor asks which to keep: the last two.
+  await showPaneTab(page, "Map properties");
   const width = page.getByRole("textbox", { name: "Map width" });
   await width.fill("2");
   await width.press("Enter");

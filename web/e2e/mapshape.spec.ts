@@ -4,6 +4,7 @@
 // door at 2,2 that is an exit to dest, and no monsters.
 
 import { expect, test } from "@playwright/test";
+import { showPaneTab } from "./layout";
 
 /** The arch lines of the objects on tile (x, y), bottom first. */
 function archesAt(text: string, x: number, y: number): string[] {
@@ -35,6 +36,7 @@ test("a map grows at the left and top, and what is on it moves", async ({
     page.getByRole("application", { name: /^Map maps\/test\// }),
   ).toBeVisible();
 
+  await showPaneTab(page, "Map properties");
   await expect(
     page.getByText("No monsters to suggest a difficulty from."),
   ).toBeVisible();

@@ -101,8 +101,6 @@ the object editor and map properties.
 - [ ] Share the "parse unless this is the text we just produced" logic
       (`lastEmitted`) between the map, arch, face, treasure, dialogue,
       quest, scene and licence editors.
-- [ ] Use `Splitter.svelte` for the file panel in `App.svelte` too (it
-      already shares `resize.ts` with it).
 - [ ] Add helpers for the `"x,y"` tile keys, which are built many
       times and parsed in many files (`contentfill.ts`
       already has a `tileKey` for something else).

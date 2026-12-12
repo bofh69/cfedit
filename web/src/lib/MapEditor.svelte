@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import { tick } from "svelte";
+  import { tick, type Snippet } from "svelte";
   import type { Clip } from "./editor";
   import type { MapInfo, MapView } from "./api";
   /** Copied objects, shared by every map editor in the page. */
@@ -25,7 +25,8 @@
   import HistoryPanel from "./HistoryPanel.svelte";
   import TileStack from "./TileStack.svelte";
   import ShrinkDialog from "./ShrinkDialog.svelte";
-  import Splitter from "./Splitter.svelte";
+  import PaneTab from "./PaneTab.svelte";
+  import { panes } from "./panes.svelte";
   import { inDialog, inField, onButton } from "./keys";
   import { useShortcuts } from "./shortcuts.svelte";
   import { useCommands, type Command } from "./commands.svelte";
@@ -185,6 +186,7 @@
     onchange,
     onproblems,
     oninfo,
+    tools,
   }: {
     text: string;
     index: ArchIndex | null;
@@ -210,6 +212,8 @@
     onproblems?: (problems: Problem[]) => void;
     /** Called with the map's name, size and object count when they change. */
     oninfo?: (info: MapInfo) => void;
+    /** More at the end of the toolbar: the copy's saving, say. */
+    tools?: Snippet;
   } = $props();
   const tab = tabContext();
   /** Shown, and in the tab in front: only then do its keys work. */
@@ -494,8 +498,6 @@
   );
   /** What moving a one-tile selection moves: the chosen objects, if any. */
   const movingOnly = $derived(tile && chosen.size > 0 ? chosen : undefined);
-  /** The panel beside the map; the splitter sets and keeps it. */
-  let panelWidth = $state<number | undefined>(undefined);
   let hoverTile = $state<{ x: number; y: number } | null>(null);
   /**
    * The keyboard's tile cursor, where Space and Enter use the tool; shown
@@ -506,14 +508,26 @@
   let spaceDown = false;
   let canvasRef: ReturnType<typeof MapCanvas> | undefined = $state();
   let mapPane: HTMLDivElement | undefined = $state();
-  let panelEl: HTMLElement | undefined = $state();
 
   /**
-   * Jumps from the map to a part of the panel: A the brushes (their
+   * Jumps from the map to a tab of the right pane: A the brushes (their
    * search), T the tile list, O the object's fields, P the map's.
    */
   function jump(key: string): boolean {
-    const q = (sel: string) => panelEl?.querySelector<HTMLElement>(sel);
+    const to = { a: "brushes", t: "tile", o: "tile", p: "map" }[key];
+    if (!to) return false;
+    panes.reveal("right", to);
+    void tick().then(() => focusIn(key));
+    return true;
+  }
+
+  function focusIn(key: string) {
+    // The tab in front of the right pane, which is this editor's.
+    const box = panes.targets.right?.querySelector<HTMLElement>(
+      ":scope > .panetab:not([hidden])",
+    );
+    const q = (sel: string) =>
+      box?.querySelector<HTMLElement>(sel) ?? undefined;
     const el =
       key === "a"
         ? (q('.brushes input[type="search"]') ??
@@ -965,6 +979,8 @@
   // ── Find, replace and mass change ─────────────────────────────────
   let findPanel: FindPanel | undefined = $state();
   const openFind = () => findPanel?.open();
+  /** Find opens in its tab of the right pane. */
+  const revealFind = () => panes.reveal("right", "find");
   const stepFound = (by: 1 | -1) => findPanel?.step(by);
 
   /** What the brush replaces found objects with, or why it cannot. */
@@ -2918,6 +2934,7 @@
       onreroll={reroll}
       onturnprefab={(t) => (prefabTurns = [...prefabTurns, t])}
       onmap={() => canvasRef?.focusMap(true)}
+      extra={tools}
     />
   {/if}
   {#if !readonly && typesInUse}
@@ -2972,6 +2989,7 @@
         inspector={false}
         heading={false}
         controls={false}
+        fill
         settings="edit"
         {path}
         {focus}
@@ -2998,16 +3016,14 @@
         }}
       />
     </div>
-    <Splitter
-      key="cfedit.editorPanelWidth"
-      bind:width={panelWidth}
-      initial={300}
-      min={220}
-      max={() => Math.max(220, window.innerWidth * 0.6)}
+    <PaneTab
       side="right"
-      label="Resize the panel beside the map"
-    />
-    <aside style:width="{panelWidth}px" bind:this={panelEl}>
+      id="find"
+      label="Find"
+      icon="search"
+      order={0}
+      {shown}
+    >
       <FindPanel
         bind:this={findPanel}
         objects={view?.objects ?? null}
@@ -3018,9 +3034,19 @@
         ongo={showProblem}
         onflash={flash}
         onclose={() => canvasRef?.focusMap()}
+        onopen={revealFind}
         onreplace={replaceAll}
         onset={setOnFound}
       />
+    </PaneTab>
+    <PaneTab
+      side="right"
+      id="brushes"
+      label="Brushes"
+      icon="paint"
+      order={1}
+      shown={shown && !readonly}
+    >
       {#if !readonly}
         <section class="brushes">
           <BrushPanel
@@ -3032,7 +3058,16 @@
           />
         </section>
       {/if}
+    </PaneTab>
 
+    <PaneTab
+      side="right"
+      id="problems"
+      label="Problems"
+      icon="problems"
+      order={3}
+      {shown}
+    >
       <ProblemList
         {problems}
         summary={problemSummary}
@@ -3041,7 +3076,9 @@
           showProblem(p);
         }}
       />
+    </PaneTab>
 
+    <PaneTab side="right" id="tile" label="Tile" icon="tile" order={2} {shown}>
       <section class="tiles">
         <h3
           ondragover={dragOver}
@@ -3169,27 +3206,6 @@
           {/if}
         {/if}
       </section>
-
-      {#if view}
-        <section class="overview">
-          <MapOverview
-            map={view}
-            {index}
-            {path}
-            selected={selectedIndex}
-            onshow={showProblem}
-            onfollow={onopen &&
-              ((exit) =>
-                onopen(
-                  exit.path,
-                  exit.x !== undefined
-                    ? { x: exit.x, y: exit.y ?? 0 }
-                    : undefined,
-                ))}
-          />
-        </section>
-      {/if}
-
       {#if selectedObject && target}
         <ObjectPanel
           object={selectedObject}
@@ -3224,7 +3240,45 @@
           />
         </ObjectPanel>
       {/if}
+    </PaneTab>
 
+    <PaneTab
+      side="right"
+      id="overview"
+      label="Overview"
+      icon="overview"
+      order={4}
+      {shown}
+    >
+      {#if view}
+        <section class="overview">
+          <MapOverview
+            map={view}
+            {index}
+            {path}
+            selected={selectedIndex}
+            onshow={showProblem}
+            onfollow={onopen &&
+              ((exit) =>
+                onopen(
+                  exit.path,
+                  exit.x !== undefined
+                    ? { x: exit.x, y: exit.y ?? 0 }
+                    : undefined,
+                ))}
+          />
+        </section>
+      {/if}
+    </PaneTab>
+
+    <PaneTab
+      side="right"
+      id="map"
+      label="Map properties"
+      icon="map"
+      order={5}
+      {shown}
+    >
       <MapProperties
         {doc}
         {view}
@@ -3236,7 +3290,16 @@
         onreshape={reshape}
         onsetblock={setBlock}
       />
+    </PaneTab>
 
+    <PaneTab
+      side="right"
+      id="history"
+      label="History"
+      icon="history"
+      order={6}
+      shown={shown && !readonly}
+    >
       {#if !readonly}
         <HistoryPanel
           undo={history.undoList}
@@ -3244,20 +3307,23 @@
           ongo={travel}
         />
       {/if}
-    </aside>
+    </PaneTab>
   </div>
 {/if}
 
 <style>
+  /* The map fills the place left under the toolbars. */
   .layout {
+    flex: 1;
+    min-height: 0;
     display: flex;
-    gap: 8px;
-    align-items: flex-start;
   }
   .canvas {
     flex: 1;
     min-width: 0;
     position: relative;
+    display: flex;
+    flex-direction: column;
   }
   /* Messages sit at the bottom of the window, over whatever is there, so
      they are seen wherever the page is scrolled and nothing moves. */
@@ -3315,17 +3381,8 @@
       animation: none;
     }
   }
-  aside {
-    flex: none;
-    min-width: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 12px;
-  }
   section {
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 8px;
+    margin-bottom: 12px;
   }
   h3 {
     margin: 0 0 6px;
@@ -3359,13 +3416,5 @@
   }
   .error {
     color: #c0392b;
-  }
-  @media (max-width: 900px) {
-    .layout {
-      flex-direction: column;
-    }
-    aside {
-      width: 100%;
-    }
   }
 </style>

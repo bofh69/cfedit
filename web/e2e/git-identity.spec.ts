@@ -3,6 +3,7 @@
 
 import { expect, test } from "@playwright/test";
 import { ACCOUNTS, adminApi, invite } from "./accounts";
+import { openMenu } from "./layout";
 
 test("a user sets their git name and e-mail", async ({ page }) => {
   const admin = await adminApi();
@@ -13,6 +14,7 @@ test("a user sets their git name and e-mail", async ({ page }) => {
   expect(res.ok(), await res.text()).toBe(true);
   await page.goto(ACCOUNTS);
 
+  await openMenu(page);
   await page.getByRole("button", { name: "Git name and e-mail" }).click();
   const dialog = page.getByRole("dialog", { name: "Git name and e-mail" });
   await expect(dialog.getByLabel("Name")).toHaveValue("");
@@ -27,6 +29,7 @@ test("a user sets their git name and e-mail", async ({ page }) => {
   await dialog.getByRole("button", { name: "Close" }).click();
 
   await page.reload();
+  await openMenu(page);
   await page.getByRole("button", { name: "Git name and e-mail" }).click();
   await expect(dialog.getByLabel("Name")).toHaveValue("Gitta Tester");
   await expect(dialog.getByLabel("E-mail")).toHaveValue("gitta@example.org");

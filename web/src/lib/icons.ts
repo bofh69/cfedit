@@ -1,4 +1,4 @@
-// Line icons for the editor's toolbar, drawn on a 24 × 24 grid with
+// Line icons for the toolbars, menu bar and panes, drawn on a 24 × 24 grid with
 // `stroke="currentColor"`, so they follow the text colour and theme.
 
 export const ICONS = {
@@ -15,6 +15,21 @@ export const ICONS = {
   undo: "M9 14L4 9l5-5M4 9h11a5 5 0 010 10h-3",
   redo: "M15 14l5-5-5-5M20 9H9a5 5 0 000 10h3",
   view: "M4 6h9M17 6h3M15 4v4M4 12h3M11 12h9M9 10v4M4 18h11M19 18h1M17 16v4",
+  save: "M5 3h11l3 3v15H5zM8 3v5h7V3M8 21v-7h8v7",
+  search: "M17 10.5a6.5 6.5 0 11-13 0 6.5 6.5 0 0113 0zM15.5 15.5L20 20",
+  tile: "M4 4h16v16H4zM4 12h16M12 4v16",
+  problems: "M12 3L2 20h20zM12 9v5M12 17v.5",
+  overview: "M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1",
+  map: "M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14",
+  history: "M12 7v5l3 2M4 12a8 8 0 102.3-5.6M4 3v4h4",
+  bell: "M6 16v-5a6 6 0 0112 0v5l2 2H4zM10 20a2 2 0 004 0",
+  keyboard: "M3 6h18v12H3zM7 10h1M11 10h1M15 10h1M7 14h10",
+  command:
+    "M9 9V6a3 3 0 10-3 3h12a3 3 0 10-3-3v12a3 3 0 103-3H6a3 3 0 103 3V9z",
+  newfile: "M6 3h8l4 4v14H6zM14 3v4h4M12 11v6M9 14h6",
+  menu: "M4 6h16M4 12h16M4 18h16",
+  left: "M15 5l-7 7 7 7",
+  right: "M9 5l7 7-7 7",
 } as const;
 
 export type IconName = keyof typeof ICONS;

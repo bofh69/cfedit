@@ -2,6 +2,7 @@
   // The map editor's toolbar: the tools and the settings of the one in
   // use, undo and redo, the view menu, and the brush drawn with. Under it,
   // one line with the tile pointed at and how to use the tool.
+  import type { Snippet } from "svelte";
   import type { Brush } from "./brush";
   import type { EraseMode, FillLayer } from "./editor";
   import IconButton from "./IconButton.svelte";
@@ -38,6 +39,7 @@
     onreroll,
     onturnprefab,
     onmap,
+    extra,
   }: {
     tool: Tool;
     wandMode: WandMode;
@@ -70,6 +72,8 @@
     onturnprefab: (turn: Turn) => void;
     /** Gives the keys back to the map. */
     onmap: () => void;
+    /** More at the end of the bar, such as saving the copy. */
+    extra?: Snippet;
   } = $props();
 
   const KINDS: Record<Exclude<Brush["kind"], "arch">, string> = {
@@ -91,7 +95,8 @@
    */
   function backToMap(e: Event) {
     const t = e.target;
-    if (!pointer || !(t instanceof Element) || t.closest(".menu")) return;
+    if (!pointer || !(t instanceof Element) || t.closest(".menu, .extra"))
+      return;
     pointer = false;
     onmap();
   }
@@ -245,6 +250,9 @@
       <span class="muted">nothing chosen</span>
     {/if}
   </span>
+  {#if extra}
+    <span class="extra">{@render extra()}</span>
+  {/if}
 </div>
 <!-- One line of fixed height, so the map does not jump as the pointer moves. -->
 <p class="hint" title={hint}>
@@ -269,6 +277,11 @@
   }
   .sep {
     width: 12px;
+  }
+  .extra {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
   }
   .current {
     display: inline-flex;

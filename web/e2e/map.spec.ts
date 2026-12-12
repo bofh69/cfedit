@@ -638,9 +638,8 @@ test.describe("map editor", () => {
         ?.path,
     ).toBe("maps/test/dest");
     // The tile it leads to is selected, with its top object.
-    const shown = page.locator(".page:not([hidden])");
     await expect(
-      shown.getByRole("heading", { name: /^Tile 1, 1/ }),
+      page.getByRole("heading", { name: /^Tile 1, 1/ }),
     ).toBeVisible();
   });
 

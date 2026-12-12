@@ -23,7 +23,7 @@ test("a copy is read-only once edit is taken away", async ({ page }) => {
   // With edit, the copy can be saved.
   await page.goto(`${ACCOUNTS}/#copy=${id}`);
   await expect(
-    page.getByRole("button", { name: "Save version" }),
+    page.getByRole("button", { name: "Save a version…" }),
   ).toBeVisible();
 
   const deny = await admin.send("POST", "/api/v1/grants", {
@@ -36,9 +36,9 @@ test("a copy is read-only once edit is taken away", async ({ page }) => {
 
   await page.reload();
   await expect(page.getByText(/no longer have edit access/)).toBeVisible();
-  await expect(page.getByRole("button", { name: "Save version" })).toHaveCount(
-    0,
-  );
+  await expect(
+    page.getByRole("button", { name: "Save a version…" }),
+  ).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Restore" })).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Discard this copy" }),

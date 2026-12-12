@@ -87,6 +87,7 @@
     selection = null,
     ghost = null,
     inspector = true,
+    fill = false,
     heading = true,
     controls = true,
     cursor = "default",
@@ -116,6 +117,8 @@
     ghost?: Rect | null;
     /** Show the built-in tile list on hover. */
     inspector?: boolean;
+    /** As tall as the place it is in (a flex column), not 75% of the window. */
+    fill?: boolean;
     /** Show the map's name and size above it (the page may show them). */
     heading?: boolean;
     /** Show the view menu above the map (the page may show it elsewhere). */
@@ -1556,7 +1559,7 @@
 {#if lost.length > 0}
   <p class="warn">{lost.length} object(s) lie outside the map.</p>
 {/if}
-<div class="layout">
+<div class="layout" class:fill>
   <div class="viewport">
     <div
       class="scroll"
@@ -1798,10 +1801,26 @@
     flex: 1;
     min-width: 0;
   }
+  .layout.fill {
+    flex: 1;
+    min-height: 240px;
+    align-items: stretch;
+  }
+  .fill .viewport {
+    display: flex;
+    flex-direction: column;
+  }
+  .fill .scroll {
+    flex: 1;
+    height: auto;
+  }
   .scroll {
     height: 75vh;
     min-height: 240px;
     overflow: auto;
+    /* Holds what is read out, which would otherwise hang below the map
+       and make the page round it scroll. */
+    position: relative;
     border: 1px solid var(--border);
     /* Hatched beyond the map's edge, so a map smaller than the view
        shows where it ends. */

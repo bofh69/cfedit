@@ -22,8 +22,10 @@
   import { tabs } from "./lib/tabs.svelte";
   import { tick } from "svelte";
   import { go, parseHash, type Route } from "./lib/route";
-  import { clampWidth, dragWidth, keyWidth } from "./lib/resize";
-  import { loadNumber, saveString } from "./lib/storage";
+  import IconButton from "./lib/IconButton.svelte";
+  import Pane from "./lib/Pane.svelte";
+  import PaneTabs from "./lib/PaneTabs.svelte";
+  import { panes } from "./lib/panes.svelte";
 
   // Back from a sign-in provider: put the address back before reading it.
   const oidcResult = takeOidcResult();
@@ -82,28 +84,6 @@
   /** Bumped when review requests change, so their list reloads. */
   let requestsChanged = $state(0);
 
-  // The file panel's width, which the user can drag; kept in the browser.
-  const NAV_DEFAULT = 320;
-  const NAV_MIN = 180;
-  let navWidth = $state(loadNumber("cfedit.navWidth", NAV_DEFAULT, NAV_MIN));
-  let resizing = $state(false);
-
-  function setNavWidth(w: number) {
-    navWidth = clampWidth(w, NAV_MIN, window.innerWidth * 0.7);
-    saveString("cfedit.navWidth", String(navWidth));
-  }
-
-  function startResize(e: PointerEvent) {
-    resizing = dragWidth(e, navWidth, 1, setNavWidth, () => (resizing = false));
-  }
-
-  function resizeKey(e: KeyboardEvent) {
-    const w = keyWidth(e, navWidth, NAV_DEFAULT, 1);
-    if (w === null) return;
-    setNavWidth(w);
-    e.preventDefault();
-  }
-
   /**
    * `/` searches the files; `G` goes to the map on the page (or the page
    * itself), so neither panel is many Tab presses away.
@@ -128,6 +108,7 @@
 
   async function searchFiles() {
     tab = "files";
+    panes.setCollapsed("left", false);
     await tick();
     document
       .querySelector<HTMLElement>('input[aria-label="Search files"]')
@@ -265,150 +246,168 @@
 {:else if !session.me}
   <SignIn error={oidcError} />
 {:else}
-  <div class="app" class:resizing style:--nav-width="{navWidth}px">
-    <header>
+  <div class="app">
+    <header class="menubar">
       <h1>cfedit</h1>
-      <button
-        type="button"
-        class="keys"
-        title="Keyboard shortcuts (?)"
-        onclick={() => shortcuts?.open()}
-      >
-        Shortcuts
-      </button>
+      <TabBar />
+      <div class="tools">
+        <IconButton
+          icon="newfile"
+          flat
+          tip="end"
+          label="New file"
+          hint="Make a new map, arch, image, dialogue, quest, scene or other file"
+          onclick={startNewFile}
+        />
+        <span data-palette-toggle>
+          <IconButton
+            icon="command"
+            flat
+            tip="end"
+            label="Commands"
+            shortcut="Ctrl+K"
+            hint="Search and run commands, files and arches"
+            onclick={() => palette?.toggle()}
+          />
+        </span>
+        <IconButton
+          icon="keyboard"
+          flat
+          tip="end"
+          label="Shortcuts"
+          shortcut="?"
+          hint="The keyboard shortcuts"
+          onclick={() => shortcuts?.open()}
+        />
+      </div>
+      <AccountMenu bind:this={account} />
       <ShortcutsDialog bind:this={shortcuts} />
-      <button
-        type="button"
-        class="keys"
-        title="Search and run commands, files and arches (Ctrl+K)"
-        data-palette-toggle
-        onclick={() => palette?.toggle()}
-      >
-        Commands
-      </button>
-      <button
-        type="button"
-        class="keys"
-        title="Make a new map, arch, image, dialogue, quest, scene or other file"
-        onclick={startNewFile}
-      >
-        New file
-      </button>
       <NewFileDialog
         bind:this={newFile}
         oncreated={() => (copiesChanged += 1)}
       />
-      <AccountMenu bind:this={account} />
       <CommandPalette bind:this={palette} />
     </header>
-    <nav>
-      <div
-        class="tabs"
-        role="group"
-        aria-label="Side panel"
-        use:listKeys={{ grid: true }}
-      >
-        <button aria-pressed={tab === "files"} onclick={() => (tab = "files")}>
-          Files
-        </button>
-        <button
-          aria-pressed={tab === "copies"}
-          onclick={() => (tab = "copies")}
-        >
-          My copies
-        </button>
-        <button
-          aria-pressed={tab === "requests"}
-          onclick={() => (tab = "requests")}
-        >
-          Requests
-        </button>
-      </div>
-      <div class="panel">
-        {#if tab === "files"}
-          <FileList
-            selected={shownRoute.kind === "file" ? shownRoute.path : null}
-            onselect={(path) => go({ kind: "file", path })}
-          />
-        {:else if tab === "copies"}
-          <CopyList
-            selected={shownRoute.kind === "copy" ? shownRoute.id : null}
-            refresh={copiesChanged}
-          />
-        {:else}
-          <RequestList
-            selected={shownRoute.kind === "request" ? shownRoute.id : null}
-            refresh={requestsChanged}
-          />
-        {/if}
-      </div>
-      <!-- A focusable separator is a control (it resizes the panel). -->
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-      <div
-        class="resize"
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Resize the file panel"
-        aria-valuenow={navWidth}
-        tabindex="0"
-        title="Drag to resize; double-click to reset"
-        onpointerdown={startResize}
-        ondblclick={() => setNavWidth(NAV_DEFAULT)}
-        onkeydown={resizeKey}
-      ></div>
-    </nav>
-    <main tabindex="-1">
-      <TabBar />
-      <!-- The page under the tabs scrolls; the tabs stay. -->
-      <div class="pages">
-        <!-- Every open tab's view stays, hidden behind the one in front. -->
-        {#each tabs.list as t (t.key)}
-          <TabPage key={t.key}>
-            <!-- The route is replaced when the tab is gone to again (at a
-                 tile, say): {@const} keeps the same file or copy from
-                 loading anew, which would lose a copy's unsaved edits. -->
-            {#if t.route.kind === "file"}
-              {@const path = t.route.path}
-              {@const at = t.route.at}
-              <FileView
-                {path}
-                {at}
-                tile={t.route.tile}
-                diff={t.route.diff}
-                {index}
+    <div class="body">
+      <Pane side="left" label="the file panel" initial={300} min={160}>
+        <nav>
+          <div
+            class="tabs"
+            role="group"
+            aria-label="Side panel"
+            use:listKeys={{ grid: true }}
+          >
+            <button
+              aria-pressed={tab === "files"}
+              onclick={() => (tab = "files")}
+            >
+              Files
+            </button>
+            <button
+              aria-pressed={tab === "copies"}
+              onclick={() => (tab = "copies")}
+            >
+              My copies
+            </button>
+            <button
+              aria-pressed={tab === "requests"}
+              onclick={() => (tab = "requests")}
+            >
+              Requests
+            </button>
+          </div>
+          <div class="panel">
+            {#if tab === "files"}
+              <FileList
+                selected={shownRoute.kind === "file" ? shownRoute.path : null}
+                onselect={(path) => go({ kind: "file", path })}
               />
-            {:else if t.route.kind === "copy"}
-              {@const id = t.route.id}
-              <CopyEditor
-                {id}
-                tile={t.route.tile}
-                {index}
-                onchange={() => {
-                  copiesChanged++;
-                  requestsChanged++;
-                }}
+            {:else if tab === "copies"}
+              <CopyList
+                selected={shownRoute.kind === "copy" ? shownRoute.id : null}
+                refresh={copiesChanged}
               />
             {:else}
-              {@const id = t.route.id}
-              <RequestView
-                {id}
-                tile={t.route.tile}
-                {index}
-                onchange={() => {
-                  requestsChanged++;
-                  copiesChanged++;
-                }}
+              <RequestList
+                selected={shownRoute.kind === "request" ? shownRoute.id : null}
+                refresh={requestsChanged}
               />
             {/if}
-          </TabPage>
-        {/each}
-        {#if route.kind === "admin"}
-          <AdminView tab={route.tab} />
-        {:else if !tabs.current}
-          <p class="muted">Pick a file on the left.</p>
-        {/if}
+          </div>
+        </nav>
+      </Pane>
+      <div class="center">
+        <main tabindex="-1">
+          <!-- The page scrolls inside the editor's place; the window does not. -->
+          <div class="pages">
+            <!-- Every open tab's view stays, hidden behind the one in front. -->
+            {#each tabs.list as t (t.key)}
+              <TabPage key={t.key}>
+                <!-- The route is replaced when the tab is gone to again (at a
+                     tile, say): {@const} keeps the same file or copy from
+                     loading anew, which would lose a copy's unsaved edits. -->
+                {#if t.route.kind === "file"}
+                  {@const path = t.route.path}
+                  {@const at = t.route.at}
+                  <FileView
+                    {path}
+                    {at}
+                    tile={t.route.tile}
+                    diff={t.route.diff}
+                    {index}
+                  />
+                {:else if t.route.kind === "copy"}
+                  {@const id = t.route.id}
+                  <CopyEditor
+                    {id}
+                    tile={t.route.tile}
+                    {index}
+                    onchange={() => {
+                      copiesChanged++;
+                      requestsChanged++;
+                    }}
+                  />
+                {:else}
+                  {@const id = t.route.id}
+                  <RequestView
+                    {id}
+                    tile={t.route.tile}
+                    {index}
+                    onchange={() => {
+                      requestsChanged++;
+                      copiesChanged++;
+                    }}
+                  />
+                {/if}
+              </TabPage>
+            {/each}
+            {#if route.kind === "admin"}
+              <AdminView tab={route.tab} />
+            {:else if !tabs.current}
+              <p class="muted">Pick a file on the left.</p>
+            {/if}
+          </div>
+        </main>
+        <Pane
+          side="bottom"
+          label="the bottom pane"
+          initial={200}
+          min={60}
+          empty={panes.shown("bottom").length === 0}
+        >
+          <PaneTabs side="bottom" label="Bottom pane" />
+        </Pane>
       </div>
-    </main>
+      <Pane
+        side="right"
+        label="the side pane"
+        initial={340}
+        min={200}
+        empty={panes.shown("right").length === 0}
+      >
+        <PaneTabs side="right" label="Side pane" />
+      </Pane>
+    </div>
   </div>
 {/if}
 
@@ -416,63 +415,51 @@
   .loading {
     padding: 24px;
   }
+  /* The whole window, and no more: the panes and the page scroll inside. */
   .app {
-    display: grid;
-    grid-template-columns: var(--nav-width, 320px) 1fr;
-    grid-template-rows: auto 1fr;
-    height: 100vh;
-  }
-  header {
-    grid-column: 1 / -1;
     display: flex;
-    align-items: baseline;
-    gap: 12px;
-    padding: 8px 16px;
+    flex-direction: column;
+    height: 100vh;
+    /* Not even scrolled into by focus or a tooltip off the edge. */
+    overflow: clip;
+  }
+  .menubar {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 38px;
+    padding: 0 8px 0 12px;
     border-bottom: 1px solid var(--border);
     background: var(--panel);
   }
   h1 {
-    font-size: 18px;
-    margin: 0;
+    font-size: 16px;
+    margin: 0 8px 0 0;
+    flex: none;
   }
-  .keys {
-    border: 0;
-    background: none;
-    padding: 0;
-    color: var(--accent);
+  .tools {
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 2px;
   }
-  .keys:hover {
-    text-decoration: underline;
-  }
-  nav {
-    border-right: 1px solid var(--border);
+  .body {
+    flex: 1;
     min-height: 0;
+    display: flex;
+  }
+  .center {
+    flex: 1;
     min-width: 0;
-    background: var(--panel);
     display: flex;
     flex-direction: column;
-    position: relative;
   }
-  .resize {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    right: -4px;
-    width: 8px;
-    cursor: col-resize;
-    z-index: 1;
-    touch-action: none;
-  }
-  .resize:hover,
-  .resize:focus-visible,
-  .resizing .resize {
-    background: var(--accent);
-    opacity: 0.4;
-    outline: none;
-  }
-  .resizing {
-    cursor: col-resize;
-    user-select: none;
+  nav {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
   }
   .tabs {
     display: flex;
@@ -495,35 +482,21 @@
     min-height: 0;
   }
   main {
+    flex: 1;
+    min-height: 0;
     display: flex;
     flex-direction: column;
     min-width: 0;
-    min-height: 0;
   }
   .pages {
     flex: 1;
     min-height: 0;
     overflow: auto;
-    padding: 8px 24px 24px;
+    padding: 6px 12px 8px;
+    display: flex;
+    flex-direction: column;
   }
   .muted {
     color: var(--muted);
-  }
-  @media (max-width: 700px) {
-    .app {
-      grid-template-columns: 1fr;
-      grid-template-rows: auto 40vh 1fr;
-      height: auto;
-    }
-    nav {
-      border-right: 0;
-      border-bottom: 1px solid var(--border);
-    }
-    .resize {
-      display: none;
-    }
-    .pages {
-      padding: 8px 16px 24px;
-    }
   }
 </style>

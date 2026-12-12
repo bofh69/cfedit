@@ -4,6 +4,7 @@
 
 import { expect, request, test } from "@playwright/test";
 import { ACCOUNTS, adminApi, invite } from "./accounts";
+import { openMenu } from "./layout";
 
 test("a token is made, used and revoked", async ({ page }) => {
   const admin = await adminApi();
@@ -15,6 +16,7 @@ test("a token is made, used and revoked", async ({ page }) => {
   expect(res.ok(), await res.text()).toBe(true);
   await page.goto(ACCOUNTS);
 
+  await openMenu(page);
   await page.getByRole("button", { name: "API tokens" }).click();
   const dialog = page.getByRole("dialog", { name: "API tokens" });
   await expect(dialog.getByText("You have no API tokens.")).toBeVisible();

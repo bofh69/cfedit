@@ -1,11 +1,10 @@
 <script lang="ts">
   // The map editor's undo history as a list: the state the copy was
   // opened in, each edit since, and those undone that can be redone.
-  // Choosing one goes back or forward to just after it. Closed until
-  // opened (remembered), at the bottom of the side panel.
+  // Choosing one goes back or forward to just after it. A tab of the
+  // right pane.
   import { tick } from "svelte";
   import { listKeys } from "./keys";
-  import { loadString, saveString } from "./storage";
 
   let {
     undo,
@@ -19,9 +18,6 @@
     /** Undoes (`by` < 0) or redoes `by` edits. */
     ongo: (by: number) => void;
   } = $props();
-
-  let open = $state(loadString("cfedit.historyOpen") === "1");
-  $effect(() => saveString("cfedit.historyOpen", open ? "1" : "0"));
 
   /** Every state, the first one before the oldest edit kept. */
   const entries = $derived([
@@ -37,7 +33,7 @@
   $effect(() => {
     void at;
     void entries.length;
-    if (!open || !list) return;
+    if (!list) return;
     // Scrolled within the list only, not the panel around it.
     void tick().then(() => {
       const el = list?.querySelector<HTMLElement>("[aria-current]");
@@ -51,13 +47,13 @@
   });
 </script>
 
-<details class="history" bind:open>
-  <summary>
+<section class="history">
+  <h3>
     History
     <span class="muted small">
       {undo.length} to undo{redo.length ? `, ${redo.length} to redo` : ""}
     </span>
-  </summary>
+  </h3>
   <ol bind:this={list} use:listKeys aria-label="Edits">
     {#each entries as e, i (i)}
       <li>
@@ -76,24 +72,18 @@
       </li>
     {/each}
   </ol>
-</details>
+</section>
 
 <style>
-  details {
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 8px;
-  }
-  summary {
+  h3 {
     font-size: 13px;
-    font-weight: 600;
-    cursor: pointer;
+    margin: 0;
   }
   ol {
     list-style: none;
     margin: 6px 0 0;
     padding: 0;
-    max-height: 160px;
+    max-height: calc(100vh - 200px);
     overflow: auto;
     position: relative;
   }

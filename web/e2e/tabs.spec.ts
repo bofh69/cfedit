@@ -180,9 +180,7 @@ test("a copy brought back at a tile, or by its tab, keeps its edits", async ({
   // Back at a tile, as an exit on another map leads there.
   await page.goto("/#file=maps%2Ftest%2Fdest");
   await page.goto(`/#copy=${id}&x=4&y=3`);
-  await expect(
-    shown(page).getByRole("heading", { name: /^Tile 4, 3/ }),
-  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Tile 4, 3/ })).toBeVisible();
   await expect(shown(page).getByText(/Unsaved changes/)).toBeVisible();
 
   // Then by its tab, which leaves the tile out.
@@ -237,7 +235,7 @@ test("a tab brought to the front at a tile shows that tile", async ({
   const far = `/#copy=${id}&x=70&y=60`;
   await page.goto(far);
   await expect(
-    shown(page).getByRole("heading", { name: /^Tile 70, 60/ }),
+    page.getByRole("heading", { name: /^Tile 70, 60/ }),
   ).toBeVisible();
   await inView(page, 70, 60);
 

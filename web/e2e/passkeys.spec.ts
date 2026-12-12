@@ -5,6 +5,7 @@
 
 import { expect, test, type Page } from "@playwright/test";
 import { ACCOUNTS, adminApi, invite, virtualAuthenticator } from "./accounts";
+import { openMenu } from "./layout";
 
 test.skip(
   ({ browserName }) => browserName !== "chromium",
@@ -39,16 +40,19 @@ test("an invitation finishes with a passkey, which signs in", async ({
   // Finish the invitation with a passkey instead of a password.
   await page.goto(`${ACCOUNTS}/#setup=${user.token}`);
   await page.getByRole("button", { name: "Use a passkey instead" }).click();
+  await openMenu(page);
   await expect(passkeysLink(page)).toBeVisible();
   await expect(page.getByText(user.name, { exact: true })).toBeVisible();
   expect(await device.count()).toBe(1);
   // No password yet, so the menu offers to set one.
+  await openMenu(page);
   await expect(
     page.getByRole("button", { name: "Set a password" }),
   ).toBeVisible();
 
   // The Passkeys dialog: the only passkey cannot be removed; the same
   // device cannot register twice; renaming works.
+  await openMenu(page);
   await passkeysLink(page).click();
   const dialog = page.getByRole("dialog", { name: "Passkeys" });
   await expect(
@@ -68,8 +72,10 @@ test("an invitation finishes with a passkey, which signs in", async ({
   // Sign out and in with the button (autofill off, or it would sign in
   // by itself: the virtual authenticator answers at once).
   await setAutofill(page, false);
+  await openMenu(page);
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.getByRole("button", { name: "Sign in with a passkey" }).click();
+  await openMenu(page);
   await expect(passkeysLink(page)).toBeVisible();
 
   // With autofill on, signing out offers the passkey in the user name's
@@ -78,8 +84,10 @@ test("an invitation finishes with a passkey, which signs in", async ({
   const login = page.waitForResponse((r) =>
     r.url().endsWith("/api/v1/auth/passkey/login"),
   );
+  await openMenu(page);
   await page.getByRole("button", { name: "Sign out" }).click();
   expect((await login).status()).toBe(200);
+  await openMenu(page);
   await expect(passkeysLink(page)).toBeVisible();
 
   // The administrator sees the passkey and clears it (a lost device).
@@ -94,6 +102,7 @@ test("an invitation finishes with a passkey, which signs in", async ({
   );
   expect(cleared.ok()).toBe(true);
   await setAutofill(page, false);
+  await openMenu(page);
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.getByRole("button", { name: "Sign in with a passkey" }).click();
   await expect(
@@ -112,10 +121,12 @@ test("a password user adds a passkey and drops the password", async ({
   await page.getByLabel("New password").fill("a good password");
   await page.getByLabel("The same password again").fill("a good password");
   await page.getByRole("button", { name: "Set password and sign in" }).click();
+  await openMenu(page);
   await expect(
     page.getByRole("button", { name: "Change password" }),
   ).toBeVisible();
 
+  await openMenu(page);
   await passkeysLink(page).click();
   const dialog = page.getByRole("dialog", { name: "Passkeys" });
   await expect(dialog.getByText("You have no passkeys yet.")).toBeVisible();
@@ -129,17 +140,20 @@ test("a password user adds a passkey and drops the password", async ({
     .click();
   await expect(dialog.getByText("Your password is removed.")).toBeVisible();
   await dialog.getByRole("button", { name: "Close" }).click();
+  await openMenu(page);
   await expect(
     page.getByRole("button", { name: "Set a password" }),
   ).toBeVisible();
 
   // The password no longer signs in; the passkey does.
   await setAutofill(page, false);
+  await openMenu(page);
   await page.getByRole("button", { name: "Sign out" }).click();
   await page.getByLabel("User name").fill(user.name);
   await page.getByLabel("Password").fill("a good password");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByText("wrong user name or password")).toBeVisible();
   await page.getByRole("button", { name: "Sign in with a passkey" }).click();
+  await openMenu(page);
   await expect(passkeysLink(page)).toBeVisible();
 });

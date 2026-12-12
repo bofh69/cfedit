@@ -4,6 +4,7 @@
 // and a door at 2,2.
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { paneTab, showPaneTab } from "./layout";
 
 /** The middle of tile (x, y) of the map, `width` tiles wide. */
 async function tile(page: Page, width: number, x: number, y: number) {
@@ -27,16 +28,21 @@ async function items(page: Page, id: number): Promise<string[]> {
 }
 
 /**
- * Drags `from` onto `to`, with the drag events the browser would send.
- * (Playwright's mouse drags start a drag only some of the time here.)
+ * Drags `from`, in the Tile tab of the right pane, over the Brushes tab
+ * (which comes to the front) onto `to`, with the drag events the browser
+ * would send. (Playwright's mouse drags start a drag only some of the
+ * time here.)
  */
 async function drag(page: Page, from: Locator, to: Locator) {
   const dataTransfer = await page.evaluateHandle(() => new DataTransfer());
-  await from.dispatchEvent("dragstart", { dataTransfer });
+  // Hidden once the Brushes tab is in front, where a locator finds it no more.
+  const source = await from.elementHandle();
+  await source!.dispatchEvent("dragstart", { dataTransfer });
+  await paneTab(page, "Brushes").dispatchEvent("dragenter", { dataTransfer });
   await to.dispatchEvent("dragenter", { dataTransfer });
   await to.dispatchEvent("dragover", { dataTransfer });
   await to.dispatchEvent("drop", { dataTransfer });
-  await from.dispatchEvent("dragend", { dataTransfer });
+  await source!.dispatchEvent("dragend", { dataTransfer });
 }
 
 test("tile objects dropped on a palette, undone and redone", async ({
@@ -69,6 +75,7 @@ test("tile objects dropped on a palette, undone and redone", async ({
   await page.goto(`/#copy=${id}`);
   await index;
   await expect(page.locator(".scroll canvas")).toBeVisible();
+  await showPaneTab(page, "Brushes");
   await page
     .getByRole("group", { name: "Brushes" })
     .getByRole("button", { name: "Palettes" })
@@ -84,10 +91,12 @@ test("tile objects dropped on a palette, undone and redone", async ({
   const stack = page.getByRole("list", {
     name: "Objects on the tile, top first",
   });
+  await showPaneTab(page, "Tile");
   let at = await tile(page, 6, 4, 3);
   await page.mouse.click(at.x, at.y);
   await drag(page, stack.getByRole("button", { name: /chest/ }), grid);
   await expect(grid.getByRole("button", { name: "chest" })).toBeVisible();
+  await showPaneTab(page, "Tile");
   at = await tile(page, 6, 2, 2);
   await page.mouse.click(at.x, at.y);
   // The door has attributes of its own: a preset.

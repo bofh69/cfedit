@@ -3,6 +3,7 @@
 // of the fixture arch repository in e2e/server.mjs.
 
 import { expect, test } from "@playwright/test";
+import { showPaneTab } from "./layout";
 
 test("arches by folder, with footprints and favourites", async ({
   page,
@@ -22,6 +23,7 @@ test("arches by folder, with footprints and favourites", async ({
   const index = page.waitForResponse((r) => r.url().endsWith("/api/v1/arches"));
   await page.goto(`/#copy=${id}`);
   await index;
+  await showPaneTab(page, "Brushes");
   await page
     .getByRole("group", { name: "Brushes" })
     .getByRole("button", { name: "Arches" })

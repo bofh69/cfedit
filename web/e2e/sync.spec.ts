@@ -4,6 +4,7 @@
 
 import { expect, test, type Browser } from "@playwright/test";
 import { ACCOUNTS, adminApi, invite } from "./accounts";
+import { openMenu, showPaneTab } from "./layout";
 
 test("a sync profile is made, reported on and deleted", async ({
   page,
@@ -24,6 +25,7 @@ test("a sync profile is made, reported on and deleted", async ({
   expect(copy.ok(), await copy.text()).toBe(true);
   await page.goto(ACCOUNTS);
 
+  await openMenu(page);
   await page.getByRole("button", { name: "Sync", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Sync to your server" });
   await expect(dialog.getByText("You have no sync profiles.")).toBeVisible();
@@ -100,6 +102,7 @@ test("a sync profile is made, reported on and deleted", async ({
   );
   expect(put.ok(), await put.text()).toBe(true);
   await dialog.getByRole("button", { name: "Close" }).click();
+  await openMenu(page);
   await page.getByRole("button", { name: "Sync", exact: true }).click();
   await expect(
     dialog.getByText(/^In sync on cfhost, just now; 1 conflict\.$/),
@@ -120,6 +123,7 @@ test("a sync profile is made, reported on and deleted", async ({
   );
   expect(saved.ok(), await saved.text()).toBe(true);
   await dialog.getByRole("button", { name: "Close" }).click();
+  await openMenu(page);
   await page.getByRole("button", { name: "Sync", exact: true }).click();
   await expect(
     dialog.getByText(/^Behind \(at 1 of 2\) on cfhost/),
@@ -161,6 +165,7 @@ test("a copy is pushed to the test server from its page", async ({
 
   // With no profile yet, one is made.
   await page.goto(`${ACCOUNTS}/#copy=${id}`);
+  await showPaneTab(page, "Test server");
   await expect(
     page.getByText(/Makes a sync profile, “Test server”, with this copy/),
   ).toBeVisible();

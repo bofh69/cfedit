@@ -3,6 +3,7 @@
 // those of the fixture map maps/test/start in e2e/server.mjs.
 
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { showPaneTab } from "./layout";
 
 /** Presses `key` `n` times. */
 async function press(page: Page, key: string, n = 1) {
@@ -49,8 +50,9 @@ test("a map can be edited and saved with the keyboard only", async ({
   const map = page.getByRole("application", { name: /^Map maps\/test\// });
   await expect(map).toBeVisible();
 
-  // Tab reaches the map.
-  for (let i = 0; i < 100; i++) {
+  // Tab reaches the map (past every copy in the list, which grows on a
+  // reused server).
+  for (let i = 0; i < 400; i++) {
     if (await map.evaluate((el) => el === document.activeElement)) break;
     await page.keyboard.press("Tab");
   }
@@ -599,10 +601,11 @@ test("the map's problems are listed, marked and gone to with F8", async ({
   // The fixture's exits use relative paths: a warning each, the door at
   // 2,2 and the tower at 0,2.
   await expect(panel.locator("h3")).toContainText("0 errors, 2 warnings");
-  // The save status says so too.
-  await expect(
-    page.getByText(/the map has 0 errors, 2 warnings/),
-  ).toBeVisible();
+  // The dialog that saves a version says so too.
+  await page.getByRole("button", { name: "Save a version…" }).click();
+  const save = page.getByRole("dialog", { name: "Save a version" });
+  await expect(save).toContainText("The map has 0 errors, 2 warnings");
+  await save.getByRole("button", { name: "Cancel" }).click();
   const tiles = page.locator(".tiles h3");
 
   await press(page, "F8");
@@ -620,6 +623,7 @@ test("the map's problems are listed, marked and gone to with F8", async ({
   await slaying.press("Enter");
   await slaying.blur();
   await expect(panel.locator("h3")).toContainText("1 error, 1 warning");
+  await showPaneTab(page, "Problems");
   const error = panel.getByRole("button", { name: /does not exist/ });
   await expect(error).toContainText("maps/test/gone");
 
@@ -651,6 +655,7 @@ test("the map overview lists exits; X goes from one to the next", async ({
   // The checks' warnings push the overview down when they come; wait for
   // them, so a click does not land where a row was a moment before.
   await expect(page.locator(".problems h3")).toContainText("2 warnings");
+  await showPaneTab(page, "Overview");
   await overview.getByRole("button", { name: /^Exits/ }).click();
   await expect(overview.getByRole("button", { name: /^Exits/ })).toContainText(
     "2",

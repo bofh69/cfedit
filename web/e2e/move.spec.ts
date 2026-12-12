@@ -4,6 +4,7 @@
 
 import { expect, test } from "@playwright/test";
 import { ACCOUNTS, adminApi, invite } from "./accounts";
+import { frontTab, tabTip } from "./layout";
 
 test("a tiled map moves into a folder, and its neighbour follows", async ({
   page,
@@ -52,7 +53,7 @@ test("a tiled map moves into a folder, and its neighbour follows", async ({
   await dialog.getByRole("button", { name: "Move" }).click();
   await expect(dialog).toBeHidden();
 
-  await expect(page.getByRole("heading", { name: target })).toBeVisible();
+  await expect(frontTab(page)).toHaveAttribute("title", tabTip(target));
   await expect(
     page.getByText(`Moved from maps/test/east to ${target}.`),
   ).toBeVisible();
@@ -103,7 +104,7 @@ test("a map is copied to a new file, and the old one stays", async ({
   );
   await dialog.getByRole("button", { name: "Make the new file" }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByRole("heading", { name: target })).toBeVisible();
+  await expect(frontTab(page)).toHaveAttribute("title", tabTip(target));
   await expect(page.getByText("New file.")).toBeVisible();
 
   const copies = (await (
@@ -142,7 +143,7 @@ test("an image is copied to a new file", async ({ page, browserName }) => {
   });
   await dialog.getByLabel("New path").fill(target);
   await dialog.getByRole("button", { name: "Make the new file" }).click();
-  await expect(page.getByRole("heading", { name: target })).toBeVisible();
+  await expect(frontTab(page)).toHaveAttribute("title", tabTip(target));
   const copies = (await (
     await page.request.get(`${ACCOUNTS}/api/v1/copies`)
   ).json()) as { id: number; path: string }[];

@@ -21,6 +21,7 @@
     ongo,
     onflash,
     onclose,
+    onopen,
     onreplace,
     onset,
   }: {
@@ -38,6 +39,8 @@
     onflash: (text: string) => void;
     /** Called when the panel is closed, to give the map the keys back. */
     onclose: () => void;
+    /** Called as it opens, before it takes the focus. */
+    onopen?: () => void;
     /** Replaces the map objects `ids`, with `density` percent of them. */
     onreplace: (ids: Set<number>, by: ReplaceWith, density: number) => void;
     /** Sets (or, for an empty value, takes away) `key` on the objects. */
@@ -80,6 +83,7 @@
 
   /** Opens the panel and puts the cursor in its search box. */
   export async function open() {
+    onopen?.();
     shown = true;
     await tick();
     input?.focus();
@@ -234,6 +238,14 @@
       </div>
     {/if}
   </section>
+{:else}
+  <p class="closed">
+    <button class="link" onclick={open}>Find on this map</button>
+    <span class="muted">
+      (Ctrl+F), by arch, name or any attribute, and replace or set what is
+      found.
+    </span>
+  </p>
 {/if}
 
 <style>
@@ -303,5 +315,8 @@
   }
   .small {
     font-size: 12px;
+  }
+  .closed {
+    margin: 0;
   }
 </style>
