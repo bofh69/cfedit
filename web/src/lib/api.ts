@@ -215,6 +215,21 @@ export async function mapView(path: string, commit?: string): Promise<MapView> {
   ).json() as Promise<MapView>;
 }
 
+/** What decides how the server animates an object: the arch's values,
+ * which map objects may override. */
+export interface AnimTiming {
+  /** `speed`, as written: only objects that act animate (unless the
+   * client does it). */
+  speed?: string;
+  /** Ticks per frame; 0 (absent) is a frame each time the object acts. */
+  anim_speed?: number;
+  /** Set by `animation`, unless `is_animated 0`. */
+  animated?: boolean;
+  client_sync?: boolean;
+  client_random?: boolean;
+  direction?: number;
+}
+
 export interface ArchInfo {
   face?: string;
   animation?: string;
@@ -237,6 +252,8 @@ export interface ArchInfo {
   open_parts?: [number, number][];
   /** The object type, when not 0. */
   type?: number;
+  /** For arches with an animation: how the server plays it. */
+  anim?: AnimTiming;
   /** For exits: the destination x and y the arch sets (`-1 -1`: entry point). */
   dest?: [number, number];
   /** Stops walking (`no_pass`, or `move_block` with walk). */

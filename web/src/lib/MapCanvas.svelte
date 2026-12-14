@@ -35,11 +35,14 @@
   import { inDialog, onButton } from "./keys";
   import { viewSettings, ZOOM_MAX, ZOOM_MIN } from "./viewsettings.svelte";
   import {
+    faceIndex,
     faceUrl,
     type ArchIndex,
+    type FaceIndex,
     type MapView,
     type ObjectView,
   } from "./api";
+  import { animationOf, frameAt, TICK, type Animated } from "./animate";
   import {
     FaceCache,
     objectImages,
@@ -755,6 +758,45 @@
   }
   const smoothGrid = $derived(gridOf(map, stacks));
 
+  // ── Animated faces ────────────────────────────────────────────────
+  /** Every animation's frames, loaded when animation is first turned on. */
+  let faces = $state.raw<FaceIndex | null>(null);
+  $effect(() => {
+    if (vs.animate && !faces) void faceIndex().then((f) => (faces = f));
+  });
+  /** The animated objects of the map (and those facing a direction). */
+  const anims = $derived.by(() => {
+    const out = new Map<ObjectView, Animated>();
+    if (!vs.animate || !faces || !index) return out;
+    for (const o of map.objects) {
+      const a = animationOf(o, index, faces);
+      if (a) out.set(o, a);
+    }
+    return out;
+  });
+  /** The server tick the map is drawn at. */
+  let animTick = $state(0);
+  /** The tiles drawn last, to know whether a new frame shows. */
+  let drawnView = { x0: 0, y0: 0, x1: 0, y1: 0 };
+  $effect(() => {
+    const moving = [...anims].filter(([, a]) => a.ticks !== null);
+    if (moving.length === 0) return;
+    const timer = setInterval(() => {
+      const next = Math.floor(performance.now() / TICK);
+      const v = drawnView;
+      const changed = moving.some(
+        ([o, a]) =>
+          o.x >= v.x0 &&
+          o.x < v.x1 &&
+          o.y >= v.y0 &&
+          o.y < v.y1 &&
+          frameAt(a, next) !== frameAt(a, animTick),
+      );
+      if (changed) animTick = next;
+    }, TICK);
+    return () => clearInterval(timer);
+  });
+
   let frame = 0;
   // A redraw still waiting when the view goes away is dropped.
   $effect(() => () => {
@@ -789,8 +831,14 @@
     );
   }
 
+  /** Drawing the minimap: its faces stay still. */
+  let still = false;
+
   function draw(ctx: CanvasRenderingContext2D, o: ObjectView, s: number) {
-    const images = index ? objectImages(o, index) : [];
+    const a = still ? undefined : anims.get(o);
+    const images = index
+      ? objectImages(o, index, a ? frameAt(a, animTick) : undefined)
+      : [];
     if (!index || !cache || images.length === 0) {
       // No image for this arch: a coloured square, smaller for non-floors.
       drawFallback(ctx, o, s, !(index && isFloor(o, index)));
@@ -924,6 +972,8 @@
 
   $effect(() => {
     void loaded;
+    void anims;
+    void animTick;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
@@ -1015,6 +1065,7 @@
     }
 
     // The focused map, in its own coordinates.
+    drawnView = inView;
     ctx.save();
     ctx.translate(M.left * s, M.top * s);
     drawMap(ctx, map, stacks, smoothGrid, s, inView);
@@ -1309,7 +1360,12 @@
     ctx.clip();
     ctx.fillStyle = "#000";
     ctx.fillRect(0, 0, map.width * s, map.height * s);
-    drawMap(ctx, map, stacks, null, s, all);
+    still = true;
+    try {
+      drawMap(ctx, map, stacks, null, s, all);
+    } finally {
+      still = false;
+    }
     ctx.restore();
   });
 

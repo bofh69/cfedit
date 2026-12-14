@@ -1,5 +1,5 @@
-// How maps are shown: zoom, floor smoothing, exits, neighbouring maps, the
-// minimap and the layers hidden.
+// How maps are shown: zoom, floor smoothing, animation, exits, neighbouring
+// maps, the minimap and the layers hidden.
 // The viewer and the editor each have their own, shared by the map view
 // and the view menu. Zoom lasts while moving between maps; the rest is
 // remembered in the browser.
@@ -14,6 +14,8 @@ export interface ViewSettings {
   /** Pixels per tile. */
   zoom: number;
   smoothing: boolean;
+  /** Play animated faces, as the game does. */
+  animate: boolean;
   showExits: boolean;
   /** How many tiles of the neighbouring maps to show; 0 hides them. */
   depth: number;
@@ -43,6 +45,7 @@ function create(kind: ViewKind): ViewSettings {
   const state = $state<ViewSettings>({
     zoom: 32,
     smoothing: smoothing === null ? true : smoothing === "1",
+    animate: load(`cfedit.${kind}.animate`) === "1",
     showExits: load(`cfedit.${kind}.showExits`) === "1",
     depth: depth !== null && /^\d+$/.test(depth) ? Number(depth) : 8,
     minimap: minimap === null ? true : minimap === "1",
@@ -60,6 +63,7 @@ function create(kind: ViewKind): ViewSettings {
       save(`cfedit.${kind}.smoothing`, state.smoothing ? "1" : "0"),
     );
     $effect(() => save(`cfedit.${kind}.minimap`, state.minimap ? "1" : "0"));
+    $effect(() => save(`cfedit.${kind}.animate`, state.animate ? "1" : "0"));
     $effect(() =>
       save(
         `cfedit.${kind}.minimapAt`,

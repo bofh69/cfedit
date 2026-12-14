@@ -192,6 +192,11 @@
           <input type="checkbox" bind:checked={vs.smoothing} /> Smooth floors
         </label>
         <label
+          title="Plays animated faces as the game does: each object at its own speed, facing its direction"
+        >
+          <input type="checkbox" bind:checked={vs.animate} /> Animate
+        </label>
+        <label
           title="Arrows show where exits lead on this map; rings mark exits to other maps"
         >
           <input type="checkbox" bind:checked={vs.showExits} /> Show exits

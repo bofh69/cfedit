@@ -118,6 +118,72 @@ pub struct ArchInfo {
     /// file (such as `floor/grass`), or its `editor_folder` when it sets one.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
+    /// How the server animates objects of this arch, for arches with an
+    /// animation.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anim: Option<AnimTiming>,
+}
+
+/// What decides how the server animates an object (see `animate_object`
+/// and `process_events` in the server): the arch's values, which map
+/// objects may override.
+#[derive(Debug, Clone, Serialize, Default, PartialEq, Eq)]
+pub struct AnimTiming {
+    /// `speed`, as written: only objects that act (speed not 0) animate,
+    /// unless the client does it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub speed: Option<String>,
+    /// `anim_speed`: ticks per frame (0: a frame each time the object acts).
+    /// The server keeps it in a byte, so -1 is 255.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub anim_speed: Option<i64>,
+    /// Animated at all: set by `animation`, unless `is_animated 0`.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub animated: bool,
+    /// Animated by the client, in step or from a random frame.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub client_sync: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub client_random: bool,
+    /// `direction`, which picks the frames of an animation with facings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub direction: Option<i64>,
+}
+
+/// The number a C `atoi` reads at the start of `v` (`1.0` is 1).
+fn leading_int(v: &str) -> Option<i64> {
+    let v = v.trim();
+    let end = v
+        .char_indices()
+        .find(|&(i, c)| !(c.is_ascii_digit() || (i == 0 && (c == '-' || c == '+'))))
+        .map_or(v.len(), |(i, _)| i);
+    v[..end].parse().ok()
+}
+
+/// The animation values of an arch with an animation.
+fn anim_timing(o: &cf_formats::Object) -> Option<AnimTiming> {
+    let animation = o.attr("animation").map(str::trim)?;
+    if animation.is_empty() || animation == "NONE" {
+        return None;
+    }
+    let flag = |k: &str| o.attr(k).is_some_and(|v| leading_int(v).unwrap_or(0) != 0);
+    Some(AnimTiming {
+        speed: o
+            .attr("speed")
+            .map(|v| v.trim().to_string())
+            .filter(|v| v.parse::<f64>().is_ok_and(|f| f != 0.0)),
+        anim_speed: o
+            .attr("anim_speed")
+            .and_then(leading_int)
+            .map(|n| n & 0xff)
+            .filter(|n| *n != 0),
+        animated: o
+            .attr("is_animated")
+            .is_none_or(|v| leading_int(v).unwrap_or(0) != 0),
+        client_sync: flag("client_anim_sync"),
+        client_random: flag("client_anim_random"),
+        direction: Some(o.int_attr("direction", 0)).filter(|d| *d != 0),
+    })
 }
 
 /// A treasure list from a `.trs` file.
@@ -376,6 +442,7 @@ pub fn add_arches(text: &str, arches: &mut BTreeMap<String, ArchInfo>) -> Vec<St
                                 .attr("editor_folder")
                                 .map(|v| v.trim().trim_matches('/').to_string())
                                 .filter(|v| !v.is_empty()),
+                            anim: anim_timing(o),
                         },
                     );
                     head = Some(o.name.clone());
@@ -457,6 +524,32 @@ pub fn add_treasure_file(path: &str, text: &str, out: &mut BTreeMap<String, Trea
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn animation_timing() {
+        let mut arches = BTreeMap::new();
+        add_arches(
+            "Object fountain\nanimation fountain\nspeed 0.5\nend\n\
+             Object torch\nanimation torch\nanim_speed -1\nis_animated 0\nend\n\
+             Object lava\nanimation lava\nclient_anim_random 1\nanim_speed 1.0\nend\n\
+             Object guard\nanimation guard\ndirection 3\nend\n\
+             Object wall\nface wall.111\nend\n\
+             Object none\nanimation NONE\nend\n",
+            &mut arches,
+        );
+        let fountain = arches["fountain"].anim.clone().unwrap();
+        assert_eq!(fountain.speed.as_deref(), Some("0.5"));
+        assert!(fountain.animated && !fountain.client_sync);
+        let torch = arches["torch"].anim.clone().unwrap();
+        assert_eq!(torch.anim_speed, Some(255));
+        assert!(!torch.animated);
+        let lava = arches["lava"].anim.clone().unwrap();
+        assert!(lava.client_random);
+        assert_eq!(lava.anim_speed, Some(1));
+        assert_eq!(arches["guard"].anim.clone().unwrap().direction, Some(3));
+        assert_eq!(arches["wall"].anim, None);
+        assert_eq!(arches["none"].anim, None);
+    }
 
     #[test]
     fn png_names() {

@@ -6,11 +6,6 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
 In this order, cheapest first:
 
-- [ ] Animated faces on the map: redraw the visible tiles on a timer,
-      each object at its own `anim_speed` (or `speed`), with frames picked
-      by direction for `facings`. A View menu setting, off by default.
-      The frames are already in the arch index; `FacePreview.svelte`
-      already plays them.
 - [ ] A dialogue tester for `.msg` files: say a line to the NPC and see
       the answer and the replies offered. A pretend player in a side
       panel (quest steps, tokens, items carried, level) that `pre`

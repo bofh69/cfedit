@@ -39,8 +39,10 @@ export function imageOffset(o: ObjectView, index: ArchIndex): [number, number] {
 export function objectImages(
   o: ObjectView,
   index: ArchIndex,
+  /** The face to show instead, such as a frame of its animation. */
+  shown?: string,
 ): [number, number, string][] {
-  const face = objectFace(o, index);
+  const face = shown ?? objectFace(o, index);
   const parts = index.arches[o.arch]?.parts;
   if (parts)
     return parts.map(([x, y, f]) =>
