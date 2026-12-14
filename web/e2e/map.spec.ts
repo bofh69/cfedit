@@ -130,6 +130,35 @@ test.describe("map viewer", () => {
     );
   });
 
+  test("NPCs on the map can be talked to", async ({ page }) => {
+    await openMap(page, "maps/test/gatehouse");
+    // A porter with old-style @match lines.
+    const porter = await tile(page, 3, 2, 2);
+    await page.mouse.click(porter.x, porter.y);
+    await inspector(page).getByRole("button", { name: "Talk to it…" }).click();
+    let talk = page.getByRole("dialog", { name: "Talk to Porter" });
+    await talk.getByLabel("Say to the NPC").fill("Hi there");
+    await talk.getByLabel("Say to the NPC").press("Enter");
+    const log = talk.getByRole("list", { name: "Conversation" });
+    await expect(log).toContainText("Welcome, traveller.");
+    await talk.getByRole("button", { name: "What do you do?" }).click();
+    await expect(log).toContainText("You reply: What do you do?");
+    await expect(log).toContainText("I carry bags.");
+    await talk.getByRole("button", { name: "Close" }).click();
+
+    // The guard's dialogue is in the file its npc_dialog names.
+    const guard = await tile(page, 3, 0, 2);
+    await page.mouse.click(guard.x, guard.y);
+    await inspector(page).getByRole("button", { name: "Talk to it…" }).click();
+    talk = page.getByRole("dialog", { name: "Talk to Gate guard" });
+    await expect(
+      talk.getByRole("link", { name: "maps/test/guard.msg" }),
+    ).toBeVisible();
+    await talk.getByLabel("Say to the NPC").fill("hello");
+    await talk.getByLabel("Say to the NPC").press("Enter");
+    await expect(talk.getByText("Halt! Who goes there?")).toBeVisible();
+  });
+
   test("dragging moves the pinned tile", async ({ page }) => {
     await openMap(page, "maps/test/start");
     const from = await tile(page, 6, 1, 1);

@@ -13,6 +13,8 @@
     type QuestInfo,
   } from "./api";
   import { formatRoute } from "./route";
+  import DialogueTester from "./DialogueTester.svelte";
+  import PaneTab from "./PaneTab.svelte";
   import {
     answers,
     asRule,
@@ -54,6 +56,22 @@
   void dialogueRefs().then((r) => (refs = r));
   /** The maps whose NPCs speak this dialogue, and dialogues including it. */
   const users = $derived(path && refs ? (refs[path] ?? []) : []);
+  /** The NPC that speaks it, for `$me`: the first map's, by name. */
+  const npc = $derived(
+    users
+      .filter((r) => r.kind === "map")
+      .map((r) => /^(.*?)(?: \(.*\))? speaks it$/.exec(r.what)?.[1])
+      .find((n) => n) ?? "The NPC",
+  );
+
+  /** Shows rule `i`'s card, from the conversation. */
+  async function showRule(i: number) {
+    if (filter.trim()) filter = "";
+    await tick();
+    const card = document.getElementById(`${uid}-rule-${i}`);
+    card?.scrollIntoView({ block: "nearest" });
+    card?.focus({ preventScroll: true });
+  }
 
   function refHref(r: DialogueRef): string {
     const m = r.kind === "map" ? /^(\d+), (\d+)$/.exec(r.at) : null;
@@ -421,6 +439,8 @@
         class="card"
         class:hit={answering[0]?.i === i}
         aria-label={`Rule ${i + 1}`}
+        id={`${uid}-rule-${i}`}
+        tabindex="-1"
       >
         <div class="head">
           <strong>Rule {i + 1}</strong>
@@ -682,6 +702,14 @@
     </button>
   {/if}
 {/if}
+
+<PaneTab side="right" id="talk" label="Talk" icon="talk" order={3}>
+  <DialogueTester
+    source={{ kind: "json", text: file?.text ?? text, path }}
+    {npc}
+    onrule={showRule}
+  />
+</PaneTab>
 
 {#if path}
   <section class="users" aria-label="Used by">

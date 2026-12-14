@@ -1869,6 +1869,7 @@
               target={chosenTarget}
               {trail}
               {index}
+              mapPath={path}
               readonly
               blockError={null}
               onselect={(p) => (itemPath = p)}

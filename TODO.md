@@ -6,13 +6,6 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
 In this order, cheapest first:
 
-- [ ] A dialogue tester for `.msg` files: say a line to the NPC and see
-      the answer and the replies offered. A pretend player in a side
-      panel (quest steps, tokens, items carried, level) that `pre`
-      checks read and `post` effects change. The standard
-      `python/dialog/pre` and `post` scripts rewritten in TypeScript;
-      custom Python checks shown as "unknown", with true or false picked
-      by hand. Old-style `@match` messages too.
 - [ ] Play a CFAnim scene on the map it runs on: the steps (`moveto`,
       `say`, waits, …) shown as they happen, with a timeline to scrub.
 - [ ] Show how monsters will move, without simulating the server's AI:

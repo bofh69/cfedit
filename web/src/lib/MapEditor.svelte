@@ -3214,6 +3214,7 @@
           {target}
           {trail}
           {index}
+          mapPath={path}
           {readonly}
           {blockError}
           onselect={(p) => select(selectedId, p)}

@@ -181,6 +181,20 @@ const maps = {
       "name /test/guard.msg",
       "end",
     ],
+    // A porter with an old-style @match message.
+    [
+      "chest",
+      2,
+      2,
+      "name Porter",
+      "msg",
+      "@match hello|hi",
+      "Welcome, traveller.",
+      "@reply job What do you do?",
+      "@match job",
+      "I carry bags.",
+      "endmsg",
+    ],
   ]),
   // A CFAnim scene, started by an event in a chest in the hall and by a
   // dialogue rule that asks for its other scene. The scene has a command

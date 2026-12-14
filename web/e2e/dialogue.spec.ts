@@ -2,6 +2,7 @@
 // and checked, and edits that change only what they touch.
 
 import { expect, test } from "@playwright/test";
+import { showPaneTab } from "./layout";
 
 test("a dialogue is shown and edited as rules", async ({ page }, info) => {
   await page.goto("/#file=maps/test/guard.msg");
@@ -75,4 +76,38 @@ test("a dialogue lists the maps and dialogues that use it", async ({
   await expect(
     page.getByText("No map or dialogue in git uses it"),
   ).toBeVisible();
+});
+
+test("a dialogue can be tried with a pretend player", async ({ page }) => {
+  await page.goto("/#file=maps/test/guard.msg");
+  await showPaneTab(page, "Talk");
+  const talk = page.getByRole("region", { name: "Talk to the NPC" });
+  const log = talk.getByRole("list", { name: "Conversation" });
+  const say = async (text: string) => {
+    await talk.getByLabel("Say to the NPC").fill(text);
+    await talk.getByLabel("Say to the NPC").press("Enter");
+  };
+  await say("hello");
+  await expect(log).toContainText("Halt! Who goes there?");
+  // The reply offered is said as its text, and the rule's effects run.
+  await talk.getByRole("button", { name: "Can I pass the gate?" }).click();
+  await expect(log).toContainText("You ask: Can I pass the gate?");
+  await expect(log).toContainText("Only with a pass.");
+  await expect(log).toContainText("Starts quest test/Gate at step 10.");
+  // Rule 3 needs step 15 or later.
+  await say("pass");
+  await expect(log).toContainText("does not answer");
+  await talk.getByText("Pretend player", { exact: true }).click();
+  const step = talk.getByLabel("Quest steps: test/Gate");
+  await expect(step).toHaveValue("10");
+  await step.fill("20");
+  await step.press("Tab");
+  await say("pass");
+  await expect(log).toContainText("Go on, then.");
+  // The rule that answered is shown in the editor.
+  await log.getByRole("button", { name: "rule 3" }).click();
+  await expect(page.getByRole("listitem", { name: "Rule 3" })).toBeFocused();
+  // The guard said hello once; the token keeps him from saying it again.
+  await say("hello");
+  await expect(log.getByText("Halt! Who goes there?")).toHaveCount(1);
 });

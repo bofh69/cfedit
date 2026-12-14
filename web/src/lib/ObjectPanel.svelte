@@ -10,12 +10,15 @@
   import type { MapObject } from "./mapdoc";
   import ObjectForm from "./ObjectForm.svelte";
   import { loadString, saveString } from "./storage";
+  import { dialogueOf, speakerName } from "./talk";
+  import TalkDialog from "./TalkDialog.svelte";
 
   let {
     object,
     target,
     trail,
     index,
+    mapPath,
     readonly = false,
     blockError,
     onselect,
@@ -32,6 +35,8 @@
     /** The items from the object down to the target. */
     trail: { path: number[]; arch: string }[];
     index: ArchIndex | null;
+    /** The map's path (`maps/…`), for the dialogue file an NPC names. */
+    mapPath?: string;
     readonly?: boolean;
     /** The last block text that could not be saved, and why. */
     blockError: { id: number; key: string; message: string } | null;
@@ -51,6 +56,10 @@
     loadString("cfedit.attrView") === "raw" ? "raw" : "form",
   );
   $effect(() => saveString("cfedit.attrView", attrView));
+
+  /** What the target says when talked to, if anything. */
+  const dialogue = $derived(dialogueOf(target.view, mapPath));
+  let talk: TalkDialog | undefined = $state();
 
   const errorFor = (key: string) =>
     blockError?.id === target.id && blockError.key === key
@@ -110,6 +119,18 @@
       onadd={(k, v) => onaddattr(target, k, v)}
     />
   {/if}
+  {#if dialogue}
+    <p class="talkrow">
+      <button
+        class="minor"
+        onclick={() => talk?.open()}
+        title="Say things to it, as a player would, and see what it answers"
+      >
+        Talk to it…
+      </button>
+    </p>
+    <TalkDialog bind:this={talk} {dialogue} npc={speakerName(target.view)} />
+  {/if}
   <BlockEditor
     object={target}
     block="msg"
@@ -137,6 +158,9 @@
 </section>
 
 <style>
+  .talkrow {
+    margin: 6px 0;
+  }
   section {
     border: 1px solid var(--border);
     border-radius: 6px;

@@ -30,6 +30,7 @@ export const ICONS = {
   menu: "M4 6h16M4 12h16M4 18h16",
   files: "M3 6h6l2 2h10v11H3zM3 10h18",
   comments: "M4 5h16v11H10l-5 4v-4H4z",
+  talk: "M4 5h16v11H10l-5 4v-4H4zM8 10.5h.5M11.75 10.5h.5M15.5 10.5h.5",
   left: "M15 5l-7 7 7 7",
   right: "M9 5l7 7-7 7",
 } as const;
