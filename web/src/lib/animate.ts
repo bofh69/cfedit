@@ -19,8 +19,8 @@ const MIN_ACTIVE_SPEED = 0.00001;
 export interface Animated {
   /** The frames for the object's direction, in order. */
   frames: string[];
-  /** Ticks per frame; `null` when it does not move. */
-  ticks: number | null;
+  /** Ticks per frame. */
+  ticks: number;
   /** The frame it starts at. */
   phase: number;
 }
@@ -60,9 +60,12 @@ function spread(o: ObjectView, n: number): number {
 }
 
 /**
- * How an object is animated, or `null` when it has no animation (or one
- * of a single frame). Objects built of parts with faces of their own are
- * not animated.
+ * How an object is animated, or `null` when it does not move: no
+ * animation, one of a single frame, or one the server does not play
+ * (the object does not act, or `is_animated 0`). Those show their own
+ * face, as the game shows them until something sets them going (a door
+ * stays closed until it opens). Objects built of parts with faces of
+ * their own are not animated.
  */
 export function animationOf(
   o: ObjectView,
@@ -81,7 +84,7 @@ export function animationOf(
   const dir = atoi(own(o, "direction")) ?? t.direction ?? 0;
   const [base, run] = facingRun(info.frames.length, facings, dir);
   const frames = info.frames.slice(base, base + Math.max(1, run));
-  if (frames.length < 2) return { frames, ticks: null, phase: 0 };
+  if (frames.length < 2) return null;
 
   const flag = (key: string, fallback: boolean | undefined) => {
     const v = atoi(own(o, key));
@@ -101,6 +104,7 @@ export function animationOf(
     // Acted on at most once a tick.
     else if (animated) ticks = Math.max(1, 1 / speed);
   }
+  if (ticks === null) return null;
   const phase = clientRandom ? spread(o, frames.length) : 0;
   return { frames, ticks, phase };
 }
@@ -108,6 +112,6 @@ export function animationOf(
 /** The frame an animation shows at server tick `tick`. */
 export function frameAt(a: Animated, tick: number): string {
   const n = a.frames.length;
-  const step = a.ticks === null ? 0 : Math.floor(tick / a.ticks);
+  const step = Math.floor(tick / a.ticks);
   return a.frames[(a.phase + step) % n]!;
 }

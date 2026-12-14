@@ -764,7 +764,7 @@
   $effect(() => {
     if (vs.animate && !faces) void faceIndex().then((f) => (faces = f));
   });
-  /** The animated objects of the map (and those facing a direction). */
+  /** The objects of the map that move. */
   const anims = $derived.by(() => {
     const out = new Map<ObjectView, Animated>();
     if (!vs.animate || !faces || !index) return out;
@@ -779,7 +779,7 @@
   /** The tiles drawn last, to know whether a new frame shows. */
   let drawnView = { x0: 0, y0: 0, x1: 0, y1: 0 };
   $effect(() => {
-    const moving = [...anims].filter(([, a]) => a.ticks !== null);
+    const moving = [...anims];
     if (moving.length === 0) return;
     const timer = setInterval(() => {
       const next = Math.floor(performance.now() / TICK);

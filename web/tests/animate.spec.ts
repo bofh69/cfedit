@@ -75,11 +75,11 @@ describe("animated faces", () => {
     expect(anim(obj("torch", [["anim_speed", "-1"]]))!.ticks).toBe(255);
   });
 
-  it("stays still without speed, or when is_animated 0", () => {
-    expect(anim(obj("still"))!.ticks).toBeNull();
-    expect(anim(obj("off"))!.ticks).toBeNull();
-    expect(anim(obj("fountain", [["is_animated", "0"]]))!.ticks).toBeNull();
-    expect(anim(obj("fountain", [["speed", "0"]]))!.ticks).toBeNull();
+  it("stays still, with its own face, without speed or when is_animated 0", () => {
+    expect(anim(obj("still"))).toBeNull();
+    expect(anim(obj("off"))).toBeNull();
+    expect(anim(obj("fountain", [["is_animated", "0"]]))).toBeNull();
+    expect(anim(obj("fountain", [["speed", "0"]]))).toBeNull();
     // A map object's own speed makes it act.
     expect(anim(obj("still", [["speed", "1"]]))!.ticks).toBe(1);
   });
@@ -107,9 +107,13 @@ describe("animated faces", () => {
     expect(anim(obj("rock"))).toBeNull();
     expect(anim(obj("town"))).toBeNull();
     expect(anim(obj("fountain", [["animation", "NONE"]]))).toBeNull();
-    expect(anim(obj("rock", [["animation", "torch"]]))!.frames).toEqual([
-      "t1",
-      "t2",
-    ]);
+    expect(
+      anim(
+        obj("rock", [
+          ["animation", "torch"],
+          ["speed", "1"],
+        ]),
+      )!.frames,
+    ).toEqual(["t1", "t2"]);
   });
 });
