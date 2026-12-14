@@ -8,6 +8,8 @@
 // the administration screen. (`#setup=<token>`, an invitation link, is
 // read by the sign-in screen before any route.)
 
+import { listCopies } from "./api";
+
 export type Route =
   | { kind: "none" }
   | {
@@ -132,4 +134,27 @@ export function formatRoute(r: Route): string {
 
 export function go(r: Route): void {
   location.hash = formatRoute(r);
+}
+
+/**
+ * Follows an exit to the map at `path`: to the user's copy of it in the
+ * editor when they have one, else to the map in the viewer.
+ */
+export async function goToMap(
+  path: string,
+  tile?: { x: number; y: number },
+): Promise<void> {
+  let mine: number | undefined;
+  try {
+    mine = (await listCopies()).find(
+      (c) => c.path === path && c.state !== "committed",
+    )?.id;
+  } catch {
+    // Without the list, the viewer still shows the map.
+  }
+  go(
+    mine === undefined
+      ? { kind: "file", path, tile }
+      : { kind: "copy", id: mine, tile },
+  );
 }

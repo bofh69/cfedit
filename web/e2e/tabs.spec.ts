@@ -25,10 +25,15 @@ async function tile(page: Page, width: number, x: number, y: number) {
 }
 
 /** A copy of `from` next to the fixture maps, opened in its tab. */
-async function openCopy(page: Page, name: string, from = "maps/test/start") {
+async function openCopy(
+  page: Page,
+  name: string,
+  from = "maps/test/start",
+  edit = (text: string) => text,
+) {
   const text = await (await page.request.get(`/api/v1/content/${from}`)).text();
   const res = await page.request.post("/api/v1/copies", {
-    data: { path: `maps/test/${name}`, new: true, content: text },
+    data: { path: `maps/test/${name}`, new: true, content: edit(text) },
   });
   expect(res.status()).toBe(201);
   const { id } = (await res.json()) as { id: number };
@@ -130,8 +135,18 @@ test("a copy keeps its edits behind another tab, and asks before closing", async
 test("an exit from a copy opens its map in a new tab, keeping the edits", async ({
   page,
 }, info) => {
-  const name = `e2e-tabs-exit-${info.project.name}-${Date.now()}`;
-  const id = await openCopy(page, name);
+  const b = info.project.name;
+  const name = `e2e-tabs-exit-${b}-${Date.now()}`;
+  // The exit leads to the user's copy of its map (test/summit-<browser>,
+  // as test/dest is left uncopied for the viewer's tests).
+  const res = await page.request.post("/api/v1/copies", {
+    data: { path: `maps/test/summit-${b}` },
+  });
+  const body = (await res.json()) as { id?: number; copy_id?: number };
+  const dest = body.id ?? body.copy_id;
+  const id = await openCopy(page, name, "maps/test/start", (t) =>
+    t.replaceAll("slaying dest", `slaying summit-${b}`),
+  );
   const t = await tile(page, 6, 0, 0);
   await page.mouse.click(t.x, t.y);
   await page.keyboard.press("Delete");
@@ -141,17 +156,15 @@ test("an exit from a copy opens its map in a new tab, keeping the edits", async 
   });
   const exit = await tile(page, 6, 2, 2);
   await page.mouse.dblclick(exit.x, exit.y);
-  await expect(page).toHaveURL(/#copy=\d+&x=1&y=1$/);
-  expect(page.url()).not.toContain(`#copy=${id}&`);
-  await expect(tab(page, /^dest \(your copy/)).toHaveAttribute(
-    "aria-selected",
-    "true",
-  );
+  await expect(page).toHaveURL(new RegExp(`#copy=${dest}&x=1&y=1$`));
+  await expect(
+    tab(page, new RegExp(`^summit-${b} \\(your copy`)),
+  ).toHaveAttribute("aria-selected", "true");
   await expect(tab(page, new RegExp(`^${name}`))).toHaveAccessibleName(
     /unsaved/,
   );
   // The keyboard reaches the tabs: Left goes to the copy's, Enter shows it.
-  await tab(page, /^dest/).focus();
+  await tab(page, new RegExp(`^summit-${b}`)).focus();
   await page.keyboard.press("ArrowLeft");
   await expect(tab(page, new RegExp(`^${name}`))).toBeFocused();
   await page.keyboard.press("Enter");

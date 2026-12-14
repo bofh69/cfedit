@@ -25,6 +25,7 @@
 
 <script lang="ts">
   import { tick, untrack } from "svelte";
+  import { HANDOFF_MS, handoff, liveView, type Live } from "./mapview.svelte";
   import ViewMenu from "./ViewMenu.svelte";
   import PaneTab from "./PaneTab.svelte";
   import ObjectPanel from "./ObjectPanel.svelte";
@@ -524,6 +525,43 @@
       else scrollTileTo(t, t.px, t.py);
     });
     scrollTarget = null;
+  });
+
+  // Another view of this map handed over the part of it in view.
+  /** The hand-off this view has taken. */
+  let handedTo: object | null = null;
+  const thisView: Live = {
+    path: () => path,
+    active: () => inTab.active(),
+    spot: () =>
+      scroller
+        ? {
+            tx: scroller.scrollLeft / vs.zoom - margin.left,
+            ty: scroller.scrollTop / vs.zoom - margin.top,
+          }
+        : null,
+  };
+  $effect(() => liveView(thisView));
+  $effect(() => {
+    const h = handoff.v;
+    if (
+      !h ||
+      h.path !== path ||
+      h.from === thisView ||
+      h === handedTo ||
+      Date.now() - h.at > HANDOFF_MS ||
+      !settled ||
+      !canvas ||
+      !inTab.active()
+    )
+      return;
+    handedTo = h;
+    void margin;
+    void tick().then(() => {
+      if (!scroller) return;
+      scroller.scrollLeft = (margin.left + h.tx) * vs.zoom;
+      scroller.scrollTop = (margin.top + h.ty) * vs.zoom;
+    });
   });
 
   // Keep the keyboard's cursor in view, with a tile to spare round it.

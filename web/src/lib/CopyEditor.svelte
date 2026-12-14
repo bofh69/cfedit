@@ -32,7 +32,6 @@
     listCopies,
     rebaseCopy,
     restoreVersion,
-    startCopy,
     submitRequest,
     type RebaseConflict,
     saveCopy,
@@ -41,10 +40,11 @@
     type CopyInfo,
     type MapInfo,
   } from "./api";
-  import { go } from "./route";
+  import { go, goToMap } from "./route";
   import { dropDraft, keepDraft, loadDraft, type Draft } from "./drafts";
   import { STATE_NAMES } from "./requests";
   import { tabContext } from "./tabs.svelte";
+  import { keepView } from "./mapview.svelte";
   import { isPng, pngSize } from "./newfile";
   import { inDialog, inField, listKeys, shownElement, tableKeys } from "./keys";
 
@@ -561,12 +561,10 @@
    * starting one from git if you have none. This copy stays open in its
    * tab, unsaved edits and all.
    */
+  /** Follows an exit: to the user's copy of the map in the editor, or to
+   * the map in the viewer when they have none. */
   async function openMap(path: string, at?: { x: number; y: number }) {
-    await run(async () => {
-      const { id: next } = await startCopy(path);
-      onchange();
-      go({ kind: "copy", id: next, tile: at });
-    });
+    await run(() => goToMap(path, at));
   }
 
   // ── Undo for the arch and face forms ─────────────────────────────
@@ -1152,10 +1150,15 @@
     <div class="title">
       <span class="badge">private copy</span>
       {#if detail.origin_commit}
+        {@const copyPath = detail.path}
         {@const gitPath = detail.moved_from ?? detail.path}
         <button
           class="minor"
-          onclick={() => go({ kind: "file", path: gitPath })}
+          onclick={() => {
+            // The map opens showing the part of it shown here.
+            keepView(copyPath, gitPath);
+            go({ kind: "file", path: gitPath });
+          }}
         >
           View git version
         </button>

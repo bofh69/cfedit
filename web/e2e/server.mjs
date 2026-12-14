@@ -167,6 +167,24 @@ const maps = {
       ],
     ]),
   ),
+  // For each browser, a 3×3 map with an exit at 1,1 to tile 1,0 of a
+  // 2×2 map, which only one test copies (exits lead to the copy).
+  ...Object.fromEntries(
+    ["chromium", "firefox"].flatMap((b) => [
+      [
+        `test/lookout-${b}`,
+        map("Lookout", 3, 3, [
+          ...floor(3, 3),
+          ["door", 1, 1, `slaying top-${b}`, "hp 1", "sp 0"],
+        ]),
+      ],
+      [`test/top-${b}`, map("Top", 2, 2, floor(2, 2))],
+      // Where the editor's exit tests lead: their copies of test/start
+      // lead here instead of to test/dest, which the viewer's tests
+      // need uncopied.
+      [`test/summit-${b}`, map("Summit", 2, 2, floor(2, 2))],
+    ]),
+  ),
   // A map where applying the gate's lever moves the player on in test/Gate.
   "test/gatehouse": map("Gatehouse", 3, 3, [
     ...floor(3, 3),

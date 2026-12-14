@@ -121,7 +121,7 @@ test("a map can be edited and saved with the keyboard only", async ({
 
 test("the file tree, the viewer and Ctrl+S work from the keyboard", async ({
   page,
-}) => {
+}, info) => {
   const index = page.waitForResponse((r) => r.url().endsWith("/api/v1/arches"));
   await page.goto("/");
   await index;
@@ -178,11 +178,14 @@ test("the file tree, the viewer and Ctrl+S work from the keyboard", async ({
   await expect(page).toHaveURL(/x=1&y=1/);
 
   // Ctrl+S in the viewer starts editing, not the browser's "save page".
+  // (On a map the other tests copy too: test/dest is left uncopied, for
+  // the viewer's exit tests.)
+  const summit = `maps/test/summit-${info.project.name}`;
+  await page.goto(`/#file=${encodeURIComponent(summit)}`);
+  await expect(mapOf(page, summit)).toBeVisible();
   await press(page, "Control+s");
   await expect(page).toHaveURL(/#copy=\d+/);
-  await expect(
-    page.getByRole("application", { name: /^Map maps\/test\/dest/ }),
-  ).toBeVisible();
+  await expect(mapOf(page, summit)).toBeVisible();
 });
 
 test("Pick up and Put inside move an object into another", async ({

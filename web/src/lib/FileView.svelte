@@ -30,7 +30,7 @@
     type ObjectView,
   } from "./api";
   import { myPermissions } from "./admin";
-  import { formatRoute, go, type Diff } from "./route";
+  import { formatRoute, go, goToMap, type Diff } from "./route";
   import { useShortcuts } from "./shortcuts.svelte";
   import { useCommands } from "./commands.svelte";
   import { typedTile } from "./palette";
@@ -525,12 +525,10 @@
         objectOf={(o) => objectsOf.get(o)}
         ondestination={copyDestination}
         onfollow={(exit) =>
-          go({
-            kind: "file",
-            path: exit.path,
-            tile:
-              exit.x !== undefined ? { x: exit.x, y: exit.y ?? 0 } : undefined,
-          })}
+          goToMap(
+            exit.path,
+            exit.x !== undefined ? { x: exit.x, y: exit.y ?? 0 } : undefined,
+          )}
       />
       {#if copied}
         <p class="muted copied" role="status">{copied}</p>
@@ -580,14 +578,12 @@
             {path}
             onshow={(e) => viewer?.inspect({ x: e.x, y: e.y })}
             onfollow={(exit) =>
-              go({
-                kind: "file",
-                path: exit.path,
-                tile:
-                  exit.x !== undefined
-                    ? { x: exit.x, y: exit.y ?? 0 }
-                    : undefined,
-              })}
+              goToMap(
+                exit.path,
+                exit.x !== undefined
+                  ? { x: exit.x, y: exit.y ?? 0 }
+                  : undefined,
+              )}
           />
         </section>
       </PaneTab>

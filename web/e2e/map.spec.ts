@@ -34,10 +34,21 @@ async function loaded(page: Page, path: string) {
 
 /** The middle of tile (x, y) on the page, for a map `width` tiles wide. */
 async function tile(page: Page, width: number, x: number, y: number) {
-  const box = await page.locator(".scroll .area").boundingBox();
+  const box = await page
+    .locator(".page:not([hidden]) .scroll .area")
+    .boundingBox();
   if (!box) throw new Error("no map area");
   const size = box.width / width;
   return { x: box.x + (x + 0.5) * size, y: box.y + (y + 0.5) * size };
+}
+
+/** The user's copy of `path`, started if there is none. */
+async function copyOf(page: Page, path: string): Promise<number> {
+  const res = await page.request.post("/api/v1/copies", { data: { path } });
+  const body = (await res.json()) as { id?: number; copy_id?: number };
+  const id = body.id ?? body.copy_id;
+  expect(id, JSON.stringify(body)).toBeDefined();
+  return id!;
 }
 
 /**
@@ -684,33 +695,107 @@ test.describe("map editor", () => {
     expect(copy.versions).toHaveLength(1);
   });
 
-  test("double-clicking an exit with Select opens a copy of its map", async ({
+  test("double-clicking an exit with Select opens the copy of its map", async ({
     page,
   }, info) => {
-    // A copy next to the fixture maps, so its exit's `dest` is theirs.
-    const id = await newCopy(
-      page,
-      `e2e-exit-${info.project.name}-${Date.now()}`,
-      "maps/test/start",
-    );
+    // A copy of test/start next to the fixture maps, its exit leading to
+    // test/summit-<browser> (left uncopied by the others), and the
+    // user's copy of that.
+    const b = info.project.name;
+    const text = await (
+      await page.request.get("/api/v1/content/maps/test/start")
+    ).text();
+    const res = await page.request.post("/api/v1/copies", {
+      data: {
+        path: `maps/test/e2e-exit-${b}-${Date.now()}`,
+        new: true,
+        content: text.replaceAll("slaying dest", `slaying summit-${b}`),
+      },
+    });
+    expect(res.status()).toBe(201);
+    const { id } = (await res.json()) as { id: number };
+    const dest = await copyOf(page, `maps/test/summit-${b}`);
     await openCopy(page, id);
     await expect(
       page.getByRole("button", { name: "Select", exact: true }),
     ).toHaveAttribute("aria-pressed", "true");
     const exit = await tile(page, 6, 2, 2);
     await page.mouse.dblclick(exit.x, exit.y);
-    await expect(page).toHaveURL(/#copy=\d+&x=1&y=1$/);
-    expect(page.url()).not.toContain(`#copy=${id}&`);
-    const copies = await (await page.request.get("/api/v1/copies")).json();
-    const next = Number(/#copy=(\d+)/.exec(page.url())![1]);
-    expect(
-      (copies as { id: number; path: string }[]).find((c) => c.id === next)
-        ?.path,
-    ).toBe("maps/test/dest");
+    await expect(page).toHaveURL(new RegExp(`#copy=${dest}&x=1&y=1$`));
     // The tile it leads to is selected, with its top object.
     await expect(
       page.getByRole("heading", { name: /^Tile 1, 1/ }),
     ).toBeVisible();
+  });
+
+  test("an exit leads to the map in the viewer until there is a copy of it", async ({
+    page,
+  }, info) => {
+    const b = info.project.name;
+    const top = `maps/test/top-${b}`;
+    // From an earlier run: no copy of the map the exit leads to.
+    const copies = (await (
+      await page.request.get("/api/v1/copies")
+    ).json()) as { id: number; path: string }[];
+    for (const c of copies.filter((c) => c.path === top))
+      await page.request.delete(`/api/v1/copies/${c.id}`);
+
+    // From the viewer, and from a copy in the editor: the viewer.
+    const lookout = await copyOf(page, `maps/test/lookout-${b}`);
+    await openCopy(page, lookout);
+    let door = await tile(page, 3, 1, 1);
+    await page.mouse.dblclick(door.x, door.y);
+    const viewed = new RegExp(`#file=${encodeURIComponent(top)}&x=1&y=0$`);
+    await expect(page).toHaveURL(viewed);
+    await page.goto(`/#file=${encodeURIComponent(`maps/test/lookout-${b}`)}`);
+    await expect(
+      page.locator(".page:not([hidden]) .scroll canvas"),
+    ).toBeVisible();
+    door = await tile(page, 3, 1, 1);
+    await page.mouse.dblclick(door.x, door.y);
+    await expect(page).toHaveURL(viewed);
+
+    // Once there is a copy, both lead to it in the editor.
+    const mine = await copyOf(page, top);
+    const edited = new RegExp(`#copy=${mine}&x=1&y=0$`);
+    await page.goto(`/#file=${encodeURIComponent(`maps/test/lookout-${b}`)}`);
+    await expect(
+      page.locator(".page:not([hidden]) .scroll canvas"),
+    ).toBeVisible();
+    door = await tile(page, 3, 1, 1);
+    await page.mouse.dblclick(door.x, door.y);
+    await expect(page).toHaveURL(edited);
+    await page.goto(`/#copy=${lookout}`);
+    await expect(
+      page.locator(".page:not([hidden]) .scroll canvas"),
+    ).toBeVisible();
+    door = await tile(page, 3, 1, 1);
+    await page.mouse.dblclick(door.x, door.y);
+    await expect(page).toHaveURL(edited);
+  });
+
+  test("View git version shows the same part of the map", async ({ page }) => {
+    const id = await copyOf(page, "maps/test/big");
+    await openCopy(page, id);
+    /** The tile at the view's top left corner. */
+    const corner = () =>
+      page.locator(".page:not([hidden]) .scroll").evaluate((el) => {
+        const area = el.querySelector(".area")!;
+        const size = area.getBoundingClientRect().width / 80;
+        return [
+          Math.round(el.scrollLeft / size),
+          Math.round(el.scrollTop / size),
+        ];
+      });
+    await page
+      .locator(".page:not([hidden]) .scroll")
+      .evaluate((el) => el.scrollTo(el.scrollWidth / 3, el.scrollHeight / 4));
+    const here = await corner();
+    expect(here[0]).toBeGreaterThan(5);
+    await showPaneTab(page, "Copy");
+    await page.getByRole("button", { name: "View git version" }).click();
+    await expect(page).toHaveURL(/#file=maps%2Ftest%2Fbig$/);
+    await expect(async () => expect(await corner()).toEqual(here)).toPass();
   });
 
   test("double-clicking an exit with another tool does not follow it", async ({
