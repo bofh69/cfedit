@@ -16,6 +16,7 @@ import type { Tile } from "./reach";
 import { checksOff } from "./usersettings.svelte";
 import { fileExists } from "./neighbours";
 import { loadSchema, type TypeSchema } from "./typeschema";
+import type { Tone } from "./IconButton.svelte";
 
 let faces = $state.raw<FaceIndex | null>(null);
 let schema = $state.raw<TypeSchema | null>(null);
@@ -95,6 +96,15 @@ export function marksOf(problems: Problem[]): ProblemMark[] {
 }
 
 /** "2 errors, 1 warning", or "none found". */
+/** The colour that says what checks found. */
+export function toneOf(problems: { level: string }[]): Tone {
+  return problems.some((p) => p.level === "error")
+    ? "error"
+    : problems.length
+      ? "warning"
+      : "ok";
+}
+
 export function summaryOf(problems: Problem[]): string {
   if (problems.length === 0) return "none found";
   const n = (k: number, what: string) => `${k} ${what}${k === 1 ? "" : "s"}`;
@@ -104,12 +114,13 @@ export function summaryOf(problems: Problem[]): string {
 
 /**
  * Checks the map `get` returns while the calling component is shown;
- * `problems` follows it. `delay` is how long the map must stay unchanged.
+ * `problems` follows it, and `checked` says they have run. `delay` is how
+ * long the map must stay unchanged.
  */
 export function useChecks(
   get: () => { map: MapView; path: string; index: ArchIndex | null } | null,
   delay = 250,
-): { readonly problems: Problem[] } {
+): { readonly problems: Problem[]; readonly checked: boolean } {
   if (!asked) {
     asked = true;
     void faceIndex().then((f) => (faces = f));
@@ -125,6 +136,8 @@ export function useChecks(
       });
   }
   let problems = $state.raw<Problem[]>([]);
+  /** The checks have run on the map (and so `problems` is no guess). */
+  let checked = $state(false);
   $effect(() => {
     const it = get();
     const f = faces;
@@ -134,6 +147,7 @@ export function useChecks(
     const om = others;
     if (!it) {
       problems = [];
+      checked = false;
       return;
     }
     // Areas no one can reach are looked for once these are in.
@@ -153,6 +167,7 @@ export function useChecks(
         off,
       });
       problems = r.problems;
+      checked = true;
       for (const p of r.wantedMaps) askMap(p);
       for (const p of r.wanted)
         void fileExists(p).then((ok) => {
@@ -164,6 +179,9 @@ export function useChecks(
   return {
     get problems() {
       return problems;
+    },
+    get checked() {
+      return checked;
     },
   };
 }

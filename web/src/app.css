@@ -8,6 +8,10 @@
   --tile-grid: rgba(0, 0, 0, 0.08);
   --note-bg: #fff4d6;
   --note-text: #6b4e00;
+  /* What checks found: errors, only warnings, nothing. */
+  --error: #d70015;
+  --warning: #c26a00;
+  --ok: #1e8e3e;
   --cm-keyword: #7a3e9d;
   --cm-key: #1f5f99;
   --cm-name: #8a4b08;
@@ -29,6 +33,9 @@
     --tile-grid: rgba(255, 255, 255, 0.08);
     --note-bg: #3a3220;
     --note-text: #f0d99a;
+    --error: #ff6961;
+    --warning: #ffb340;
+    --ok: #5fd37e;
     --cm-keyword: #d09ae8;
     --cm-key: #8cc2f2;
     --cm-name: #e8b36f;

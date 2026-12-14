@@ -37,6 +37,8 @@
           <IconButton
             icon={e.icon}
             label={e.label}
+            tone={e.tone}
+            hint={e.hint}
             flat
             tip={list.indexOf(e) < 2 ? "start" : "end"}
             active={e === current}

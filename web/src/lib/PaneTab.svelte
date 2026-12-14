@@ -4,6 +4,7 @@
   // the view's tab is in front, `shown` is true and this tab is chosen.
   import { untrack, type Snippet } from "svelte";
   import type { IconName } from "./icons";
+  import type { Tone } from "./IconButton.svelte";
   import { panes, type TabbedSide } from "./panes.svelte";
   import { tabContext } from "./tabs.svelte";
 
@@ -12,6 +13,8 @@
     id,
     label,
     icon,
+    tone,
+    hint,
     order,
     shown = true,
     children,
@@ -20,6 +23,9 @@
     id: string;
     label: string;
     icon?: IconName;
+    /** The icon's colour, and what it means (for the tooltip). */
+    tone?: Tone;
+    hint?: string;
     order: number;
     /** Whether the view this belongs to is shown in its tab. */
     shown?: boolean;
@@ -40,6 +46,12 @@
     },
     get icon() {
       return icon;
+    },
+    get tone() {
+      return tone;
+    },
+    get hint() {
+      return hint;
     },
     get order() {
       return order;

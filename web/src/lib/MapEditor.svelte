@@ -152,7 +152,7 @@
   import { ATTR_NAME, MapDocument, MapObject } from "./mapdoc";
   import type { TileEvent } from "./tiles";
   import type { Problem } from "./checks";
-  import { marksOf, summaryOf, useChecks } from "./checks.svelte";
+  import { marksOf, summaryOf, toneOf, useChecks } from "./checks.svelte";
   import { tabContext } from "./tabs.svelte";
   import { UndoHistory } from "./history.svelte";
   import {
@@ -3065,6 +3065,8 @@
       id="problems"
       label="Problems"
       icon="problems"
+      tone={checks.checked ? toneOf(problems) : undefined}
+      hint={problemSummary}
       order={3}
       {shown}
     >

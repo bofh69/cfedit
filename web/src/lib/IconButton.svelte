@@ -1,3 +1,8 @@
+<script lang="ts" module>
+  /** What checks found: errors, only warnings, or nothing. */
+  export type Tone = "error" | "warning" | "ok";
+</script>
+
 <script lang="ts">
   // A toolbar button showing an icon, with a tooltip that names it, gives
   // its keyboard shortcut and says what it does. The tooltip shows on hover
@@ -17,6 +22,7 @@
     flat = false,
     badge,
     describedby,
+    tone,
     onclick,
   }: {
     icon: IconName;
@@ -37,6 +43,8 @@
     badge?: number | boolean;
     /** Ids of more description, such as a count read out with the name. */
     describedby?: string;
+    /** Colours the icon by what it stands for, such as checks' results. */
+    tone?: Tone;
     onclick: () => void;
   } = $props();
 
@@ -56,6 +64,7 @@
     {onclick}
   >
     <svg
+      style:color={tone ? `var(--${tone})` : undefined}
       viewBox="0 0 24 24"
       width="20"
       height="20"

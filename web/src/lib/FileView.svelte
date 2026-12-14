@@ -32,7 +32,7 @@
   import { useShortcuts } from "./shortcuts.svelte";
   import { useCommands } from "./commands.svelte";
   import { typedTile } from "./palette";
-  import { marksOf, summaryOf, useChecks } from "./checks.svelte";
+  import { marksOf, summaryOf, toneOf, useChecks } from "./checks.svelte";
   import MapOverview from "./MapOverview.svelte";
   import { exits } from "./overview";
   import { tabContext } from "./tabs.svelte";
@@ -522,6 +522,8 @@
         id="problems"
         label="Problems"
         icon="problems"
+        tone={checks.checked ? toneOf(checks.problems) : undefined}
+        hint={summaryOf(checks.problems)}
         order={3}
       >
         <section class="problems pane-fill">

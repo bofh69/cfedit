@@ -200,6 +200,13 @@ test.describe("map viewer", () => {
     await expect(problems.locator("h3")).toHaveText(
       "Problems: 0 errors, 2 warnings",
     );
+    // The tab's icon is coloured by what was found, and says it.
+    const tab = page.getByRole("button", { name: "Problems", exact: true });
+    await expect(tab).toHaveAccessibleDescription(/0 errors, 2 warnings/);
+    await expect(tab.locator("svg")).toHaveAttribute(
+      "style",
+      /var\(--warning\)/,
+    );
     await showPaneTab(page, "Problems");
     await problems.getByRole("button", { name: /tower/ }).click();
     await expect(inspector(page).locator("h3")).toHaveText(/Tile 0, 2/);

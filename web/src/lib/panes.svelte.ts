@@ -8,6 +8,7 @@
 // tab stays chosen going from one map to another.
 
 import type { IconName } from "./icons";
+import type { Tone } from "./IconButton.svelte";
 import { loadString, saveString } from "./storage";
 
 export type Side = "left" | "right" | "bottom";
@@ -20,6 +21,9 @@ export interface PaneEntry {
   id: string;
   label: string;
   icon?: IconName;
+  /** The icon's colour, and what it means (for the tooltip). */
+  tone?: Tone;
+  hint?: string;
   /** Where the tab goes among the others: lower first. */
   order: number;
   /** Whether the view the tab belongs to is on screen. */

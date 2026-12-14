@@ -8,6 +8,7 @@
   import TestServer from "./TestServer.svelte";
   import { tick, untrack } from "svelte";
   import PaneTab from "./PaneTab.svelte";
+  import { toneOf } from "./checks.svelte";
   import { panes } from "./panes.svelte";
   import DiffBody from "./DiffBody.svelte";
   import ImpactView from "./ImpactView.svelte";
@@ -644,6 +645,10 @@
         id="checks"
         label="Checks"
         icon="problems"
+        tone={toneOf(f.problems)}
+        hint={f.problems.length
+          ? `${errors} error${errors === 1 ? "" : "s"}, ${f.problems.length - errors} warning${f.problems.length - errors === 1 ? "" : "s"}`
+          : "none found"}
         order={3}
       >
         {#if f.problems.length}
