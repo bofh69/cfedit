@@ -95,3 +95,43 @@ test("a scene file is shown and edited as settings and commands", async ({
       ),
   );
 });
+
+test("a scene plays on the map it runs on", async ({ page }) => {
+  await page.goto("/#file=maps/test/dance.animation");
+  const dance = page.getByRole("region", { name: "Scene Dance" });
+  await dance.getByRole("button", { name: "Play on the map…" }).click();
+  const dialog = page.getByRole("dialog", {
+    name: "Play scene Dance on the map",
+  });
+  await expect(dialog.getByLabel("Where the scene runs")).toHaveText(
+    /maps\/test\/hall, 1, 1/,
+  );
+  // The chest with the event acts it, from where it stands.
+  await expect(dialog.getByText(/^chest acts it, from 1, 1/)).toBeVisible();
+  const map = dialog.getByRole("application", {
+    name: /^Map maps\/test\/hall/,
+  });
+  await expect(map).toHaveAccessibleName(/chest is at 1, 1\./);
+  const steps = dialog.getByRole("list", { name: "What the scene does" });
+  await expect(steps.getByRole("listitem")).toHaveCount(2);
+  await expect(steps.getByRole("listitem").first()).toContainText(
+    "0.12 s say says it: “Watch this!”",
+  );
+  await expect(dialog.getByText(/The scene ends before “spin”/)).toBeVisible();
+
+  // Scrubbed to the end: it said its line and walked to 2, 1.
+  const time = dialog.getByLabel("Time");
+  await time.fill("1080");
+  await expect(map).toHaveAccessibleName(/chest is at 2, 1\./);
+  await expect(dialog.getByRole("status")).toContainText(
+    "chest says: Watch this!",
+  );
+  // A step's time goes back to it; Play plays on to the end.
+  await steps.getByRole("button", { name: "0.12 s" }).click();
+  await expect(map).toHaveAccessibleName(/chest is at 1, 1\./);
+  await dialog.getByRole("button", { name: "Play" }).click();
+  await expect(map).toHaveAccessibleName(/chest is at 2, 1\./);
+  await expect(dialog.getByText("1.08 s of 1.08 s")).toBeVisible();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog).toBeHidden();
+});

@@ -6,8 +6,6 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
 In this order, cheapest first:
 
-- [ ] Play a CFAnim scene on the map it runs on: the steps (`moveto`,
-      `say`, waits, …) shown as they happen, with a timeline to scrub.
 - [ ] Show how monsters will move, without simulating the server's AI:
       waypoint paths as lines, stand-still monsters marked, wander
       areas, and the range of each spawn generator.

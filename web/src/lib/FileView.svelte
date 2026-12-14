@@ -598,7 +598,7 @@
     {:else if shown.kind === "quest"}
       <QuestEditor text={shown.text} {path} {index} readonly />
     {:else if shown.kind === "scene"}
-      <AnimEditor text={shown.text} {path} readonly />
+      <AnimEditor text={shown.text} {path} {index} readonly />
     {:else if shown.kind === "licence"}
       <LicenseEditor text={shown.text} {path} {at} readonly />
     {:else}

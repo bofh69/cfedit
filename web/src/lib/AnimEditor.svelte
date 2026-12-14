@@ -5,7 +5,8 @@
   // block as a timeline and a list of commands, with fields for each
   // command's parameters.
   import { tick } from "svelte";
-  import { animRefs, type AnimRef } from "./api";
+  import { animRefs, type AnimRef, type ArchIndex } from "./api";
+  import ScenePlayer from "./ScenePlayer.svelte";
   import {
     AnimFile,
     animProblems,
@@ -27,12 +28,15 @@
     path,
     readonly = false,
     onchange,
+    index = null,
   }: {
     text: string;
     /** The file's path (`maps/…`), to find what starts it. */
     path?: string;
     readonly?: boolean;
     onchange?: (text: string) => void;
+    /** The arches, to draw the map a scene is played on. */
+    index?: ArchIndex | null;
   } = $props();
 
   let file = $state.raw<AnimFile>(AnimFile.parse(""));
@@ -90,6 +94,19 @@
       blocks[0] ??
       null,
   );
+
+  // ── Playing a scene on its map ───────────────────────────────────
+  let playDialog: HTMLDialogElement | undefined = $state();
+  let playing = $state.raw<AnimBlock | null>(null);
+  /** What starts scene `b`: the callers that play it (or that a script
+   * fires, naming any scene); all of them when none names it. */
+  function startersOf(b: AnimBlock): AnimRef[] {
+    const own = starters.filter((r) => {
+      const scene = sceneOf(r);
+      return r.from_script || (scene && file.find(scene)?.head === b.head);
+    });
+    return own.length ? own : starters;
+  }
 
   function emit(next: AnimFile) {
     file = next;
@@ -539,6 +556,17 @@
           </button>
         {/if}
       </div>
+      {#if moves.length && starters.length}
+        <button
+          class="minor play"
+          onclick={() => {
+            playing = b;
+            playDialog?.showModal();
+          }}
+        >
+          Play on the map…
+        </button>
+      {/if}
       {#each problemsAt(b.head) as p, k (k)}<p class={`${cls(p)} small`}>
           {p.message}
         </p>{/each}
@@ -831,7 +859,55 @@
   {/if}
 </div>
 
+<dialog
+  bind:this={playDialog}
+  class="play"
+  aria-label={`Play scene ${playing?.name ?? ""} on the map`}
+  onclose={() => (playing = null)}
+>
+  <div class="playbody">
+    <h2>Play {playing?.name ?? ""} on the map</h2>
+    {#if playing}
+      <ScenePlayer
+        {file}
+        block={playing}
+        starters={startersOf(playing)}
+        {index}
+      />
+    {/if}
+    <form method="dialog" class="closing">
+      <button>Close</button>
+    </form>
+  </div>
+</dialog>
+
 <style>
+  dialog.play {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--panel);
+    color: var(--text);
+    width: min(1200px, calc(100vw - 32px));
+    height: calc(100vh - 32px);
+  }
+  .playbody {
+    height: 100%;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .playbody h2 {
+    font-size: 16px;
+    margin: 0;
+  }
+  .closing {
+    display: flex;
+    justify-content: flex-end;
+  }
+  .play.minor {
+    align-self: flex-start;
+  }
   h3 {
     margin: 10px 0 4px;
     font-size: 14px;

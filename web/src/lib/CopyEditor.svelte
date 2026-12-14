@@ -1043,6 +1043,7 @@
       <AnimEditor
         text={viewing ? viewing.text : text}
         path={detail.path}
+        {index}
         readonly={viewing !== null || locked}
         onchange={formChange}
       />
