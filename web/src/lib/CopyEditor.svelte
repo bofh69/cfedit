@@ -1152,11 +1152,13 @@
     <div class="title">
       <span class="badge">private copy</span>
       {#if detail.origin_commit}
-        <a
-          href={`#file=${encodeURIComponent(detail.moved_from ?? detail.path)}`}
+        {@const gitPath = detail.moved_from ?? detail.path}
+        <button
+          class="minor"
+          onclick={() => go({ kind: "file", path: gitPath })}
         >
-          view in git
-        </a>
+          View git version
+        </button>
       {/if}
       {#if !locked && !detail.request}
         <button

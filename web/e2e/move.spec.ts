@@ -75,6 +75,10 @@ test("a tiled map moves into a folder, and its neighbour follows", async ({
     await page.request.get(`${ACCOUNTS}/api/v1/copies/${west!.id}/content`)
   ).text();
   expect(westText).toContain(`tile_path_2 far/east-${browserName}\n`);
+
+  // The git version is the file the copy was moved from.
+  await page.getByRole("button", { name: "View git version" }).click();
+  await expect(page).toHaveURL(/#file=maps%2Ftest%2Feast$/);
 });
 
 test("a map is copied to a new file, and the old one stays", async ({

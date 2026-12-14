@@ -251,14 +251,6 @@
       <h1>cfedit</h1>
       <TabBar />
       <div class="tools">
-        <IconButton
-          icon="newfile"
-          flat
-          tip="end"
-          label="New file"
-          hint="Make a new map, arch, image, dialogue, quest, scene or other file"
-          onclick={startNewFile}
-        />
         <span data-palette-toggle>
           <IconButton
             icon="command"
@@ -297,6 +289,15 @@
             aria-label="Side panel"
             use:listKeys={{ grid: true }}
           >
+            <span class="newfile">
+              <IconButton
+                icon="newfile"
+                flat
+                label="New file"
+                hint="Make a new map, arch, image, dialogue, quest, scene or other file"
+                onclick={startNewFile}
+              />
+            </span>
             <button
               aria-pressed={tab === "files"}
               onclick={() => (tab = "files")}
@@ -472,6 +473,11 @@
     padding: 8px;
     cursor: pointer;
     border-bottom: 2px solid transparent;
+  }
+  .newfile {
+    display: flex;
+    align-items: center;
+    padding-left: 4px;
   }
   .tabs button[aria-pressed="true"] {
     border-bottom-color: var(--accent);
