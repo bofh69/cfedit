@@ -2,6 +2,12 @@
 
 What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
+## Misc
+
+- [ ] The "Problems" icons should change color if there are problems or not.
+- [ ] There should not be text links used for actions, they should be buttons
+      with text, or icons instead.
+
 ## Map viewer
 
 - [ ] Make it possible to view the object's values too. When selecting a

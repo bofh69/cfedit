@@ -160,6 +160,15 @@ async fn a_profile_is_a_manifest_of_git_and_overlays() {
         )
         .await;
     assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    // The list says the generation the manifest will have only when asked
+    // for fresh generations.
+    let list = alice.get(&env.app, "/api/v1/sync/profiles").await.json();
+    assert_eq!(list[0]["generation"], first, "{list}");
+    let list = alice
+        .get(&env.app, "/api/v1/sync/profiles?fresh=true")
+        .await
+        .json();
+    assert_eq!(list[0]["generation"], first + 1, "{list}");
     let m = alice.get(&env.app, &format!("{uri}/manifest")).await.json();
     assert_eq!(m["generation"], first + 1, "{m}");
     let small = entry(&m, "maps/test/small").unwrap().clone();

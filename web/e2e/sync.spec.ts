@@ -183,6 +183,30 @@ test("a copy is pushed to the test server from its page", async ({
     }),
   ]);
 
+  // The Sync dialog shows the same, and what it changes shows here.
+  await openMenu(page);
+  await page.getByRole("button", { name: "Sync" }).click();
+  const sync = page.getByRole("dialog", { name: "Sync to your server" });
+  await expect(sync).toContainText("1 laid over git");
+  await sync.getByRole("button", { name: "Change" }).click();
+  await sync.getByLabel("Name").fill("Home");
+  await sync.getByRole("button", { name: "Save" }).click();
+  await expect(sync.getByText("Home", { exact: true })).toBeVisible();
+  await sync.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByText("On your sync profile “Home”.")).toBeVisible();
+  await page.getByRole("button", { name: "Take it off" }).click();
+  await expect(
+    page.getByRole("button", { name: "Push to “Home”" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Push to “Home”" }).click();
+  await openMenu(page);
+  await page.getByRole("button", { name: "Sync" }).click();
+  await expect(sync).toContainText("1 laid over git");
+  await sync.getByRole("button", { name: "Change" }).click();
+  await sync.getByLabel("Name").fill("Test server");
+  await sync.getByRole("button", { name: "Save" }).click();
+  await sync.getByRole("button", { name: "Close" }).click();
+
   // Taken off, and pushed to the profile that is there.
   await page.getByRole("button", { name: "Take it off" }).click();
   await page.getByRole("button", { name: "Push to “Test server”" }).click();

@@ -7,13 +7,12 @@
     describeStatus,
     firstProfile,
     lays,
-    listProfiles,
-    profileGeneration,
-    saveProfile,
     withOverlay,
     type Overlay,
     type SyncProfile,
   } from "./sync";
+  import { profiles } from "./profiles.svelte";
+  import { tabContext } from "./tabs.svelte";
 
   let {
     overlay,
@@ -24,33 +23,22 @@
     unsaved?: boolean;
   } = $props();
 
-  let profiles = $state<SyncProfile[] | null>(null);
   let chosen = $state<number | null>(null);
   let busy = $state(false);
   let error = $state<string | null>(null);
 
-  const on = $derived(profiles?.filter((p) => lays(p, overlay)) ?? []);
-  const off = $derived(profiles?.filter((p) => !lays(p, overlay)) ?? []);
+  // Kept current while this view's tab is in front.
+  const inTab = tabContext();
+  profiles.use(() => inTab.active());
+
+  const list = $derived(profiles.list);
+  const on = $derived(list?.filter((p) => lays(p, overlay)) ?? []);
+  const off = $derived(list?.filter((p) => !lays(p, overlay)) ?? []);
   const what = $derived(overlay.kind === "copy" ? "this copy" : "this request");
   const verb = $derived(overlay.kind === "copy" ? "Push to" : "Try it on");
 
-  async function load() {
-    const list = await listProfiles();
-    // Bring the generations up to date, so "in sync" is true now.
-    const laid = list.filter((p) => lays(p, overlay));
-    if (laid.length) {
-      await Promise.all(laid.map((p) => profileGeneration(p.id)));
-      profiles = await listProfiles();
-    } else {
-      profiles = list;
-    }
-    if (!off.some((p) => p.id === chosen)) chosen = off[0]?.id ?? null;
-  }
-
   $effect(() => {
-    void overlay.kind;
-    void overlay.id;
-    load().catch((e: Error) => (error = e.message));
+    if (!off.some((p) => p.id === chosen)) chosen = off[0]?.id ?? null;
   });
 
   async function run(f: () => Promise<unknown>) {
@@ -58,7 +46,6 @@
     busy = true;
     try {
       await f();
-      await load();
     } catch (e) {
       error = (e as Error).message;
     } finally {
@@ -70,25 +57,28 @@
     const p = off.find((x) => x.id === chosen);
     return run(() =>
       p
-        ? saveProfile(withOverlay(p, overlay, true), p.id)
-        : saveProfile(firstProfile(overlay)),
+        ? profiles.save(withOverlay(p, overlay, true), p.id)
+        : profiles.save(firstProfile(overlay)),
     );
   }
 
   function takeOff(p: SyncProfile) {
-    return run(() => saveProfile(withOverlay(p, overlay, false), p.id));
+    return run(() => profiles.save(withOverlay(p, overlay, false), p.id));
   }
 </script>
 
 <h3>Test server</h3>
-{#if error}<p class="error" role="alert">{error}</p>{/if}
-{#if profiles === null}
+{#if error ?? profiles.error}
+  <p class="error" role="alert">{error ?? profiles.error}</p>
+{/if}
+{#if list === null}
   <p class="muted">Loading your sync profiles…</p>
 {:else}
   {#each on as p (p.id)}
     <p class="laid">
       On your sync profile “{p.name}”.
       <span role="status">{describeStatus(p)}</span>
+      {#if profiles.checking}<span class="muted">Checking…</span>{/if}
       <button class="link" onclick={() => takeOff(p)} disabled={busy}>
         Take it off
       </button>
@@ -105,7 +95,7 @@
       {/if}
     </p>
   {/if}
-  {#if off.length || !profiles.length}
+  {#if off.length || !list.length}
     <p>
       {#if off.length > 1}
         <label>
@@ -125,7 +115,7 @@
         {/if}
       </button>
       <span class="muted">
-        {#if profiles.length}
+        {#if list.length}
           Lays {what} over git for cfsync on your test server.
         {:else}
           Makes a sync profile, “Test server”, with {what}: set up cfsync for it

@@ -11,18 +11,15 @@
   } from "./api";
   import { session } from "./session.svelte";
   import {
-    deleteProfile,
     describeStatus,
     exportUrl,
     formatPins,
-    listProfiles,
     parsePins,
-    profileGeneration,
-    saveProfile,
     setupCommand,
     type Overlay,
     type SyncProfile,
   } from "./sync";
+  import { profiles } from "./profiles.svelte";
 
   let {
     onToken,
@@ -32,7 +29,6 @@
   } = $props();
 
   let dialog: HTMLDialogElement | undefined = $state();
-  let profiles = $state<SyncProfile[] | null>(null);
   let copies = $state<CopyInfo[]>([]);
   let requests = $state<RequestListEntry[]>([]);
   let error = $state<string | null>(null);
@@ -49,22 +45,17 @@
 
   const origin = new URL(".", document.baseURI).href.replace(/\/$/, "");
 
+  /** The dialog is open: the profiles are kept current meanwhile. */
+  let shown = $state(false);
+  profiles.use(() => shown);
+
   export async function open() {
     error = null;
     editing = null;
     dialog?.showModal();
-    await load();
-  }
-
-  async function load() {
-    try {
-      const list = await listProfiles();
-      // Bring each generation up to date, so "in sync" is true now.
-      await Promise.all(list.map((p) => profileGeneration(p.id)));
-      profiles = await listProfiles();
-    } catch (e) {
-      error = (e as Error).message;
-    }
+    shown = true;
+    // Loaded again, also when another view keeps them current.
+    await profiles.refresh();
   }
 
   async function edit(p: SyncProfile | null) {
@@ -98,7 +89,7 @@
     error = null;
     busy = true;
     try {
-      await saveProfile(
+      await profiles.save(
         {
           name: name.trim(),
           include: include
@@ -111,7 +102,6 @@
         editing || undefined,
       );
       editing = null;
-      await load();
     } catch (err) {
       error = (err as Error).message;
     } finally {
@@ -123,8 +113,7 @@
     if (!confirm(`Delete the sync profile “${p.name}”?`)) return;
     error = null;
     try {
-      await deleteProfile(p.id);
-      await load();
+      await profiles.remove(p.id);
     } catch (e) {
       error = (e as Error).message;
     }
@@ -140,7 +129,11 @@
   );
 </script>
 
-<dialog bind:this={dialog} aria-labelledby="sync-title">
+<dialog
+  bind:this={dialog}
+  aria-labelledby="sync-title"
+  onclose={() => (shown = false)}
+>
   <div class="body">
     <h2 id="sync-title">Sync to your server</h2>
     <p class="muted">
@@ -149,7 +142,9 @@
       <code>cfsync</code> agent beside the server keeps its files in step, with an
       API token of yours that may read them.
     </p>
-    {#if error}<p class="error" role="alert">{error}</p>{/if}
+    {#if error ?? profiles.error}
+      <p class="error" role="alert">{error ?? profiles.error}</p>
+    {/if}
 
     {#if editing !== null}
       <form class="box" onsubmit={save}>
@@ -221,12 +216,12 @@
           </button>
         </div>
       </form>
-    {:else if profiles}
-      {#if profiles.length === 0}
+    {:else if shown && profiles.list}
+      {#if profiles.list.length === 0}
         <p class="muted">You have no sync profiles.</p>
       {:else}
         <ul>
-          {#each profiles as p (p.id)}
+          {#each profiles.list as p (p.id)}
             <li>
               <div class="row">
                 <strong class="name">{p.name}</strong>

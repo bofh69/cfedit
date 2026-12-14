@@ -35,9 +35,12 @@ export type ProfileDraft = Pick<
   "name" | "include" | "pins" | "overlays"
 >;
 
-export async function listProfiles(): Promise<SyncProfile[]> {
+/** The user's profiles; `fresh` brings their generations up to date
+ * first (slower), so the agents' status says truly whether they are in
+ * sync. */
+export async function listProfiles(fresh = false): Promise<SyncProfile[]> {
   return (await (
-    await request(`${BASE}/sync/profiles`)
+    await request(`${BASE}/sync/profiles${fresh ? "?fresh=true" : ""}`)
   ).json()) as SyncProfile[];
 }
 
@@ -58,14 +61,6 @@ export async function saveProfile(
 
 export async function deleteProfile(id: number) {
   await request(`${BASE}/sync/profiles/${id}`, { method: "DELETE" });
-}
-
-/** The manifest's current generation (building it if need be). */
-export async function profileGeneration(id: number): Promise<number> {
-  const m = (await (
-    await request(`${BASE}/sync/profiles/${id}/manifest`)
-  ).json()) as { generation: number };
-  return m.generation;
 }
 
 /** How the agent stands, in words. */

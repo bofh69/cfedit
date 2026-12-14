@@ -15,6 +15,8 @@
 //!
 //! - `GET`, `POST /sync/profiles`, `GET`, `PUT`, `DELETE
 //!   /sync/profiles/{id}`: the user's profiles (changes need a session).
+//!   `GET /sync/profiles?fresh=true` first brings each generation up to
+//!   date, so the agents' status says truly whether they are in sync.
 //! - `GET /sync/profiles/{id}/manifest`: the manifest.
 //! - `GET /sync/profiles/{id}/watch?since=N`: waits (up to about a
 //!   minute) until the generation is past `N`, and says which it is.
@@ -54,6 +56,8 @@ const MAX_BATCH: u64 = 32 << 20;
 const MANIFEST_TTL: Duration = Duration::from_secs(60);
 /// How long a watch waits.
 const WATCH: Duration = Duration::from_secs(55);
+/// The file lists of this many commits are kept.
+const BLOB_LISTS: usize = 16;
 
 pub fn router() -> Router<SharedState> {
     Router::new()
@@ -92,10 +96,16 @@ struct Built {
     by_id: Arc<HashMap<String, Source>>,
 }
 
-/// The manifests built, and a signal that a copy changed.
+/// A commit's files: path, blob id and size.
+type BlobList = Arc<Vec<(String, String, u64)>>;
+
+/// The manifests built, the commits' file lists (which never change, so
+/// manifests built again, of any profile, need not list them again), and
+/// a signal that a copy changed.
 #[derive(Default)]
 pub struct SyncState {
     built: tokio::sync::Mutex<HashMap<i64, Built>>,
+    blobs: tokio::sync::Mutex<HashMap<(usize, String), BlobList>>,
     changed: tokio::sync::Notify,
 }
 
@@ -104,6 +114,21 @@ impl SyncState {
     pub fn changed(&self) {
         self.changed.notify_waiters();
     }
+}
+
+/// The files of repository `i` at `commit` (a full commit id).
+async fn blob_list(state: &SharedState, i: usize, commit: &str) -> ApiResult<BlobList> {
+    let key = (i, commit.to_string());
+    if let Some(l) = state.sync.blobs.lock().await.get(&key) {
+        return Ok(l.clone());
+    }
+    let list = Arc::new(state.repositories[i].list_blobs(commit).await?);
+    let mut lists = state.sync.blobs.lock().await;
+    if lists.len() >= BLOB_LISTS {
+        lists.clear();
+    }
+    lists.insert(key, list.clone());
+    Ok(list)
 }
 
 /// The id git gives a blob of these bytes: SHA-1 (40 hex digits), or
@@ -217,14 +242,29 @@ fn session_only(user: &CurrentUser) -> ApiResult<()> {
     Ok(())
 }
 
+#[derive(Deserialize)]
+struct ListQuery {
+    #[serde(default)]
+    fresh: bool,
+}
+
 async fn list(
     State(state): State<SharedState>,
     user: CurrentUser,
+    Query(q): Query<ListQuery>,
 ) -> ApiResult<Json<Vec<Profile>>> {
-    let rows: Vec<Row> = sqlx::query_as(select_profile!("WHERE owner_id = ? ORDER BY name"))
-        .bind(user.id)
-        .fetch_all(&state.store.pool)
-        .await?;
+    let select = || {
+        sqlx::query_as::<_, Row>(select_profile!("WHERE owner_id = ? ORDER BY name"))
+            .bind(user.id)
+            .fetch_all(&state.store.pool)
+    };
+    let mut rows = select().await?;
+    if q.fresh && !rows.is_empty() {
+        for row in &rows {
+            current(&state, &user, row).await?;
+        }
+        rows = select().await?;
+    }
     Ok(Json(rows.iter().map(Row::profile).collect()))
 }
 
@@ -482,7 +522,7 @@ async fn current(
     let mut files: BTreeMap<String, Entry> = BTreeMap::new();
     let mut long = false;
     for (i, (repo, commit)) in state.repositories.iter().zip(&inputs.commits).enumerate() {
-        for (rel, id, size) in repo.list_blobs(commit).await? {
+        for (rel, id, size) in blob_list(state, i, commit).await?.iter() {
             long |= id.len() == 64;
             let path = format!("{}/{rel}", repo.mount);
             if wanted(&path) {
@@ -490,8 +530,8 @@ async fn current(
                     path.clone(),
                     Entry {
                         path,
-                        id,
-                        size,
+                        id: id.clone(),
+                        size: *size,
                         source: Source::Git(i),
                     },
                 );
