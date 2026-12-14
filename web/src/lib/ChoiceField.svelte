@@ -101,7 +101,7 @@
     {#if near.length && !readonly}
       <button
         type="button"
-        class="link"
+        class="glyph"
         title={`Choose from the ${what}s in this folder`}
         aria-label={`Choose from the ${what}s in this folder`}
         onclick={() => {
@@ -174,12 +174,5 @@
     display: block;
     font-size: 11px;
     color: #c0392b;
-  }
-  .link {
-    border: 0;
-    background: none;
-    cursor: pointer;
-    color: var(--accent);
-    padding: 0 2px;
   }
 </style>

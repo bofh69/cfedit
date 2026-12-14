@@ -325,7 +325,7 @@
     <td>
       {#if mine && !readonly}
         <button
-          class="link"
+          class="glyph"
           title={inherited.has(r.key)
             ? `Use the arch's value (${inherited.get(r.key)})`
             : "Remove"}
@@ -484,12 +484,6 @@
   .bits label {
     display: inline-block;
     margin-right: 8px;
-  }
-  .link {
-    border: 0;
-    background: none;
-    cursor: pointer;
-    color: var(--muted);
   }
   .muted {
     color: var(--muted);

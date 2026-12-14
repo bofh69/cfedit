@@ -343,7 +343,7 @@
                 </div>
               {/each}
               {#if rules.length < 20}
-                <button type="button" class="link" onclick={addRule}>
+                <button type="button" class="minor" onclick={addRule}>
                   Add a pattern
                 </button>
               {/if}
@@ -475,12 +475,6 @@
     border-radius: 4px;
     background: var(--bg);
     color: var(--text);
-  }
-  .link {
-    border: 0;
-    background: none;
-    padding: 0;
-    color: var(--accent);
   }
   .muted {
     color: var(--muted);

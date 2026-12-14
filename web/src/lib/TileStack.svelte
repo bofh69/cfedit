@@ -72,7 +72,7 @@
   </span>
   {#if stack.length > 1}
     <button
-      class="link"
+      class="minor"
       onclick={onchooseall}
       disabled={chosen.size === stack.length}
     >

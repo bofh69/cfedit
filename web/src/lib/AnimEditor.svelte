@@ -508,7 +508,7 @@
         </label>
         {#if !readonly}
           <button
-            class="link"
+            class="glyph"
             title="Earlier in the file"
             aria-label="Move scene up"
             disabled={k0 === 0}
@@ -517,7 +517,7 @@
             ↑
           </button>
           <button
-            class="link"
+            class="glyph"
             title="Later in the file"
             aria-label="Move scene down"
             disabled={k0 === blocks.length - 1}
@@ -526,7 +526,7 @@
             ↓
           </button>
           <button
-            class="link"
+            class="glyph"
             title="Remove this scene"
             aria-label={`Remove scene ${b.name}`}
             onclick={() => {
@@ -765,7 +765,7 @@
             {#if !readonly}
               <span class="actions">
                 <button
-                  class="link"
+                  class="glyph"
                   title="Up"
                   aria-label={`Move row ${k + 1} up`}
                   disabled={k === 0}
@@ -774,7 +774,7 @@
                   ↑
                 </button>
                 <button
-                  class="link"
+                  class="glyph"
                   title="Down"
                   aria-label={`Move row ${k + 1} down`}
                   disabled={k === rows.length - 1}
@@ -783,7 +783,7 @@
                   ↓
                 </button>
                 <button
-                  class="link"
+                  class="glyph"
                   title="Add a command after this one"
                   aria-label={`Add a command after row ${k + 1}`}
                   onclick={() => {
@@ -794,7 +794,7 @@
                   +
                 </button>
                 <button
-                  class="link"
+                  class="glyph"
                   title="Remove this row"
                   aria-label={`Remove row ${k + 1}`}
                   onclick={() => {

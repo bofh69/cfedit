@@ -317,7 +317,7 @@
           {/each}
           {#if spec?.max === 0 && !readonly}
             <button
-              class="link"
+              class="glyph"
               title={`Another ${spec.args.at(-1)}`}
               aria-label={`Add a ${spec.args.at(-1)} to ${what} ${s + 1} of rule ${i + 1}`}
               onclick={() => update(i, (r) => r[key][s]!.push(""))}
@@ -332,7 +332,7 @@
           {/if}
           {#if !readonly}
             <button
-              class="link"
+              class="glyph"
               title={`Remove this ${what}`}
               aria-label={`Remove ${what} ${s + 1} of rule ${i + 1}`}
               onclick={() => update(i, (r) => r[key].splice(s, 1))}
@@ -442,7 +442,7 @@
           {#if !readonly}
             <span class="actions">
               <button
-                class="link"
+                class="glyph"
                 title="Up (tried earlier)"
                 aria-label={`Move rule ${i + 1} up`}
                 disabled={i === 0 || !!filter.trim()}
@@ -451,7 +451,7 @@
                 ↑
               </button>
               <button
-                class="link"
+                class="glyph"
                 title="Down (tried later)"
                 aria-label={`Move rule ${i + 1} down`}
                 disabled={i === rules.length - 1 || !!filter.trim()}
@@ -460,7 +460,7 @@
                 ↓
               </button>
               <button
-                class="link"
+                class="glyph"
                 title="Add a rule after this one"
                 aria-label={`Add a rule after rule ${i + 1}`}
                 onclick={() => addRule(i + 1)}
@@ -468,7 +468,7 @@
                 +
               </button>
               <button
-                class="link"
+                class="glyph"
                 title="Remove this rule"
                 aria-label={`Remove rule ${i + 1}`}
                 onclick={() => removeRule(i)}
@@ -561,7 +561,7 @@
                   {#if m.length > MAX_MSG * 0.8}{m.length} / {MAX_MSG}{/if}
                   {#if !readonly && rule.msg.length > 1}
                     <button
-                      class="link"
+                      class="glyph"
                       title="Remove this message"
                       aria-label={`Remove message ${k + 1} of rule ${i + 1}`}
                       onclick={() => update(i, (r) => r.msg.splice(k, 1))}
@@ -574,7 +574,7 @@
             {/each}
             {#if !readonly}
               <button
-                class="link small"
+                class="minor small"
                 aria-label={`Add a message to rule ${i + 1}`}
                 onclick={() => {
                   update(i, (r) => r.msg.push(""));
@@ -646,7 +646,7 @@
                   </select>
                   {#if !readonly}
                     <button
-                      class="link"
+                      class="glyph"
                       title="Remove this reply"
                       aria-label={`Remove reply ${k + 1} of rule ${i + 1}`}
                       onclick={() => update(i, (r) => r.replies!.splice(k, 1))}
@@ -659,7 +659,7 @@
             </ul>
             {#if !readonly}
               <button
-                class="link small"
+                class="minor small"
                 aria-label={`Add a reply to rule ${i + 1}`}
                 onclick={() => {
                   update(i, (r) => (r.replies ??= []).push(["", ""]));

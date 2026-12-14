@@ -1668,12 +1668,12 @@
           <h3>
             Tile {shown.x}, {shown.y}
             {#if pinned}
-              <button class="link" onclick={() => (pinned = null)}>
+              <button class="minor" onclick={() => (pinned = null)}>
                 unpin
               </button>
               {#if ondestination}
                 <button
-                  class="link"
+                  class="minor"
                   title="Copy this tile as the destination of exits (Shift+D)"
                   onclick={() => {
                     const t = inspected();
@@ -1915,7 +1915,7 @@
     text-decoration: underline;
     font: inherit;
   }
-  h3 .link {
+  h3 .minor {
     font-weight: normal;
     margin-left: 8px;
   }

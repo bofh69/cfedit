@@ -605,7 +605,7 @@
       </span>
     {/if}
     {#if shown && !loading && canEdit}
-      <button class="link" onclick={() => (duplicating = true)}>
+      <button class="minor" onclick={() => (duplicating = true)}>
         Copy to a new file…
       </button>
     {/if}
@@ -705,7 +705,7 @@
                 <!-- One open copy per file: finish or discard it before
                    starting one at another version. -->
                 <button
-                  class="link"
+                  class="minor"
                   disabled={starting || myCopy !== null}
                   title={myCopy !== null
                     ? "You have a copy of this file already; finish or discard it first"
@@ -722,7 +722,7 @@
     </table>
     {#if !historyComplete && historyLimit < 1000}
       <button
-        class="link"
+        class="minor"
         onclick={() => (historyLimit = historyLimit < 200 ? 200 : 1000)}
       >
         Show older versions

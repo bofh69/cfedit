@@ -230,7 +230,7 @@
                   />
                   {#if !readonly}
                     <button
-                      class="link"
+                      class="minor"
                       onclick={() => {
                         typing = new Set(
                           [...typing].filter((x) => x !== r.line),
@@ -314,7 +314,7 @@
                     : undefined}
                   {#if want && want !== r.value.trim() && !findLicence(lic!.value)!.urls.includes(r.value.trim())}
                     <button
-                      class="link"
+                      class="minor"
                       title={want}
                       onclick={() => attempt(() => file.setField(r.line, want))}
                     >

@@ -511,7 +511,7 @@
                 {/if}
                 {#if d.can_change_files && many}
                   <button
-                    class="link"
+                    class="minor"
                     onclick={() => removeFile(f)}
                     disabled={busy}
                     aria-label={`Take ${f.path} out`}
@@ -875,12 +875,12 @@
                   >
                     Reply
                   </button>
-                  <button class="link" onclick={() => (replyTo = null)}>
+                  <button class="minor" onclick={() => (replyTo = null)}>
                     Cancel
                   </button>
                 {:else}
                   <button
-                    class="link"
+                    class="minor"
                     onclick={() => {
                       replyTo = e.comment.id;
                       replyText = "";
@@ -891,7 +891,7 @@
                 {/if}
                 {#if e.comment.can_resolve}
                   <button
-                    class="link"
+                    class="minor"
                     onclick={() => toggleResolved(e.comment)}
                     disabled={busy}
                   >
@@ -1041,7 +1041,7 @@
               {#if d.state !== "approved" && file?.copy_id != null}
                 {@const copy = file.copy_id}
                 <button
-                  class="link"
+                  class="minor"
                   onclick={() => go({ kind: "copy", id: copy })}
                 >
                   Edit your copy{many ? ` of ${file.path}` : ""}

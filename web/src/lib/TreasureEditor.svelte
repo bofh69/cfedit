@@ -524,7 +524,7 @@
           {#if !readonly}
             <span class="actions">
               <button
-                class="link"
+                class="glyph"
                 title="Up"
                 aria-label={`Move ${label(p)} up`}
                 disabled={i === 0}
@@ -533,7 +533,7 @@
                 ↑
               </button>
               <button
-                class="link"
+                class="glyph"
                 title="Down"
                 aria-label={`Move ${label(p)} down`}
                 disabled={i === chain.entries.length - 1}
@@ -542,7 +542,7 @@
                 ↓
               </button>
               <button
-                class="link"
+                class="glyph"
                 title="Remove"
                 aria-label={`Remove ${label(p)}`}
                 onclick={() => remove(at, p)}
@@ -586,7 +586,7 @@
                 {which === "yes" ? "If it was made:" : "If it was not made:"}
                 {#if !readonly}
                   <button
-                    class="link"
+                    class="glyph"
                     title={`Remove the ${which} branch`}
                     aria-label={`Remove the ${which} branch of ${label(p)}`}
                     onclick={() => unbranch(at, p, which)}
@@ -603,7 +603,7 @@
           <span class="small">
             {#if !entryBranch(e, "yes")}
               <button
-                class="link"
+                class="minor"
                 title="Things made only when this entry is"
                 onclick={() => branch(at, p, "yes")}
                 aria-label={`Add a yes branch to ${label(p)}`}
@@ -613,7 +613,7 @@
             {/if}
             {#if !entryBranch(e, "no")}
               <button
-                class="link"
+                class="minor"
                 title="Things made only when this entry is not"
                 onclick={() => branch(at, p, "no")}
                 aria-label={`Add a no branch to ${label(p)}`}
@@ -764,7 +764,7 @@
           </select>
           {#if !readonly}
             <button
-              class="link"
+              class="glyph"
               title="Remove this list"
               aria-label={`Remove the list ${list.name}`}
               onclick={() => removeList(at)}

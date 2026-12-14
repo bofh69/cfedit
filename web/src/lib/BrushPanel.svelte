@@ -425,9 +425,9 @@
   <p class="undone" role="status">
     {#if deleted.length}
       Deleted “{deleted.at(-1)?.name}”.
-      <button class="link" onclick={undoDelete}>Undo</button>
+      <button class="minor" onclick={undoDelete}>Undo</button>
       <button
-        class="link"
+        class="glyph"
         title="Dismiss"
         aria-label="Dismiss"
         onclick={() => (deleted = [])}
@@ -437,7 +437,7 @@
     {:else}
       Could not undo: {undoError}
       <button
-        class="link"
+        class="glyph"
         title="Dismiss"
         aria-label="Dismiss"
         onclick={() => (undoError = null)}

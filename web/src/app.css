@@ -77,12 +77,47 @@ button:disabled {
   opacity: 0.5;
   cursor: default;
 }
+/* A link to somewhere (a tile, a file, a line): actions are buttons. */
 button.link {
   border: 0;
   background: none;
   padding: 0 4px;
   color: var(--accent);
   text-decoration: underline;
+}
+/* An action in a row or a sentence: a small button with its words. */
+button.minor {
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--panel);
+  font-size: 0.92em;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+button.minor:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+/* An action named by a sign (✕, ↑, +), its words in its label. */
+button.glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 3px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: none;
+  color: var(--muted);
+  line-height: 1;
+  vertical-align: middle;
+}
+button.glyph:hover:not(:disabled) {
+  border-color: var(--border);
+  background: var(--panel);
+  color: var(--text);
 }
 
 /* Read by screen readers, not shown. */

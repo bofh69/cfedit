@@ -424,7 +424,7 @@
               <td>
                 <button
                   type="button"
-                  class="link"
+                  class="glyph"
                   title="Remove"
                   aria-label={`Remove ${e.arch || `entry ${i + 1}`}`}
                   onclick={() =>
@@ -810,12 +810,6 @@
   }
   .error {
     color: #c0392b;
-  }
-  .link {
-    border: 0;
-    background: none;
-    cursor: pointer;
-    color: var(--muted);
   }
   .content-form {
     display: grid;

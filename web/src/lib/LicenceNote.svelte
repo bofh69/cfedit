@@ -63,7 +63,7 @@
       </p>
       {#if target}
         <button
-          class="link"
+          class="minor"
           onclick={() =>
             openNewFile({
               kind: "licence",
@@ -138,13 +138,5 @@
   }
   .warn {
     color: #b9770e;
-  }
-  .link {
-    border: 0;
-    background: none;
-    color: var(--accent);
-    padding: 0;
-    font: inherit;
-    cursor: pointer;
   }
 </style>

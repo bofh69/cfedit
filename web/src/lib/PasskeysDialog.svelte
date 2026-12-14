@@ -257,7 +257,7 @@
         {#if data.has_password && data.passkeys.length > 0}
           <button
             type="button"
-            class="link"
+            class="minor"
             disabled={busy}
             onclick={dropPassword}
           >
@@ -346,15 +346,8 @@
     border-radius: 4px;
     background: var(--bg);
   }
-  .link {
+  .minor {
     align-self: flex-start;
-    border: 0;
-    background: none;
-    padding: 0;
-    color: var(--accent);
-  }
-  .link:hover {
-    text-decoration: underline;
   }
   .muted {
     color: var(--muted);

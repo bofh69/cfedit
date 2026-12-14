@@ -46,7 +46,7 @@
         <td>
           {#if !readonly}
             <button
-              class="link"
+              class="glyph"
               onclick={() => onset(k, null)}
               title="Remove"
               aria-label={`Remove ${k}`}
@@ -75,7 +75,7 @@
           />
         </td>
         <td>
-          <button class="link" onclick={add}>Add</button>
+          <button class="minor" onclick={add}>Add</button>
         </td>
       </tr>
     {/if}

@@ -2957,7 +2957,7 @@
         <div class="notice" role="status">
           <span>{notice}</span>
           <button
-            class="link"
+            class="glyph"
             title="Dismiss"
             aria-label="Dismiss"
             onclick={() => (notice = null)}
@@ -3195,13 +3195,13 @@
               {#if d.back}
                 Way back to {d.back.path === path ? "" : `${d.back.path} `}{d
                   .back.x}, {d.back.y}: leads to {destinationLabel(d)}.
-                <button class="link" onclick={goToWayBack}>Go there</button>
+                <button class="minor" onclick={goToWayBack}>Go there</button>
               {:else}
                 Destination: {destinationLabel(d)}{d.arch
                   ? ` (${d.arch})`
                   : ""}.
               {/if}
-              <button class="link" onclick={() => holdDestination(null)}>
+              <button class="minor" onclick={() => holdDestination(null)}>
                 Forget it
               </button>
             </p>

@@ -79,7 +79,7 @@
       On your sync profile “{p.name}”.
       <span role="status">{describeStatus(p)}</span>
       {#if profiles.checking}<span class="muted">Checking…</span>{/if}
-      <button class="link" onclick={() => takeOff(p)} disabled={busy}>
+      <button class="minor" onclick={() => takeOff(p)} disabled={busy}>
         Take it off
       </button>
     </p>

@@ -350,7 +350,7 @@
         </div>
         {#if !readonly}
           <button
-            class="link remove"
+            class="glyph remove"
             title="Remove this face"
             aria-label={`Remove the face ${f.name}`}
             onclick={() => remove(at)}
@@ -426,7 +426,7 @@
                 {#if !readonly}
                   <span class="frame-actions">
                     <button
-                      class="link"
+                      class="glyph"
                       title="Earlier"
                       aria-label={`Move frame ${i + 1} earlier`}
                       disabled={i === 0}
@@ -435,7 +435,7 @@
                       ←
                     </button>
                     <button
-                      class="link"
+                      class="glyph"
                       title="Later"
                       aria-label={`Move frame ${i + 1} later`}
                       disabled={i === fr.frames.length - 1}
@@ -444,7 +444,7 @@
                       →
                     </button>
                     <button
-                      class="link"
+                      class="glyph"
                       title="Remove"
                       aria-label={`Remove frame ${i + 1}`}
                       onclick={() => removeFrame(at, a, i)}
@@ -478,7 +478,7 @@
         </div>
         {#if !readonly}
           <button
-            class="link remove"
+            class="glyph remove"
             title="Remove this animation"
             aria-label={`Remove the animation ${a.name}`}
             onclick={() => remove(at)}
@@ -617,17 +617,6 @@
     position: absolute;
     top: 4px;
     right: 4px;
-  }
-  .link {
-    border: 0;
-    background: none;
-    cursor: pointer;
-    color: var(--accent);
-    padding: 0 3px;
-  }
-  .link:disabled {
-    color: var(--muted);
-    cursor: default;
   }
   .muted {
     color: var(--muted);

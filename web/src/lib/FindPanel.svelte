@@ -131,7 +131,7 @@
   >
     <h3>
       Find
-      <button class="link close" onclick={close} aria-label="Close Find">
+      <button class="glyph close" onclick={close} aria-label="Close Find">
         ✕
       </button>
     </h3>
@@ -240,7 +240,7 @@
   </section>
 {:else}
   <p class="closed">
-    <button class="link" onclick={open}>Find on this map</button>
+    <button class="minor" onclick={open}>Find on this map</button>
     <span class="muted">
       (Ctrl+F), by arch, name or any attribute, and replace or set what is
       found.

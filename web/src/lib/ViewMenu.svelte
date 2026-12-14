@@ -153,13 +153,13 @@
   {#if vs.hidden.length}
     <span class="hidden-note">
       Hidden: {vs.hidden.map((l) => LAYER_NAMES[l].toLowerCase()).join(", ")}
-      <button class="link" onclick={() => (vs.hidden = [])}>Show all</button>
+      <button class="minor" onclick={() => (vs.hidden = [])}>Show all</button>
     </span>
   {/if}
   {#if changes !== undefined && vs.showChanges}
     <span class="hidden-note" role="status">
       {changes}
-      <button class="link" onclick={() => (vs.showChanges = false)}>
+      <button class="minor" onclick={() => (vs.showChanges = false)}>
         Hide
       </button>
     </span>

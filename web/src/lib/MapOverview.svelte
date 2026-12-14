@@ -106,12 +106,12 @@
             {#if onfollow && e.exit.kind === "map"}
               {@const to = e.exit}
               <button
-                class="link go"
+                class="glyph go"
                 onclick={() => onfollow(to)}
                 aria-label={`Go to ${to.path}`}
                 title={`Go to ${to.path}`}
               >
-                go
+                →
               </button>
             {/if}
           </li>

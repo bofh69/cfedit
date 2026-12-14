@@ -764,7 +764,7 @@
     {/if}
     {#if checkErrors}
       <button
-        class="link checks"
+        class="minor checks"
         onclick={() => panes.reveal("bottom", "copy")}
         title="The checks of the saved version found errors"
       >
@@ -825,7 +825,7 @@
     <p class="ok" role="status">
       {moved}
       <button
-        class="link"
+        class="glyph"
         title="Dismiss"
         aria-label="Dismiss"
         onclick={() => (moved = null)}
@@ -873,11 +873,11 @@
   {#if draft?.kind === "restored" && dirty}
     <p class="ok" role="status">
       Brought back your unsaved edits from {draftTime}, which this browser kept.
-      <button class="link" onclick={throwAwayDraft} disabled={busy}>
+      <button class="minor" onclick={throwAwayDraft} disabled={busy}>
         Throw them away
       </button>
       <button
-        class="link"
+        class="glyph"
         title="Dismiss"
         aria-label="Dismiss"
         onclick={() => (draft = null)}
@@ -905,7 +905,7 @@
     <p class="ok">
       {rebased}
       <button
-        class="link"
+        class="glyph"
         title="Dismiss"
         aria-label="Dismiss"
         onclick={() => (rebased = null)}
@@ -1160,7 +1160,7 @@
       {/if}
       {#if !locked && !detail.request}
         <button
-          class="link"
+          class="minor"
           disabled={busy || dirty}
           title={dirty ? "Save your changes first" : undefined}
           onclick={() => (moving = true)}
@@ -1170,7 +1170,7 @@
       {/if}
       {#if detail.current}
         <button
-          class="link"
+          class="minor"
           disabled={busy || dirty}
           title={dirty ? "Save your changes first" : undefined}
           onclick={() => (duplicating = true)}
@@ -1253,7 +1253,7 @@
                 <span class="muted">current</span>
               {:else}
                 <button
-                  class="link"
+                  class="minor"
                   onclick={() => view(v.number)}
                   disabled={busy}
                 >
@@ -1261,7 +1261,7 @@
                 </button>
                 {#if !locked}
                   <button
-                    class="link"
+                    class="minor"
                     onclick={() => restore(v.number)}
                     disabled={busy}
                   >

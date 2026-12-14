@@ -301,7 +301,7 @@
                   <td>
                     {#if !readonly}
                       <button
-                        class="link"
+                        class="glyph"
                         title="Remove"
                         aria-label={`Remove ${k}`}
                         onclick={() => set(object, k, null)}
@@ -330,7 +330,7 @@
                     />
                   </td>
                   <td>
-                    <button class="link" onclick={() => addAttr(object)}>
+                    <button class="minor" onclick={() => addAttr(object)}>
                       Add
                     </button>
                   </td>
@@ -521,12 +521,6 @@
   }
   .block summary {
     cursor: pointer;
-  }
-  .link {
-    border: 0;
-    background: none;
-    cursor: pointer;
-    color: var(--accent);
   }
   .muted {
     color: var(--muted);

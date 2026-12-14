@@ -389,7 +389,7 @@
           </label>
           {#if !readonly}
             <button
-              class="link"
+              class="glyph"
               title="Remove this quest"
               aria-label={`Remove quest ${quest.name}`}
               onclick={() => removeQuest(at)}
@@ -559,7 +559,7 @@
                 {#if !readonly}
                   <span class="actions">
                     <button
-                      class="link"
+                      class="glyph"
                       title="Up"
                       aria-label={`Move step ${k + 1} up`}
                       disabled={k === 0}
@@ -574,7 +574,7 @@
                       ↑
                     </button>
                     <button
-                      class="link"
+                      class="glyph"
                       title="Down"
                       aria-label={`Move step ${k + 1} down`}
                       disabled={k === steps.length - 1}
@@ -589,7 +589,7 @@
                       ↓
                     </button>
                     <button
-                      class="link"
+                      class="glyph"
                       title="Add a step after this one"
                       aria-label={`Add a step after step ${k + 1}`}
                       onclick={() => addStep(at, k + 1)}
@@ -597,7 +597,7 @@
                       +
                     </button>
                     <button
-                      class="link"
+                      class="glyph"
                       title="Remove this step"
                       aria-label={`Remove step ${k + 1}`}
                       onclick={() => {
@@ -667,7 +667,7 @@
                         </a>{/if}
                       {#if !readonly}
                         <button
-                          class="link"
+                          class="glyph"
                           title="Remove this condition"
                           aria-label={`Remove condition ${c + 1} of step ${k + 1}`}
                           onclick={() =>
@@ -686,7 +686,7 @@
                 </ul>
                 {#if !readonly}
                   <button
-                    class="link small"
+                    class="minor small"
                     aria-label={`Add a condition to step ${k + 1}`}
                     onclick={() => {
                       update(at, (q) => {

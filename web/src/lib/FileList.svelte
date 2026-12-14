@@ -225,7 +225,7 @@
       onkeydown={searchKey}
     />
     <button
-      class="link"
+      class="minor"
       onclick={collapseAll}
       disabled={expanded.size === 0 || query !== ""}
       title="Collapse all folders"

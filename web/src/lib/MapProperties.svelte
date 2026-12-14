@@ -80,7 +80,7 @@
       {hint.difficulty}{given ? "" : ", as it has none set"}.
       {#if given !== hint.difficulty && !readonly}
         <button
-          class="link"
+          class="minor"
           onclick={() => {
             onsetheader("difficulty", String(hint.difficulty));
             used++;
