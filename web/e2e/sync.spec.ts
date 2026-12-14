@@ -306,3 +306,26 @@ test("a reviewer tries a request on their test server", async ({
   ).toBeVisible();
   expect(await sizeOfStart()).toBe(before);
 });
+
+test("the profiles are not loaded again and again", async ({
+  page,
+  browserName,
+}) => {
+  const admin = await adminApi();
+  const user = await invite(admin, `syncpoll${browserName}`);
+  const res = await page.request.post(`${ACCOUNTS}/api/v1/auth/setup`, {
+    data: { token: user.token, password: "sync poll password" },
+  });
+  expect(res.ok(), await res.text()).toBe(true);
+  let loads = 0;
+  page.on("request", (r) => {
+    if (r.url().includes("/sync/profiles?fresh=true")) loads++;
+  });
+  await page.goto(ACCOUNTS);
+  await openMenu(page);
+  await page.getByRole("button", { name: "Sync", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Sync to your server" });
+  await expect(dialog.getByText("You have no sync profiles.")).toBeVisible();
+  await page.waitForTimeout(2000);
+  expect(loads).toBeLessThanOrEqual(2);
+});

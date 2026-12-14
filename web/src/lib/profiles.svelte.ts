@@ -1,6 +1,7 @@
 // The user's sync profiles, shared by the views that show them (the Sync
 // dialog and each Test server tab), so a change made in one shows in all.
 
+import { untrack } from "svelte";
 import {
   deleteProfile,
   listProfiles,
@@ -73,12 +74,16 @@ class Profiles {
   use(when: () => boolean = () => true) {
     $effect(() => {
       if (!when()) return;
-      if (this.#users++ === 0) {
-        void this.refresh();
-        this.#timer = setInterval(() => {
-          if (document.visibilityState === "visible") void this.refresh(true);
-        }, EVERY);
-      }
+      // Untracked: refresh reads the list, and the effect must not run
+      // again (and load again) each time an answer changes it.
+      untrack(() => {
+        if (this.#users++ === 0) {
+          void this.refresh();
+          this.#timer = setInterval(() => {
+            if (document.visibilityState === "visible") void this.refresh(true);
+          }, EVERY);
+        }
+      });
       return () => {
         if (--this.#users === 0) clearInterval(this.#timer);
       };
