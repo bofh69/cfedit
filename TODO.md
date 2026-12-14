@@ -2,12 +2,6 @@
 
 What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
-## Map viewer
-
-- [ ] Make it possible to view the object's values too. When selecting a
-      new tile, the top object is selected in the object list and the
-      selected object's values are shown below the object list.
-
 ## Seeing maps and NPCs in action
 
 In this order, cheapest first:

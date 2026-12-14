@@ -12,6 +12,7 @@
   import { isLicenceFile } from "./licensefile";
   import MapCanvas from "./MapCanvas.svelte";
   import PaneTab from "./PaneTab.svelte";
+  import { MapDocument, type MapObject } from "./mapdoc";
   import { panes } from "./panes.svelte";
   import { untrack } from "svelte";
   import DiffView from "./DiffView.svelte";
@@ -26,6 +27,7 @@
     type ArchIndex,
     type HistoryEntry,
     type MapView,
+    type ObjectView,
   } from "./api";
   import { myPermissions } from "./admin";
   import { formatRoute, go, type Diff } from "./route";
@@ -129,6 +131,21 @@
   $effect(() => {
     if (diff && inTab.active())
       untrack(() => panes.reveal("bottom", "history"));
+  });
+
+  /** The map file's own objects, by the server's views of them (in the
+   * same order), for the inspector to show all of each. */
+  const objectsOf = $derived.by(() => {
+    const byView = new Map<ObjectView, MapObject>();
+    if (shown?.kind !== "map") return byView;
+    try {
+      const objects = MapDocument.parse(shown.text).objects();
+      if (objects.length === shown.map.objects.length)
+        shown.map.objects.forEach((v, i) => byView.set(v, objects[i]!));
+    } catch {
+      // Shown from the views alone.
+    }
+    return byView;
   });
 
   /** The two versions picked to compare, as commits. */
@@ -505,6 +522,7 @@
         heading={false}
         fill
         problems={marksOf(checks.problems)}
+        objectOf={(o) => objectsOf.get(o)}
         ondestination={copyDestination}
         onfollow={(exit) =>
           go({

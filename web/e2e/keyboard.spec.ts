@@ -164,7 +164,7 @@ test("the file tree, the viewer and Ctrl+S work from the keyboard", async ({
   await press(page, "g");
   const map = page.getByRole("application", { name: /^Map maps\/test\/start/ });
   await expect(map).toBeFocused();
-  const heading = page.locator("aside h3");
+  const heading = page.locator("aside h3").first();
   await press(page, "ArrowRight");
   await expect(heading).toHaveText(/Tile 0, 0/);
   await press(page, "ArrowRight", 2);

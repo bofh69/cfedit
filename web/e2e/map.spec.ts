@@ -79,7 +79,7 @@ test.describe("map viewer", () => {
     await openMap(page, "maps/test/start");
     const t = await tile(page, 6, 4, 3);
     await page.mouse.move(t.x, t.y);
-    await expect(inspector(page).locator("h3")).toHaveText(/Tile 4, 3/);
+    await expect(inspector(page).locator("h3").first()).toHaveText(/Tile 4, 3/);
     expect(await listed(page)).toEqual(["chest", "grass"]);
   });
 
@@ -92,9 +92,42 @@ test.describe("map viewer", () => {
     // The pinned tile stays shown while the pointer is elsewhere.
     const other = await tile(page, 6, 4, 3);
     await page.mouse.move(other.x, other.y);
-    await expect(inspector(page).locator("h3")).toHaveText(/Tile 1, 1/);
+    await expect(inspector(page).locator("h3").first()).toHaveText(/Tile 1, 1/);
     await page.mouse.click(t.x, t.y);
     await expect(unpin).toHaveCount(0);
+  });
+
+  test("the inspector shows the values of the object chosen, the top one first", async ({
+    page,
+  }) => {
+    await openMap(page, "maps/test/start");
+    const t = await tile(page, 6, 0, 2);
+    await page.mouse.click(t.x, t.y);
+    const objects = inspector(page).getByRole("list", {
+      name: "Objects on the tile",
+    });
+    const tower = objects.getByRole("button", { name: "tower" });
+    const grass = objects.getByRole("button", { name: "grass" });
+    await expect(tower).toHaveAttribute("aria-pressed", "true");
+    await expect(grass).toHaveAttribute("aria-pressed", "false");
+    // Its values, as the editor shows them, but read-only.
+    const x = inspector(page).getByLabel("destination X");
+    await expect(x).toHaveValue("3");
+    await expect(x).not.toBeEditable();
+    await grass.click();
+    await expect(grass).toHaveAttribute("aria-pressed", "true");
+    await expect(inspector(page).getByLabel("destination X")).toHaveCount(0);
+    await expect(
+      inspector(page).getByRole("heading", { name: "grass", exact: true }),
+    ).toBeVisible();
+    // Another tile starts with its top object again.
+    const chest = await tile(page, 6, 4, 3);
+    await page.mouse.click(chest.x, chest.y);
+    await expect(inspector(page).locator("h3").first()).toHaveText(/Tile 4, 3/);
+    await expect(objects.getByRole("button").first()).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
   });
 
   test("dragging moves the pinned tile", async ({ page }) => {
@@ -106,7 +139,7 @@ test.describe("map viewer", () => {
     await page.mouse.move(to.x, to.y, { steps: 8 });
     await page.mouse.up();
     await page.mouse.move(5, 5);
-    await expect(inspector(page).locator("h3")).toHaveText(/Tile 4, 3/);
+    await expect(inspector(page).locator("h3").first()).toHaveText(/Tile 4, 3/);
   });
 
   test("big objects are listed on every tile they cover, as drawn", async ({
@@ -117,7 +150,7 @@ test.describe("map viewer", () => {
     for (const x of [3, 4]) {
       const t = await tile(page, 6, x, 0);
       await page.mouse.move(t.x, t.y);
-      await expect(inspector(page).locator("h3")).toHaveText(
+      await expect(inspector(page).locator("h3").first()).toHaveText(
         new RegExp(`Tile ${x}, 0`),
       );
       expect(await listed(page)).toEqual(["cart", "grass"]);
@@ -126,7 +159,7 @@ test.describe("map viewer", () => {
     await page.mouse.click(part.x, part.y);
     await expect(inspector(page)).toContainText("part of a big object at");
     await inspector(page).getByRole("button", { name: "3, 0" }).click();
-    await expect(inspector(page).locator("h3")).toHaveText(/Tile 3, 0/);
+    await expect(inspector(page).locator("h3").first()).toHaveText(/Tile 3, 0/);
   });
 
   test("double-clicking an exit opens the map it leads to", async ({
@@ -139,7 +172,7 @@ test.describe("map viewer", () => {
     await loaded(page, "maps/test/dest");
     await expect(page.getByText("4 × 4, 17 objects")).toBeVisible();
     // The tile the exit leads to is pointed out.
-    await expect(inspector(page).locator("h3")).toHaveText(/Tile 1, 1/);
+    await expect(inspector(page).locator("h3").first()).toHaveText(/Tile 1, 1/);
     // The new map has the focus, so + and - and the arrow keys work on it.
     await expect(
       page.getByRole("application", { name: /^Map maps\/test\/dest/ }),
@@ -181,15 +214,15 @@ test.describe("map viewer", () => {
     const overview = page.locator("section.mapoverview");
     await overview.getByRole("button", { name: /^Exits/ }).click();
     await overview.locator(".row").nth(1).click();
-    await expect(inspector(page).locator("h3")).toHaveText(/Tile 0, 2/);
+    await expect(inspector(page).locator("h3").first()).toHaveText(/Tile 0, 2/);
     await page.keyboard.press("x");
-    await expect(inspector(page).locator("h3")).toHaveText(/Tile 2, 2/);
+    await expect(inspector(page).locator("h3").first()).toHaveText(/Tile 2, 2/);
     await page.keyboard.press("x");
-    await expect(inspector(page).locator("h3")).toHaveText(/Tile 0, 2/);
+    await expect(inspector(page).locator("h3").first()).toHaveText(/Tile 0, 2/);
     // Also with a button focused, after clicking it.
     await overview.getByRole("button", { name: /^Exits/ }).click();
     await page.keyboard.press("x");
-    await expect(inspector(page).locator("h3")).toHaveText(/Tile 2, 2/);
+    await expect(inspector(page).locator("h3").first()).toHaveText(/Tile 2, 2/);
   });
 
   test("lists the map's problems; choosing one inspects its tile", async ({
@@ -209,7 +242,7 @@ test.describe("map viewer", () => {
     );
     await showPaneTab(page, "Problems");
     await problems.getByRole("button", { name: /tower/ }).click();
-    await expect(inspector(page).locator("h3")).toHaveText(/Tile 0, 2/);
+    await expect(inspector(page).locator("h3").first()).toHaveText(/Tile 0, 2/);
     // The tile's problems are its tooltip. (The click on the problem may
     // have scrolled the page past the map.)
     await page.locator(".scroll .area").scrollIntoViewIfNeeded();

@@ -27,6 +27,9 @@
   import { tick, untrack } from "svelte";
   import ViewMenu from "./ViewMenu.svelte";
   import PaneTab from "./PaneTab.svelte";
+  import ObjectPanel from "./ObjectPanel.svelte";
+  import InventoryBox from "./InventoryBox.svelte";
+  import { objectOfView, type MapObject } from "./mapdoc";
   import { useCommands } from "./commands.svelte";
   import { useShortcuts } from "./shortcuts.svelte";
   import { inDialog, onButton } from "./keys";
@@ -88,6 +91,7 @@
     selection = null,
     ghost = null,
     inspector = true,
+    objectOf,
     fill = false,
     heading = true,
     controls = true,
@@ -118,6 +122,9 @@
     ghost?: Rect | null;
     /** Show the built-in tile list on hover. */
     inspector?: boolean;
+    /** The object, with all its lines, behind a view of the map's; without
+     * it the inspector rebuilds it from the view. */
+    objectOf?: (o: ObjectView) => MapObject | undefined;
     /** As tall as the place it is in (a flex column), not 75% of the window. */
     fill?: boolean;
     /** Show the map's name and size above it (the page may show them). */
@@ -217,6 +224,42 @@
     pinned ?? (hover ? { x: hover.x, y: hover.y } : null),
   );
   const shown = $derived(active ? { ...active, stack: stackAt(active) } : null);
+
+  // ── The object chosen in the inspector ─────────────────────────────
+  /** Which object of the inspected tile is chosen, counted from the top,
+   * and which item in it (as a path of indexes; empty for the object). */
+  let chosenAt = $state(0);
+  let itemPath = $state<number[]>([]);
+  // Another tile starts with its top object.
+  const shownKey = $derived(shown ? `${shown.x},${shown.y}` : "");
+  $effect(() => {
+    void shownKey;
+    chosenAt = 0;
+    itemPath = [];
+  });
+  const chosenView = $derived(
+    shown ? shown.stack[shown.stack.length - 1 - chosenAt] : undefined,
+  );
+  const chosen = $derived(
+    chosenView ? (objectOf?.(chosenView) ?? objectOfView(chosenView)) : null,
+  );
+  const chosenTarget = $derived(chosen?.at(itemPath) ?? chosen);
+  const trail = $derived(
+    chosen
+      ? itemPath.map((_, i) => ({
+          path: itemPath.slice(0, i + 1),
+          arch: chosen.at(itemPath.slice(0, i + 1))?.arch ?? "?",
+        }))
+      : [],
+  );
+  function choose(i: number) {
+    chosenAt = i;
+    itemPath = [];
+  }
+  const nothing = () => {};
+  function archThumb(arch: string): string | null {
+    return thumb({ arch, x: 0, y: 0, attrs: [] });
+  }
 
   /**
    * Same-map links to draw, and tiles with exits to other maps, as JSON:
@@ -1688,17 +1731,23 @@
           {#if shown.stack.length === 0}
             <p class="muted">Empty</p>
           {/if}
-          <ol reversed>
+          <ol reversed class="stack" aria-label="Objects on the tile">
             {#each [...shown.stack].reverse() as o, i (i)}
               {@const src = thumb(o)}
               <li>
-                {#if src}
-                  <img class="thumb" {src} alt="" />
-                {:else}
-                  <span class="swatch" style:background={archColour(o.arch)}
-                  ></span>
-                {/if}
-                {o.arch}
+                <button
+                  class="pick"
+                  aria-pressed={i === chosenAt}
+                  onclick={() => choose(i)}
+                >
+                  {#if src}
+                    <img class="thumb" {src} alt="" />
+                  {:else}
+                    <span class="swatch" style:background={archColour(o.arch)}
+                    ></span>
+                  {/if}
+                  {o.arch}
+                </button>
                 {#if o.x !== shown.x || o.y !== shown.y}
                   <div class="attr part">
                     part of a big object at
@@ -1710,9 +1759,6 @@
                     </button>
                   </div>
                 {/if}
-                {#each o.attrs as [k, v], j (j)}
-                  <div class="attr">{k} {v}</div>
-                {/each}
                 {#each exitsOn([o], index, path, map) as { exit }, j (j)}
                   <div class="exit">
                     {#if exit.kind === "here"}
@@ -1757,14 +1803,44 @@
                     {/if}
                   </div>
                 {/each}
-                {#if o.inventory?.length}
-                  <div class="attr">
-                    inventory: {o.inventory.map((i) => i.arch).join(", ")}
-                  </div>
-                {/if}
               </li>
             {/each}
           </ol>
+          {#if chosen && chosenTarget}
+            <!-- The chosen object's values, as the editor shows them. -->
+            <ObjectPanel
+              object={chosen}
+              target={chosenTarget}
+              {trail}
+              {index}
+              readonly
+              blockError={null}
+              onselect={(p) => (itemPath = p)}
+              onsetattr={nothing}
+              onaddattr={() => false}
+              onsetblock={nothing}
+              ondelete={nothing}
+            >
+              <InventoryBox
+                object={chosen}
+                {itemPath}
+                targetArch={chosenTarget.arch}
+                held={null}
+                tileSelected={false}
+                readonly
+                thumb={archThumb}
+                drag={{ start: nothing, over: nothing, drop: nothing }}
+                onselect={(p) => (itemPath = p)}
+                onadd={nothing}
+                onpickup={nothing}
+                onputinside={nothing}
+                onputontile={nothing}
+                oncancel={nothing}
+                onmove={nothing}
+                ontakeout={nothing}
+              />
+            </ObjectPanel>
+          {/if}
         {:else if hoverNb}
           <p>
             {hoverNb.p.path}, tile {hoverNb.x}, {hoverNb.y}{hoverNb.p.map
@@ -1878,6 +1954,26 @@
   ol {
     padding-left: 20px;
     margin: 0;
+  }
+  .stack {
+    margin-bottom: 8px;
+  }
+  .pick {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border: 1px solid transparent;
+    border-radius: 5px;
+    background: none;
+    padding: 1px 4px;
+    text-align: left;
+  }
+  .pick:hover {
+    background: var(--panel);
+  }
+  .pick[aria-pressed="true"] {
+    border-color: var(--accent);
+    background: var(--panel);
   }
   .thumb {
     width: 24px;

@@ -253,6 +253,28 @@ function objectViewOf(lines: readonly string[], id?: number): ObjectView {
 
 let nextId = 1;
 
+/** The lines of an object as a map file holds them, from its view. */
+function linesOfView(v: ObjectView): string[] {
+  const lines = [`arch ${v.arch}\n`];
+  if (v.x) lines.push(`x ${v.x}\n`);
+  if (v.y) lines.push(`y ${v.y}\n`);
+  for (const [k, val] of v.attrs) lines.push(val ? `${k} ${val}\n` : `${k}\n`);
+  if (v.msg !== undefined) {
+    lines.push("msg\n");
+    for (const l of v.msg.replace(/\n$/, "").split("\n")) lines.push(`${l}\n`);
+    lines.push("endmsg\n");
+  }
+  for (const item of v.inventory ?? []) lines.push(...linesOfView(item));
+  lines.push("end\n");
+  return lines;
+}
+
+/** An object made from its view, for showing it where the file's own
+ * lines are not at hand (its lore, which views leave out, is lost). */
+export function objectOfView(v: ObjectView): MapObject {
+  return new MapObject(linesOfView(v));
+}
+
 /** One top-level `arch … end` object, kept as its raw lines. */
 export class MapObject {
   readonly id: number;

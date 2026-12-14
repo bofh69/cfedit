@@ -33,7 +33,7 @@ test("Ctrl+K opens files, goes to tiles, edits and paints", async ({
 
   // A tile, typed as x, y: the viewer inspects it.
   await palette(page, "2, 2", "Go to tile 2, 2");
-  await expect(page.locator("aside h3")).toHaveText(/Tile 2, 2/);
+  await expect(page.locator("aside h3").first()).toHaveText(/Tile 2, 2/);
   await expect(
     page.getByRole("application", { name: /^Map maps\/test\/big/ }),
   ).toBeFocused();
