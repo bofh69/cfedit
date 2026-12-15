@@ -1333,7 +1333,8 @@
   /**
    * Monster movement: a green tint where monsters may wander, violet
    * steps where they pace or circle, a red frame on monsters that never
-   * move, and a dashed orange frame round where each generator spawns.
+   * move, a dashed white frame on monsters that stay until they see an
+   * enemy, and a dashed orange frame round where each generator spawns.
    */
   function drawMovement(
     ctx: CanvasRenderingContext2D,
@@ -1368,6 +1369,11 @@
     ctx.lineWidth = 2;
     ctx.strokeStyle = "#ff4d4d";
     for (const t of mv.still) {
+      if (shows(t)) ctx.strokeRect(t.x * s + 3, t.y * s + 3, s - 6, s - 6);
+    }
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.9)";
+    ctx.setLineDash([4, 3]);
+    for (const t of mv.waiting) {
       if (shows(t)) ctx.strokeRect(t.x * s + 3, t.y * s + 3, s - 6, s - 6);
     }
     ctx.strokeStyle = "#ffb347";

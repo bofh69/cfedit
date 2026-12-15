@@ -202,7 +202,7 @@
           <input type="checkbox" bind:checked={vs.showExits} /> Show exits
         </label>
         <label
-          title="How monsters move while no player is near: green where they wander at random, violet lines where they pace or circle, a red square on monsters that never move, a dashed frame where a generator puts what it makes"
+          title="How monsters move while no player is near: green where they wander at random, violet lines where they pace or circle, a red square on monsters that never move, a dashed white frame on monsters that stay where they are until they see a player, a dashed orange frame where a generator puts what it makes"
         >
           <input type="checkbox" bind:checked={vs.showMovement} /> Monster movement
         </label>
@@ -211,6 +211,7 @@
             <span class="sw wander"></span> wanders
             <span class="sw paced"></span> paces or circles
             <span class="sw still"></span> never moves
+            <span class="sw waits"></span> waits for a player
             <span class="sw spawn"></span> spawns
           </p>
         {/if}
@@ -348,6 +349,9 @@
   }
   .sw.still {
     background: #ff4d4d;
+  }
+  .sw.waits {
+    border: 1.5px dashed #fff;
   }
   .sw.spawn {
     border: 1.5px dashed #ffb347;

@@ -12,6 +12,8 @@
 // - Generators put what they make on a free tile within
 //   `generator_radius` (default 1) of themselves.
 //
+// - Any other monster stays where it is.
+//
 // Monsters that see an enemy hunt it instead, which this does not show.
 
 import type { ArchIndex, MapView, ObjectView } from "./api";
@@ -143,6 +145,9 @@ export interface Movement {
   steps: [number, number, number, number][];
   /** Monsters that never move. */
   still: { x: number; y: number }[];
+  /** Monsters with no movement of their own: they stay where they are
+   * until they see an enemy, and then hunt it. */
+  waiting: { x: number; y: number }[];
   /** Where each generator puts what it makes, as a rectangle of tiles. */
   spawns: { x0: number; y0: number; x1: number; y1: number }[];
 }
@@ -162,6 +167,7 @@ export function monsterMovement(
     paced: new Set(),
     steps: [],
     still: [],
+    waiting: [],
     spawns: [],
   };
   // What stops walking: walls and the like, all their parts, and
@@ -220,7 +226,10 @@ export function monsterMovement(
       out.still.push({ x: o.x, y: o.y });
       continue;
     }
-    if (m.kind === "waits") continue;
+    if (m.kind === "waits") {
+      out.waiting.push({ x: o.x, y: o.y });
+      continue;
+    }
     const parts = footprint(o, index);
     if (m.kind === "random") {
       const size = parts.map((p) => p.join(",")).join(";");

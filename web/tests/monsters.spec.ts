@@ -120,6 +120,8 @@ describe("monsterMovement", () => {
     );
     const mv = monsterMovement(m, index);
     expect(mv.wander.size).toBe(9);
+    // The orc has no movement of its own: it waits.
+    expect(mv.waiting).toEqual([{ x: 2, y: 1 }]);
     expect(mv.wander.has("4,1")).toBe(false);
   });
 
@@ -129,6 +131,7 @@ describe("monsterMovement", () => {
       index,
     );
     expect(mv.still).toEqual([{ x: 2, y: 0 }]);
+    expect(mv.waiting).toEqual([]);
     expect(xs(mv.wander, 0)).toEqual([0, 1]);
   });
 
