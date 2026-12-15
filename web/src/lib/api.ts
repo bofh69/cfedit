@@ -273,6 +273,12 @@ export interface ArchInfo {
   exp?: number;
   /** What a generator makes. */
   other_arch?: string;
+  /** How a monster moves with no enemy, and attacks, when not 0. */
+  attack_movement?: number;
+  /** Never moves (`stand_still 1`). */
+  stand_still?: boolean;
+  /** Wanders at random with no enemy (`random_movement 1`). */
+  random_movement?: boolean;
   /** The level, when not 0. */
   level?: number;
   /** Does not attack players (`friendly` or `unaggressive`). */

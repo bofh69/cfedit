@@ -65,6 +65,7 @@
   import { randomText } from "./overview";
   import { CHANGE_COLOUR, CHANGE_TEXT, type TileChange } from "./mapdiff";
   import { tabContext } from "./tabs.svelte";
+  import { monsterMovement } from "./monsters";
   import {
     fileExists,
     isTiled,
@@ -222,6 +223,11 @@
   /** Exits by their own tile only: one marker per exit, however big. */
   const ownExitsAt = (t: { x: number; y: number }) =>
     exitsOn(stacks[t.y * map.width + t.x] ?? [], index, path, map);
+
+  /** How monsters move and generators spawn, while that is shown. */
+  const movement = $derived(
+    vs.showMovement ? monsterMovement(map, index) : null,
+  );
 
   /** The tile whose exits are drawn: the pinned one, else the hovered one. */
   const active = $derived(
@@ -1140,6 +1146,7 @@
       ctx.strokeStyle = colour;
       ctx.strokeRect(t.x * s + 1, t.y * s + 1, s - 2, s - 2);
     }
+    if (movement) drawMovement(ctx, movement, s, shows);
     ctx.lineWidth = 3;
     ctx.strokeStyle = "#ff3b30";
     for (const t of marks) {
@@ -1322,6 +1329,60 @@
       }
     }
   });
+
+  /**
+   * Monster movement: a green tint where monsters may wander, violet
+   * steps where they pace or circle, a red frame on monsters that never
+   * move, and a dashed orange frame round where each generator spawns.
+   */
+  function drawMovement(
+    ctx: CanvasRenderingContext2D,
+    mv: NonNullable<typeof movement>,
+    s: number,
+    shows: (t: { x: number; y: number }) => boolean,
+  ) {
+    const tint = (tiles: Set<string>, colour: string) => {
+      ctx.fillStyle = colour;
+      for (const k of tiles) {
+        const [x, y] = k.split(",").map(Number) as [number, number];
+        if (shows({ x, y })) ctx.fillRect(x * s, y * s, s, s);
+      }
+    };
+    tint(mv.wander, "rgba(90, 220, 110, 0.22)");
+    tint(mv.paced, "rgba(199, 125, 255, 0.22)");
+    // The steps, with a dark edge so they show on any floor.
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    for (const [x0, y0, x1, y1] of mv.steps) {
+      ctx.moveTo((x0 + 0.5) * s, (y0 + 0.5) * s);
+      ctx.lineTo((x1 + 0.5) * s, (y1 + 0.5) * s);
+    }
+    const width = Math.max(2, s / 10);
+    ctx.lineWidth = width + 2;
+    ctx.strokeStyle = "rgba(0, 0, 0, 0.7)";
+    ctx.stroke();
+    ctx.lineWidth = width;
+    ctx.strokeStyle = "#c77dff";
+    ctx.stroke();
+    ctx.lineCap = "butt";
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = "#ff4d4d";
+    for (const t of mv.still) {
+      if (shows(t)) ctx.strokeRect(t.x * s + 3, t.y * s + 3, s - 6, s - 6);
+    }
+    ctx.strokeStyle = "#ffb347";
+    ctx.setLineDash([6, 4]);
+    for (const r of mv.spawns) {
+      ctx.strokeRect(
+        r.x0 * s + 1,
+        r.y0 * s + 1,
+        (r.x1 - r.x0 + 1) * s - 2,
+        (r.y1 - r.y0 + 1) * s - 2,
+      );
+    }
+    ctx.setLineDash([]);
+    ctx.lineWidth = 1;
+  }
 
   // The minimap: the whole drawing (the map and its neighbours) at a few
   // pixels a tile, in the corner of the view, with the part in view

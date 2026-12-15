@@ -185,6 +185,16 @@ const maps = {
       [`test/summit-${b}`, map("Summit", 2, 2, floor(2, 2))],
     ]),
   ),
+  // Monsters that pace, wander and stand still, and a generator, for the
+  // monster movement overlay (chests set up as monsters).
+  "test/pasture": map("Pasture", 10, 6, [
+    ...floor(10, 6),
+    ...[0, 1, 2, 3, 4, 5].map((y) => ["wall", 6, y]),
+    ["chest", 2, 1, "monster 1", "alive 1", "attack_movement 64"],
+    ["chest", 2, 4, "monster 1", "alive 1", "random_movement 1"],
+    ["chest", 8, 1, "monster 1", "alive 1", "stand_still 1"],
+    ["chest", 8, 4, "generator 1", "generator_radius 1"],
+  ]),
   // A map where applying the gate's lever moves the player on in test/Gate.
   "test/gatehouse": map("Gatehouse", 3, 3, [
     ...floor(3, 3),

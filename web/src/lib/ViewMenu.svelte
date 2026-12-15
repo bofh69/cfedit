@@ -201,6 +201,19 @@
         >
           <input type="checkbox" bind:checked={vs.showExits} /> Show exits
         </label>
+        <label
+          title="How monsters move while no player is near: green where they wander at random, violet lines where they pace or circle, a red square on monsters that never move, a dashed frame where a generator puts what it makes"
+        >
+          <input type="checkbox" bind:checked={vs.showMovement} /> Monster movement
+        </label>
+        {#if vs.showMovement}
+          <p class="key" aria-label="What the colours mean">
+            <span class="sw wander"></span> wanders
+            <span class="sw paced"></span> paces or circles
+            <span class="sw still"></span> never moves
+            <span class="sw spawn"></span> spawns
+          </p>
+        {/if}
       {/if}
       {#if neighbours}
         <label
@@ -312,6 +325,32 @@
   }
   input[type="range"] {
     flex: 1;
+  }
+  .key {
+    margin: 0 0 0 1.5em;
+    font-size: 0.85em;
+    opacity: 0.85;
+    line-height: 1.6;
+  }
+  .sw {
+    display: inline-block;
+    width: 0.8em;
+    height: 0.8em;
+    margin-left: 0.4em;
+    vertical-align: middle;
+    border-radius: 2px;
+  }
+  .sw.wander {
+    background: rgba(90, 220, 110, 0.6);
+  }
+  .sw.paced {
+    background: #c77dff;
+  }
+  .sw.still {
+    background: #ff4d4d;
+  }
+  .sw.spawn {
+    border: 1.5px dashed #ffb347;
   }
   .pct {
     min-width: 3em;

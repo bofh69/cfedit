@@ -83,6 +83,16 @@ pub struct ArchInfo {
     /// The experience for killing it, when not 0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exp: Option<i64>,
+    /// How a monster moves while it has no enemy, and how it attacks
+    /// (`attack_movement`), when not 0.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attack_movement: Option<i64>,
+    /// Never moves (`stand_still 1`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub stand_still: bool,
+    /// Wanders at random while it has no enemy (`random_movement 1`).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub random_movement: bool,
     /// What a generator makes (and what other objects turn into).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub other_arch: Option<String>,
@@ -422,6 +432,12 @@ pub fn add_arches(text: &str, arches: &mut BTreeMap<String, ArchInfo>) -> Vec<St
                             monster: o.attr("monster").is_some_and(|v| v.trim() == "1"),
                             generator: o.attr("generator").is_some_and(|v| v.trim() == "1"),
                             exp: Some(o.int_attr("exp", 0)).filter(|e| *e != 0),
+                            attack_movement: Some(o.int_attr("attack_movement", 0))
+                                .filter(|m| *m != 0),
+                            stand_still: o.attr("stand_still").is_some_and(|v| v.trim() == "1"),
+                            random_movement: o
+                                .attr("random_movement")
+                                .is_some_and(|v| v.trim() == "1"),
                             other_arch: o
                                 .attr("other_arch")
                                 .map(|v| v.trim().to_string())
@@ -639,7 +655,7 @@ mod tests {
     fn monsters_and_generators() {
         let mut arches = BTreeMap::new();
         add_arches(
-            "Object orc\nmonster 1\nexp 40\nlevel 3\nend\nObject guard\nunaggressive 1\nend\nObject boulder\ncan_roll 1\nend\nObject altar\nslaying food\nend\nObject ship\ntype 2\nmove_type boat\nmove_block boat\nmove_allow walk\nend\nObject sea\nmove_block all -boat\nend\nObject orc_gen\ngenerator 1\nother_arch orc\nexp 10\nend\nObject rock\nend\n",
+            "Object orc\nmonster 1\nexp 40\nlevel 3\nattack_movement 69\nrandom_movement 1\nend\nObject statue\nmonster 1\nstand_still 1\nend\nObject guard\nunaggressive 1\nend\nObject boulder\ncan_roll 1\nend\nObject altar\nslaying food\nend\nObject ship\ntype 2\nmove_type boat\nmove_block boat\nmove_allow walk\nend\nObject sea\nmove_block all -boat\nend\nObject orc_gen\ngenerator 1\nother_arch orc\nexp 10\nend\nObject rock\nend\n",
             &mut arches,
         );
         assert!(arches["orc"].monster && !arches["orc"].generator);
@@ -655,6 +671,10 @@ mod tests {
         assert!(arches["sea"].blocks && !arches["ship"].blocks);
         assert!(arches["orc_gen"].generator);
         assert_eq!(arches["orc_gen"].other_arch.as_deref(), Some("orc"));
+        assert_eq!(arches["orc"].attack_movement, Some(69));
+        assert!(arches["orc"].random_movement && !arches["orc"].stand_still);
+        assert!(arches["statue"].stand_still);
+        assert_eq!(arches["statue"].attack_movement, None);
         assert_eq!(arches["rock"], ArchInfo::default());
     }
 

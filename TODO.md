@@ -6,9 +6,6 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
 In this order, cheapest first:
 
-- [ ] Show how monsters will move, without simulating the server's AI:
-      waypoint paths as lines, stand-still monsters marked, wander
-      areas, and the range of each spawn generator.
 - [ ] In the CFAnim scene editor, pick a `moveto` or `teleport`
       destination by pointing at a tile on the map instead of typing
       x and y (for `teleport`, after choosing the map; for `moveto`, on
