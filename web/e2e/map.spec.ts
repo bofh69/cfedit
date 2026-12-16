@@ -792,7 +792,7 @@ test.describe("map editor", () => {
       .evaluate((el) => el.scrollTo(el.scrollWidth / 3, el.scrollHeight / 4));
     const here = await corner();
     expect(here[0]).toBeGreaterThan(5);
-    await showPaneTab(page, "Copy");
+    await showPaneTab(page, "File");
     await page.getByRole("button", { name: "View git version" }).click();
     await expect(page).toHaveURL(/#file=maps%2Ftest%2Fbig$/);
     await expect(async () => expect(await corner()).toEqual(here)).toPass();

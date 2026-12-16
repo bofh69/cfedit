@@ -1147,7 +1147,7 @@
     />
   {/if}
 
-  <PaneTab side="bottom" id="copy" label="Copy" order={0}>
+  <PaneTab side="bottom" id="copy" label="File" order={0}>
     <div class="title">
       <span class="badge">private copy</span>
       {#if detail.origin_commit}
