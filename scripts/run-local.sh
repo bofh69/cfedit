@@ -25,7 +25,7 @@
 #   GITLAB_CLIENT_SECRET  its secret (leave out for a non-confidential app)
 #   GITLAB_URL            the GitLab to use (default: https://gitlab.com)
 #   GITLAB_FIRST_SIGN_IN  what an account not linked yet does: link (refuse,
-#                         the default), email or create (see README.md)
+#                         the default), email or create (see docs/running.md)
 #
 # Likewise "Sign in with GitHub" when GITHUB_CLIENT_ID and
 # GITHUB_CLIENT_SECRET are set. Make an OAuth app on GitHub (Settings →

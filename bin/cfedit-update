@@ -2,8 +2,8 @@
 # Updates a server install of cfedit: pulls this checkout, builds the web
 # client and the server, installs them into /opt/cfedit and restarts the
 # service. Run it as the user who owns this checkout (not as cfedit, and
-# not as root); it uses sudo only to install and restart. See "Installing
-# on a server" in README.md.
+# not as root); it uses sudo only to install and restart. See
+# docs/install.md.
 #
 #   bin/cfedit-update              pull, build, install, restart
 #   bin/cfedit-update --no-pull    build and install what is checked out

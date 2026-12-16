@@ -1,6 +1,5 @@
 # systemd unit for cfsync beside a Crossfire server. Install as
-# /etc/systemd/system/cfsync.service (see "Syncing to your own server" in
-# README.md), then:
+# /etc/systemd/system/cfsync.service (see docs/sync.md), then:
 #   systemctl daemon-reload && systemctl enable --now cfsync
 #
 # Run it as the user that owns the Crossfire server's files, made once with

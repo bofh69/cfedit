@@ -158,5 +158,5 @@ jobs:
           cd dist
           sha256sum * > SHA256SUMS
           gh release create "$GITHUB_REF_NAME" --title "cfsync ${GITHUB_REF_NAME#cfsync-v}" \
-            --notes "Static cfsync binaries and service files; see Syncing to your own server in README.md." \
+            --notes "Static cfsync binaries and service files; see docs/sync.md." \
             *

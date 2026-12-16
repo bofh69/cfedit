@@ -1,5 +1,5 @@
 # systemd unit for cfedit-server. Install as /etc/systemd/system/cfedit.service
-# (see "Installing on a server" in README.md), then:
+# (see docs/install.md), then:
 #   systemctl daemon-reload && systemctl enable --now cfedit
 #
 # Layout:

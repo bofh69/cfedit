@@ -1,4 +1,4 @@
-//! `cfsync init | once | watch`: see the README's "Sync" section.
+//! `cfsync init | once | watch`: see docs/sync.md.
 
 use cfsync::{Agent, Config};
 use std::path::PathBuf;

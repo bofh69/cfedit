@@ -1,5 +1,5 @@
 // Sync profiles: what the user's own Crossfire server should hold, for the
-// cfsync agent beside it (see the README's "Sync" section).
+// cfsync agent beside it (see docs/sync.md).
 
 import { request } from "./api";
 

@@ -102,16 +102,13 @@ the object editor and map properties.
 
 ## Operations
 
-- [ ] `cfedit.example.toml` and the README: document the fork sync
+- [ ] `cfedit.example.toml` and the docs: document the fork sync
       workflow and its deploy keys (`SYNC_KEY_MAPS`, `SYNC_KEY_ARCH`).
 - [ ] Add config files, and instructions, for running cfedit inside
       a podman container with systemd.
 
 ## Documentation
 
-- [ ] The `README.md` file should only give a brief overview of
-      the project and major features. No details here. Use links to
-      specialized documents where needed.
 - [ ] There is no need for history lessons anywhere outside of git
       commit messages. The project hasn't been released yet so nobody is
       interested in what has changed along the way.
