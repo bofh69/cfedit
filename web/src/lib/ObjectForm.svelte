@@ -170,14 +170,36 @@
         field: schema!.fields[key] ?? { kind: "string" },
       }));
   });
+  type Group = "here" | "arch" | "other";
+  /**
+   * Which group each row is in, kept while the same object is edited, so
+   * that a row does not jump to another group when its value is changed
+   * (unchecking a flag the arch sets puts `0` on the object). Another
+   * object, or its arch's values coming in, sorts them afresh.
+   */
+  let placed: {
+    id: number;
+    arch: ArchDetail | null;
+    groups: Map<string, Group>;
+  } | null = null;
+  const groups = $derived.by(() => {
+    const id = object.id;
+    if (!placed || placed.id !== id || placed.arch !== arch)
+      placed = { id, arch, groups: new Map() };
+    return placed.groups;
+  });
+  function groupOf(key: string): Group {
+    let g = groups.get(key);
+    if (!g) {
+      g = own.has(key) ? "here" : inherited.has(key) ? "arch" : "other";
+      groups.set(key, g);
+    }
+    return g;
+  }
   /** Set on this object, set by the arch, and the rest. */
-  const setHere = $derived(rows.filter((r) => own.has(r.key)));
-  const fromArch = $derived(
-    rows.filter((r) => !own.has(r.key) && inherited.has(r.key)),
-  );
-  const others = $derived(
-    rows.filter((r) => !own.has(r.key) && !inherited.has(r.key)),
-  );
+  const setHere = $derived(rows.filter((r) => groupOf(r.key) === "here"));
+  const fromArch = $derived(rows.filter((r) => groupOf(r.key) === "arch"));
+  const others = $derived(rows.filter((r) => groupOf(r.key) === "other"));
   /**
    * Attributes on the object that the type's page does not list, as rows
    * of their own (named by their key, typed from the loader).

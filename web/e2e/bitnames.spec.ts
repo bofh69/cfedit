@@ -99,3 +99,44 @@ test("the attribute form picks attack movement by name", async ({
     page.getByText("walks at the enemy and hits it; walks in a small circle"),
   ).toBeVisible();
 });
+
+test("a flag unchecked in the form stays where it was", async ({
+  page,
+}, info) => {
+  const text = await (
+    await page.request.get("/api/v1/content/maps/test/start")
+  ).text();
+  const res = await page.request.post("/api/v1/copies", {
+    data: {
+      path: `maps/test/e2e-formorder-${info.project.name}-${Date.now()}`,
+      new: true,
+      content: text,
+    },
+  });
+  const id = ((await res.json()) as { id: number }).id;
+  const index = page.waitForResponse((r) => r.url().endsWith("/api/v1/arches"));
+  await page.goto(`/#copy=${id}`);
+  await index;
+  await expect(
+    page.getByRole("application", { name: /^Map maps\/test\// }),
+  ).toBeVisible();
+
+  // The cart at 3,0, whose arch sets no_pick.
+  await page.keyboard.press("g");
+  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowRight");
+  await page.getByRole("button", { name: "Form", exact: true }).click();
+  const box = page.locator("#f-no_pick");
+  await expect(box).toBeChecked();
+  /** The group heading above the no_pick row. */
+  const group = () =>
+    box.evaluate((el) => {
+      let row = el.closest("tr")?.previousElementSibling;
+      while (row && !row.querySelector(".group"))
+        row = row.previousElementSibling;
+      return row?.textContent?.trim();
+    });
+  expect(await group()).toBe("From the arch");
+  await box.uncheck();
+  await expect(box).not.toBeChecked();
+  expect(await group()).toBe("From the arch");
+});
