@@ -58,6 +58,20 @@ export function isFloor(o: ObjectView, index: ArchIndex): boolean {
     : index.arches[o.arch]?.is_floor === true;
 }
 
+/**
+ * Not seen in the game: `invisible` other than 0, as on `dungeon_magic`
+ * and the other markers only the server uses. The object's own value
+ * overrides its arch's.
+ */
+export function isInvisible(o: ObjectView, index: ArchIndex | null): boolean {
+  const own = attr(o, "invisible");
+  if (own !== undefined) {
+    const n = parseInt(own.trim(), 10);
+    return Number.isFinite(n) && n !== 0;
+  }
+  return index?.arches[o.arch]?.invisible === true;
+}
+
 /** The layers of a map that can be shown or hidden, in the View menu's order. */
 export const LAYERS = [
   "floor",

@@ -1,5 +1,6 @@
 // How maps are shown: zoom, floor smoothing, animation, exits, monster
-// movement, neighbouring maps, the minimap and the layers hidden.
+// movement, neighbouring maps, the minimap, the layers hidden and
+// whether objects invisible in the game are drawn.
 // The viewer and the editor each have their own, shared by the map view
 // and the view menu. Zoom lasts while moving between maps; the rest is
 // remembered in the browser.
@@ -32,6 +33,8 @@ export interface ViewSettings {
   minimapAt: { right: number; bottom: number };
   /** Layers not drawn. */
   hidden: Layer[];
+  /** Draw the objects players can't see in the game (`invisible`). */
+  showInvisible: boolean;
   /** In the editor: mark the tiles changed since the copy started. */
   showChanges: boolean;
 }
@@ -59,6 +62,7 @@ function create(kind: ViewKind): ViewSettings {
       ? { right: Number(at[1]), bottom: Number(at[2]) }
       : { right: 8, bottom: 8 },
     hidden,
+    showInvisible: load(`cfedit.${kind}.showInvisible`) !== "0",
     showChanges: load(`cfedit.${kind}.showChanges`) === "1",
   });
   $effect.root(() => {
@@ -87,6 +91,9 @@ function create(kind: ViewKind): ViewSettings {
     );
     $effect(() => save(`cfedit.${kind}.neighbours`, String(state.depth)));
     $effect(() => save(`cfedit.${kind}.hidden`, state.hidden.join(",")));
+    $effect(() =>
+      save(`cfedit.${kind}.showInvisible`, state.showInvisible ? "1" : "0"),
+    );
     $effect(() =>
       save(`cfedit.${kind}.showChanges`, state.showChanges ? "1" : "0"),
     );

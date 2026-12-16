@@ -108,6 +108,10 @@ pub struct ArchInfo {
     /// walking, but does not wall anything in.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub rolls: bool,
+    /// Not seen in the game (`invisible` other than 0), as `dungeon_magic`
+    /// and other markers that only the server uses.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub invisible: bool,
     /// The `slaying` the arch sets, which map objects inherit when they set
     /// none: the key string of keys and doors, what an altar takes, where
     /// an exit leads.
@@ -232,7 +236,7 @@ fn moves(v: Option<&str>) -> Option<String> {
 
 /// Bump when the serialised index changes shape, so clients holding an
 /// index for the same commit fetch the new one.
-pub const INDEX_FORMAT: u32 = 16;
+pub const INDEX_FORMAT: u32 = 17;
 
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct ArchIndex {
@@ -447,6 +451,7 @@ pub fn add_arches(text: &str, arches: &mut BTreeMap<String, ArchInfo>) -> Vec<St
                                 .iter()
                                 .any(|k| o.attr(k).is_some_and(|v| v.trim() == "1")),
                             rolls: o.attr("can_roll").is_some_and(|v| v.trim() == "1"),
+                            invisible: o.int_attr("invisible", 0) != 0,
                             slaying: o
                                 .attr("slaying")
                                 .map(|v| v.trim().to_string())
@@ -655,9 +660,10 @@ mod tests {
     fn monsters_and_generators() {
         let mut arches = BTreeMap::new();
         add_arches(
-            "Object orc\nmonster 1\nexp 40\nlevel 3\nattack_movement 69\nrandom_movement 1\nend\nObject statue\nmonster 1\nstand_still 1\nend\nObject guard\nunaggressive 1\nend\nObject boulder\ncan_roll 1\nend\nObject altar\nslaying food\nend\nObject ship\ntype 2\nmove_type boat\nmove_block boat\nmove_allow walk\nend\nObject sea\nmove_block all -boat\nend\nObject orc_gen\ngenerator 1\nother_arch orc\nexp 10\nend\nObject rock\nend\n",
+            "Object orc\nmonster 1\nexp 40\nlevel 3\nattack_movement 69\nrandom_movement 1\nend\nObject statue\nmonster 1\nstand_still 1\nend\nObject guard\nunaggressive 1\nend\nObject boulder\ncan_roll 1\nend\nObject altar\nslaying food\nend\nObject ship\ntype 2\nmove_type boat\nmove_block boat\nmove_allow walk\nend\nObject sea\nmove_block all -boat\nend\nObject orc_gen\ngenerator 1\nother_arch orc\nexp 10\nend\nObject rock\nend\nObject marker\ninvisible 1\nend\n",
             &mut arches,
         );
+        assert!(arches["marker"].invisible && !arches["rock"].invisible);
         assert!(arches["orc"].monster && !arches["orc"].generator);
         assert_eq!(arches["orc"].exp, Some(40));
         assert_eq!(arches["orc"].level, Some(3));

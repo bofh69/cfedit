@@ -4,8 +4,6 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
 ## GUI
 
-- [ ] A way to hide every arch that is not visible in the game, such as
-      `dungeon_magic`.
 - [ ] Styling to make the web app pretty.
 - [ ] A balloon-style introduction to the UI the first time a user
       starts the app.

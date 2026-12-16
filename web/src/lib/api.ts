@@ -285,6 +285,8 @@ export interface ArchInfo {
   peaceful?: boolean;
   /** Can be pushed out of the way (`can_roll`), as boulders. */
   rolls?: boolean;
+  /** Not seen in the game (`invisible` other than 0), as `dungeon_magic`. */
+  invisible?: boolean;
   /** The `slaying` it sets, which map objects inherit when they set none. */
   slaying?: string;
   /** `move_type`, `move_block` and `move_allow`, as written, when set. */

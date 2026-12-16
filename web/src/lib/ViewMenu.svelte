@@ -150,10 +150,21 @@
     expanded={open}
     onclick={() => (open = !open)}
   />
-  {#if vs.hidden.length}
+  {#if vs.hidden.length || !vs.showInvisible}
     <span class="hidden-note">
-      Hidden: {vs.hidden.map((l) => LAYER_NAMES[l].toLowerCase()).join(", ")}
-      <button class="minor" onclick={() => (vs.hidden = [])}>Show all</button>
+      Hidden: {[
+        ...vs.hidden.map((l) => LAYER_NAMES[l].toLowerCase()),
+        ...(vs.showInvisible ? [] : ["what players can't see"]),
+      ].join(", ")}
+      <button
+        class="minor"
+        onclick={() => {
+          vs.hidden = [];
+          vs.showInvisible = true;
+        }}
+      >
+        Show all
+      </button>
     </span>
   {/if}
   {#if changes !== undefined && vs.showChanges}
@@ -269,6 +280,12 @@
             {LAYER_NAMES[l]}
           </label>
         {/each}
+        <label
+          title="Objects with invisible set, such as dungeon_magic and other markers only the server uses"
+        >
+          <input type="checkbox" bind:checked={vs.showInvisible} />
+          What players can't see
+        </label>
       </fieldset>
       <fieldset>
         <legend>Checks</legend>

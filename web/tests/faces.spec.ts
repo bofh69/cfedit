@@ -3,6 +3,7 @@ import type { ArchIndex, ObjectView } from "../src/lib/api";
 import {
   imageOffset,
   isFloor,
+  isInvisible,
   layerOf,
   objectFace,
   objectImages,
@@ -124,5 +125,21 @@ describe("layerOf", () => {
     expect(layerOf(obj("nothing"), ix)).toBe("other");
     expect(layerOf(obj("sword"), null)).toBe("other");
     expect(layerOf(obj("x", [["is_floor", "1"]]), null)).toBe("floor");
+  });
+});
+
+describe("isInvisible", () => {
+  const ix: ArchIndex = {
+    ...index,
+    arches: { dungeon_magic: { invisible: true }, sword: {} },
+  };
+  it("follows the arch, unless the object sets its own value", () => {
+    expect(isInvisible(obj("dungeon_magic"), ix)).toBe(true);
+    expect(isInvisible(obj("sword"), ix)).toBe(false);
+    expect(isInvisible(obj("dungeon_magic", [["invisible", "0"]]), ix)).toBe(
+      false,
+    );
+    expect(isInvisible(obj("sword", [["invisible", "1"]]), ix)).toBe(true);
+    expect(isInvisible(obj("sword"), null)).toBe(false);
   });
 });
