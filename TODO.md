@@ -2,6 +2,22 @@
 
 What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
+## GUI
+
+- [ ] An About dialog with credits and links to the components used,
+      linked from the account menu.
+- [ ] A way to hide every arch that is not visible in the game, such as
+      `dungeon_magic`.
+- [ ] Styling to make the web app pretty.
+- [ ] A balloon-style introduction to the UI the first time a user
+      starts the app.
+
+## Map editor
+
+- [ ] Checking:
+  - [ ] value ranges (the type schema has none; they would have to come
+        from the server's documentation).
+
 ## Seeing maps and NPCs in action
 
 In this order, cheapest first:
@@ -10,15 +26,8 @@ In this order, cheapest first:
       destination by pointing at a tile on the map instead of typing
       x and y (for `teleport`, after choosing the map; for `moveto`, on
       the map that calls the scene, from the `/anim-refs` index).
-- [ ] Maybe later: run the edited map on a real Crossfire server in a
-      sandbox, to watch monsters exactly as the game moves them. Only if
-      the overlays above are not enough.
 
 ## Map editor
-
-- [ ] Checking:
-  - [ ] value ranges (the type schema has none; they would have to come
-        from the server's documentation).
 
 The items below come from a survey of Gridarta's Crossfire editor
 (`net.sf.gridarta`), in order of value. Split `MapEditor.svelte` before
@@ -107,20 +116,6 @@ the object editor and map properties.
       workflow and its deploy keys (`SYNC_KEY_MAPS`, `SYNC_KEY_ARCH`).
 - [ ] Add config files, and instructions, for running cfedit inside
       a podman container with systemd.
-
-## GUI
-
-- [ ] An About dialog with credits and links to the components used.
-- [ ] Make the `AccountMenu` a menu that opens from a button.
-- [ ] A way to hide every arch that is not visible in the game, such as
-      `dungeon_magic`.
-- [ ] Styling to make the web app pretty.
-- [ ] A balloon-style introduction to the UI the first time a user
-      starts the app.
-- [ ] A button in the "My copies" list to discard every copy that is
-      unchanged (its text the same as the file in git it started from),
-      such as those started by following exits, after a list of them and a
-      question first.
 
 ## Documentation
 
