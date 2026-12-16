@@ -174,14 +174,18 @@
 <div class="code" bind:this={host}></div>
 
 <style>
+  /* Fills what the page leaves (the page is a column as tall as its
+     place), like the map does, and scrolls inside; never shorter than a
+     few lines, when the page then scrolls instead. */
   .code {
     margin-top: 12px;
+    flex: 1 1 0;
+    min-height: 12em;
+    display: flex;
+    flex-direction: column;
   }
   .code :global(.cm-editor) {
-    min-height: 40vh;
-  }
-  .code :global(.cm-scroller) {
-    min-height: 40vh;
-    max-height: 75vh;
+    flex: 1 1 0;
+    min-height: 0;
   }
 </style>

@@ -188,6 +188,12 @@ export const theme = EditorView.theme({
   "&.cm-focused": { outline: "2px solid var(--accent)" },
   ".cm-scroller": { fontFamily: "var(--font-mono)" },
   ".cm-content": { caretColor: "var(--text)" },
+  // The drawn cursor (drawSelection) is black unless told otherwise,
+  // which hides it on the dark theme's panel.
+  ".cm-cursor, .cm-dropCursor": {
+    borderLeftColor: "var(--text)",
+    borderLeftWidth: "2px",
+  },
   ".cm-gutters": {
     background: "var(--panel)",
     color: "var(--muted)",
