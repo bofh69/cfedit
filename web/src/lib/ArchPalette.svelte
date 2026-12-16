@@ -346,7 +346,7 @@
   }
   button.selected {
     background: var(--accent);
-    color: white;
+    color: var(--on-accent);
   }
   img,
   .swatch {

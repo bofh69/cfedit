@@ -242,7 +242,7 @@
     padding: 6px 0;
     transform: rotate(45deg);
     background: var(--accent);
-    color: #fff;
+    color: var(--on-accent);
     text-align: center;
     font-size: 13px;
     font-weight: 600;

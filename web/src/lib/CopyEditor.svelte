@@ -1448,7 +1448,7 @@
     padding: 1px 8px;
     border-radius: 10px;
     background: var(--accent);
-    color: white;
+    color: var(--on-accent);
   }
   table {
     border-collapse: collapse;
@@ -1494,7 +1494,7 @@
   }
   .modes button[aria-pressed="true"] {
     background: var(--accent);
-    color: white;
+    color: var(--on-accent);
   }
   /* The map fills what the page leaves. */
   .mapwrap {

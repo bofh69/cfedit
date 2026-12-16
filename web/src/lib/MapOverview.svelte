@@ -151,7 +151,7 @@
   }
   .tabs button[aria-pressed="true"] {
     background: var(--accent);
-    color: var(--bg);
+    color: var(--on-accent);
     border-color: var(--accent);
   }
   .count {

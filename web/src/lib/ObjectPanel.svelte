@@ -197,6 +197,6 @@
   }
   .seg button[aria-pressed="true"] {
     background: var(--accent);
-    color: white;
+    color: var(--on-accent);
   }
 </style>

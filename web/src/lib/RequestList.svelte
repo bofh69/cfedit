@@ -111,7 +111,7 @@
   }
   .which button[aria-pressed="true"] {
     background: var(--accent);
-    color: white;
+    color: var(--on-accent);
     border-color: var(--accent);
   }
   .which .muted {
@@ -143,7 +143,7 @@
   }
   li button.selected {
     background: var(--accent);
-    color: white;
+    color: var(--on-accent);
   }
   li button.selected .meta {
     color: inherit;

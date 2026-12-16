@@ -869,7 +869,7 @@
   }
   li.selected {
     background: var(--accent);
-    color: white;
+    color: var(--on-accent);
   }
   .pick {
     flex: 1;

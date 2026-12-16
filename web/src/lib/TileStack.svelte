@@ -100,7 +100,7 @@
   }
   .stack button.selected {
     background: var(--accent);
-    color: white;
+    color: var(--on-accent);
   }
   .stack img {
     width: 24px;

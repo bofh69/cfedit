@@ -4,7 +4,6 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
 ## GUI
 
-- [ ] Styling to make the web app pretty.
 - [ ] A balloon-style introduction to the UI the first time a user
       starts the app.
 

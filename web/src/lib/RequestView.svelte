@@ -1118,7 +1118,7 @@
   }
   .state.submitted {
     background: var(--accent);
-    color: white;
+    color: var(--on-accent);
   }
   .state.changes_requested {
     background: #d4a72c;
@@ -1195,7 +1195,7 @@
   }
   .views button[aria-pressed="true"] {
     background: var(--accent);
-    color: white;
+    color: var(--on-accent);
   }
   .views .muted {
     font-size: 12px;

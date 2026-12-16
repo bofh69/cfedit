@@ -5,6 +5,13 @@
   --muted: #6b6a66;
   --border: #d9d7d2;
   --accent: #2f6fbf;
+  /* Text fields and plain buttons. */
+  /* Text on the accent colour. */
+  --on-accent: #ffffff;
+  --field: #ffffff;
+  --control: #f4f3f0;
+  --control-hover: #e9e7e2;
+  --selection: rgba(47, 111, 191, 0.25);
   --tile-grid: rgba(0, 0, 0, 0.08);
   --note-bg: #fff4d6;
   --note-text: #6b4e00;
@@ -34,6 +41,11 @@
     --muted: #a3a19c;
     --border: #3a3936;
     --accent: #7aa9e6;
+    --on-accent: #0f1620;
+    --field: #161615;
+    --control: #2e2e2b;
+    --control-hover: #383835;
+    --selection: rgba(122, 169, 230, 0.35);
     --tile-grid: rgba(255, 255, 255, 0.08);
     --note-bg: #3a3220;
     --note-text: #f0d99a;
@@ -48,16 +60,88 @@
   }
 }
 
+html {
+  scrollbar-color: var(--border) transparent;
+  accent-color: var(--accent);
+}
+
 body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
 }
 
+::selection {
+  background: var(--selection);
+}
+
 button,
-input {
+input,
+select,
+textarea {
   font: inherit;
   color: inherit;
+}
+
+/*
+ * The base look of the controls, instead of the browser's. In :where()
+ * so it counts for nothing: any rule of a component's own wins.
+ */
+:where(button) {
+  padding: 2px 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--control);
+  line-height: 1.4;
+}
+:where(button):hover:not(:disabled) {
+  background: var(--control-hover);
+}
+:where(
+  input:not(
+    [type="checkbox"],
+    [type="radio"],
+    [type="range"],
+    [type="color"],
+    [type="file"]
+  ),
+  select,
+  textarea
+) {
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--field);
+  line-height: 1.4;
+}
+:where(select) {
+  padding-right: 2px;
+}
+:where(input, select, textarea):hover:not(:disabled, :focus) {
+  border-color: var(--muted);
+}
+:where(input, select, textarea):focus {
+  border-color: var(--accent);
+}
+:where(input, textarea)::placeholder {
+  color: var(--muted);
+  opacity: 0.8;
+}
+:where(fieldset) {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+:where(legend) {
+  padding: 0 4px;
+  color: var(--muted);
+}
+:where(a) {
+  color: var(--accent);
+}
+/* A clear ring round whatever the keyboard is on. */
+:where(button, input, select, textarea, summary, a, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 button {
@@ -73,9 +157,14 @@ button.danger {
 }
 button.primary {
   background: var(--accent);
+  color: var(--on-accent);
 }
 button.danger {
   background: #c0392b;
+}
+button.primary:hover:not(:disabled),
+button.danger:hover:not(:disabled) {
+  filter: brightness(1.08);
 }
 button:disabled {
   opacity: 0.5;

@@ -143,7 +143,7 @@
     box-sizing: border-box;
     border-radius: 7px;
     background: var(--accent);
-    color: white;
+    color: var(--on-accent);
     font-size: 10px;
     line-height: 14px;
     text-align: center;
@@ -157,7 +157,7 @@
   button.active {
     background: var(--accent);
     border-color: var(--accent);
-    color: white;
+    color: var(--on-accent);
   }
   button:disabled {
     opacity: 0.4;

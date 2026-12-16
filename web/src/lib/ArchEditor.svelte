@@ -410,7 +410,7 @@
   }
   .list button.selected {
     background: var(--accent);
-    color: white;
+    color: var(--on-accent);
   }
   .list button.selected .muted {
     color: inherit;
@@ -493,7 +493,7 @@
   }
   .seg button[aria-pressed="true"] {
     background: var(--accent);
-    color: white;
+    color: var(--on-accent);
   }
   .raw {
     width: 100%;

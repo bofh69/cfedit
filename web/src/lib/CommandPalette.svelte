@@ -234,7 +234,7 @@
   }
   li.active {
     background: var(--accent);
-    color: var(--bg);
+    color: var(--on-accent);
   }
   .label {
     flex: 1;

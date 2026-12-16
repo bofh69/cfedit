@@ -571,7 +571,8 @@
   .form th {
     text-align: left;
     font-weight: normal;
-    padding: 1px 6px 1px 0;
+    /* Level with the text in the field beside it. */
+    padding: 5px 6px 1px 0;
     vertical-align: top;
     cursor: help;
     overflow-wrap: anywhere;
@@ -637,6 +638,8 @@
   }
   .bits summary {
     overflow-wrap: anywhere;
+    /* Level with the label beside it. */
+    padding-top: 5px;
   }
   .muted {
     color: var(--muted);

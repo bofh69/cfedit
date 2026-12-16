@@ -184,7 +184,7 @@
   }
   .invrow.selected {
     background: var(--accent);
-    color: white;
+    color: var(--on-accent);
   }
   .invrow img {
     width: 20px;

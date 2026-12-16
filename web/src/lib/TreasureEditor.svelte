@@ -844,7 +844,7 @@
   }
   .lists li button[aria-current="true"] {
     background: var(--accent);
-    color: white;
+    color: var(--on-accent);
   }
   .lname {
     flex: 1;

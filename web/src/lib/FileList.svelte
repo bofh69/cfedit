@@ -327,7 +327,7 @@
   }
   li.selected {
     background: var(--accent);
-    color: white;
+    color: var(--on-accent);
   }
   .twisty {
     display: inline-block;
