@@ -2,11 +2,6 @@
 
 What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
-## GUI
-
-- [ ] A balloon-style introduction to the UI the first time a user
-      starts the app.
-
 ## Map editor
 
 - [ ] Checking:

@@ -4,7 +4,7 @@
 
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { ACCOUNTS, adminApi, invite, signInAsAdmin } from "./accounts";
-import { showPaneTab } from "./layout";
+import { showPaneTab, newContext } from "./layout";
 
 /**
  * Opens a copy's page once its check has come back: the problems it lists
@@ -24,7 +24,7 @@ async function userPage(
   browser: Browser,
   token: string,
 ): Promise<{ page: Page; csrf: string }> {
-  const context = await browser.newContext();
+  const context = await newContext(browser);
   const page = await context.newPage();
   const res = await page.request.post(`${ACCOUNTS}/api/v1/auth/setup`, {
     data: { token, password: "review test password" },
@@ -487,7 +487,7 @@ test("a file where review is optional is committed without review", async ({
   const path = `maps/test/notes-${author.name}.txt`;
 
   // An administrator makes review optional there, in Administration.
-  const adminPage = await (await browser.newContext()).newPage();
+  const adminPage = await (await newContext(browser)).newPage();
   await signInAsAdmin(adminPage);
   await adminPage.goto(`${ACCOUNTS}/#admin=review`);
   await adminPage.getByLabel("Pattern").fill(path);

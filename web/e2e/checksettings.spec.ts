@@ -3,7 +3,7 @@
 
 import { expect, test, type Page } from "@playwright/test";
 import { ACCOUNTS, adminApi, invite } from "./accounts";
-import { mapOf, showPaneTab } from "./layout";
+import { mapOf, showPaneTab, newContext } from "./layout";
 
 const PASSWORD = "check settings password";
 
@@ -63,7 +63,7 @@ test("checks turned off stay off for the user", async ({ page, browser }) => {
   await expect(page.locator("section.problems li")).toHaveCount(0);
 
   // ...and in another browser.
-  const other = await browser.newContext();
+  const other = await newContext(browser);
   const page2 = await other.newPage();
   const login = await page2.request.post(`${ACCOUNTS}/api/v1/auth/login`, {
     data: { name: user.name, password: PASSWORD },

@@ -3,6 +3,12 @@ import { defineConfig, devices } from "@playwright/test";
 // End-to-end tests: the real server and client against fixture
 // repositories (see e2e/server.mjs). Run with `npm run e2e`.
 const port = Number(process.env.E2E_PORT ?? 8790);
+const baseURL = `http://127.0.0.1:${port}`;
+/** The introduction counts as seen, so it does not cover what tests use. */
+const tourSeen = (origin: string) => ({
+  origin,
+  localStorage: [{ name: "cfedit.tour.seen", value: "1" }],
+});
 
 export default defineConfig({
   testDir: "e2e",
@@ -11,7 +17,11 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["github"], ["list"]] : "list",
   use: {
-    baseURL: `http://127.0.0.1:${port}`,
+    baseURL,
+    storageState: {
+      cookies: [],
+      origins: [tourSeen(baseURL), tourSeen(`http://localhost:${port + 3}`)],
+    },
     trace: "retain-on-failure",
     viewport: { width: 1280, height: 800 },
   },

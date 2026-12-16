@@ -4,7 +4,7 @@
 
 import { expect, test, type Browser } from "@playwright/test";
 import { ACCOUNTS, adminApi, invite } from "./accounts";
-import { openMenu, showPaneTab } from "./layout";
+import { openMenu, showPaneTab, newContext } from "./layout";
 
 test("a sync profile is made, reported on and deleted", async ({
   page,
@@ -220,7 +220,7 @@ test("a copy is pushed to the test server from its page", async ({
 
 /** A page signed in as a newly invited user, and their CSRF headers. */
 async function signedIn(browser: Browser, token: string) {
-  const page = await (await browser.newContext()).newPage();
+  const page = await (await newContext(browser)).newPage();
   const res = await page.request.post(`${ACCOUNTS}/api/v1/auth/setup`, {
     data: { token, password: "try it test password" },
   });

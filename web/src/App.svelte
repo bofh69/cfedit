@@ -26,6 +26,8 @@
   import Pane from "./lib/Pane.svelte";
   import PaneTabs from "./lib/PaneTabs.svelte";
   import { panes } from "./lib/panes.svelte";
+  import Tour from "./lib/Tour.svelte";
+  import { tour } from "./lib/tour.svelte";
 
   // Back from a sign-in provider: put the address back before reading it.
   const oidcResult = takeOidcResult();
@@ -191,6 +193,11 @@
   // The arch index is loaded once signed in; maps fall back to coloured
   // squares until it arrives or when the server has no arch repository.
   let signedIn = $derived(session.me !== null);
+  // The introduction, the first time the app opens in this browser.
+  $effect(() => {
+    if (signedIn) void tick().then(() => tour.startOnce());
+  });
+
   $effect(() => {
     if (!signedIn || index) return;
     archIndex()
@@ -251,7 +258,7 @@
       <h1>cfedit</h1>
       <TabBar />
       <div class="tools">
-        <span data-palette-toggle>
+        <span data-palette-toggle data-tour="commands">
           <IconButton
             icon="command"
             flat
@@ -262,15 +269,17 @@
             onclick={() => palette?.toggle()}
           />
         </span>
-        <IconButton
-          icon="keyboard"
-          flat
-          tip="end"
-          label="Shortcuts"
-          shortcut="?"
-          hint="The keyboard shortcuts"
-          onclick={() => shortcuts?.open()}
-        />
+        <span class="contents" data-tour="shortcuts">
+          <IconButton
+            icon="keyboard"
+            flat
+            tip="end"
+            label="Shortcuts"
+            shortcut="?"
+            hint="The keyboard shortcuts"
+            onclick={() => shortcuts?.open()}
+          />
+        </span>
       </div>
       <AccountMenu bind:this={account} />
       <ShortcutsDialog bind:this={shortcuts} />
@@ -279,6 +288,7 @@
         oncreated={() => (copiesChanged += 1)}
       />
       <CommandPalette bind:this={palette} />
+      <Tour />
     </header>
     <div class="body">
       <Pane side="left" label="the file panel" initial={300} min={160}>
@@ -289,7 +299,7 @@
             aria-label="Side panel"
             use:listKeys={{ grid: true }}
           >
-            <span class="newfile">
+            <span class="newfile" data-tour="newfile">
               <IconButton
                 icon="newfile"
                 flat
@@ -299,18 +309,21 @@
               />
             </span>
             <button
+              data-tour="files"
               aria-pressed={tab === "files"}
               onclick={() => (tab = "files")}
             >
               Files
             </button>
             <button
+              data-tour="copies"
               aria-pressed={tab === "copies"}
               onclick={() => (tab = "copies")}
             >
               My copies
             </button>
             <button
+              data-tour="requests"
               aria-pressed={tab === "requests"}
               onclick={() => (tab = "requests")}
             >
@@ -338,7 +351,7 @@
         </nav>
       </Pane>
       <div class="center">
-        <main tabindex="-1">
+        <main tabindex="-1" data-tour="main">
           <!-- The page scrolls inside the editor's place; the window does not. -->
           <div class="pages">
             <!-- Every open tab's view stays, hidden behind the one in front. -->
@@ -504,5 +517,8 @@
   }
   .muted {
     color: var(--muted);
+  }
+  .contents {
+    display: contents;
   }
 </style>

@@ -1,8 +1,21 @@
 // Helpers for the parts of the window round the editor: the menu of the
 // account and settings in the menu bar, and the tabs of the right and
-// bottom panes.
+// bottom panes; and a second browser for tests with more than one user.
 
-import type { Locator, Page } from "@playwright/test";
+import type { Browser, BrowserContext, Locator, Page } from "@playwright/test";
+
+/**
+ * Another browser, as `browser.newContext()`, but with the introduction
+ * marked as seen, as playwright.config.ts does for the test's own page
+ * (a context made by hand does not get the config's storage state).
+ */
+export async function newContext(browser: Browser): Promise<BrowserContext> {
+  const context = await browser.newContext();
+  await context.addInitScript(() =>
+    localStorage.setItem("cfedit.tour.seen", "1"),
+  );
+  return context;
+}
 
 /** Opens the menu of the account and settings, if it is not open. */
 export async function openMenu(page: Page): Promise<void> {

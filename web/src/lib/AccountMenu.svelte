@@ -2,7 +2,8 @@
   // The right of the menu bar: notifications (and how many are unread),
   // the signed-in user's name, and a menu of administration, a password
   // change, passkeys, linked accounts, API tokens, the git name and e-mail
-  // for commits, signing out, and what cfedit is built on (About).
+  // for commits, signing out, the introduction again, and what cfedit is
+  // built on (About).
   import { onMount, tick } from "svelte";
   import AboutDialog from "./AboutDialog.svelte";
   import { changePassword, logout } from "./admin";
@@ -21,6 +22,7 @@
   import { go } from "./route";
   import { tabs } from "./tabs.svelte";
   import { session } from "./session.svelte";
+  import { tour } from "./tour.svelte";
 
   let dialog: HTMLDialogElement | undefined = $state();
   let passkeys: PasskeysDialog | undefined = $state();
@@ -102,9 +104,15 @@
       group,
       run: () => about?.open(),
     };
-    if (me.single_user) return [syncing, aboutIt];
+    const intro = {
+      label: "Show the introduction",
+      group,
+      run: () => tour.start(),
+    };
+    if (me.single_user) return [syncing, intro, aboutIt];
     return [
       syncing,
+      intro,
       aboutIt,
       { label: "Notifications", group, run: () => notes?.open() },
       { label: "Passkeys", group, run: () => passkeys?.open() },
@@ -165,14 +173,16 @@
 {#if me}
   <div class="account">
     {#if !me.single_user}
-      <IconButton
-        icon="bell"
-        flat
-        tip="end"
-        label={unread ? `Notifications, ${unread} unread` : "Notifications"}
-        badge={unread || undefined}
-        onclick={() => notes?.open()}
-      />
+      <span class="contents" data-tour="notifications">
+        <IconButton
+          icon="bell"
+          flat
+          tip="end"
+          label={unread ? `Notifications, ${unread} unread` : "Notifications"}
+          badge={unread || undefined}
+          onclick={() => notes?.open()}
+        />
+      </span>
     {/if}
     {#if me.single_user}
       <span class="who muted">single-user mode</span>
@@ -181,7 +191,12 @@
     {/if}
     <!-- Escape in the menu closes it. -->
     <!-- svelte-ignore a11y_no_static_element_interactions, a11y_no_noninteractive_element_interactions -->
-    <div class="menuwrap" bind:this={wrap} onkeydown={menuKey}>
+    <div
+      class="menuwrap"
+      data-tour="account"
+      bind:this={wrap}
+      onkeydown={menuKey}
+    >
       <IconButton
         icon="menu"
         flat
@@ -242,6 +257,7 @@
               Git name and e-mail
             </button>
           {/if}
+          <button onclick={() => tour.start()}>Introduction</button>
           <button onclick={() => about?.open()}>About cfedit</button>
           {#if !me.single_user}
             <button onclick={signOut}>Sign out</button>
@@ -411,5 +427,8 @@
   }
   p {
     margin: 0;
+  }
+  .contents {
+    display: contents;
   }
 </style>
