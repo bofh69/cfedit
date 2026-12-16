@@ -173,6 +173,11 @@ export const CHECKS = [
     hint: "An attribute whose value is not the kind the type schema says: not a whole number, not a number, not 0 or 1, unknown bits, or a movement type that does not exist; carrying set on an object with an inventory.",
   },
   {
+    id: "ranges",
+    label: "Numbers the server cannot keep",
+    hint: "A whole number too big or too small for the field the server keeps it in, such as Str above 127 or dam above 32767: the server loads it as another number (dam 999999 as 16959).",
+  },
+  {
     id: "inherited-altar",
     label: "altar without a slaying of its own",
     hint: "An altar that sets no slaying takes what its arch sets (food). Many maps rely on that, so this is off unless turned on.",
@@ -439,6 +444,23 @@ export function badValue(
 }
 
 /**
+ * Why a whole number does not fit `range`, the values its field in the
+ * server holds, or null when it does (or is not a whole number).
+ */
+export function outOfRange(
+  value: string,
+  range?: [number, number],
+): string | null {
+  const v = value.trim();
+  if (!range || !/^-?\d+$/.test(v)) return null;
+  const [lo, hi] = range;
+  const n = Number(v);
+  return n < lo || n > hi
+    ? `is outside ${lo} to ${hi}, what the server can keep in it`
+    : null;
+}
+
+/**
  * Problems with an NPC's or magic ear's dialogue in `msg`: once a line
  * starts with `@match`, the lines that start with @ must be `@match
  * <words>`, `@reply <word> <text>` or `@question <word> <text>`.
@@ -696,6 +718,8 @@ export function checkMap(
         const f = fields[k] ?? fields[k.toLowerCase()];
         const why = f && badValue(f.kind, v, f.bits);
         if (why) say("values", "warning", `${name}: ${k} “${v}” ${why}.`);
+        const range = f && outOfRange(v, f.range);
+        if (range) say("ranges", "warning", `${name}: ${k} “${v}” ${range}.`);
       }
 
     if (o.msg !== undefined && !slaying?.startsWith("/!"))

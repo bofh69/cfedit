@@ -10,12 +10,16 @@ It reads:
   value is read (integer, number, text, flag or movement types);
 - include/attack.h, include/spells.h, include/material.h and
   include/object.h: the bits of attacktype, the spell paths, material and
-  will_apply.
+  will_apply;
+- include/object.h and include/living.h: the C types of the fields that
+  whole-number keys are stored in, for their ranges.
 
 The output is JSON:
-  fields: key -> {kind, bits?, parts?, about?}   kind is int, float,
-          string, bool, move or bits; parts name the values of an int's
-          bit ranges; about describes the key (from the server headers)
+  fields: key -> {kind, bits?, parts?, range?, about?}   kind is int,
+          float, string, bool, move or bits; parts name the values of an
+          int's bit ranges; range is [min, max] for an int whose field
+          holds less than the number the server reads (a value outside it
+          wraps round); about describes the key (from the server headers)
   types:  [{page, name, type, when?, desc, attrs: [[key, label, text]]}]
   texts:  descriptions, referred to by index so repeated ones are stored once
 """
@@ -51,6 +55,9 @@ loader = read("common/loader.l")
 fields = {}
 flag_keys = {}
 targets = {}
+# Whole-number keys stored straight into a field: key -> (struct, field,
+# how the value is read).
+stored = {}
 lines = loader.splitlines()
 for i, line in enumerate(lines):
     m = re.match(r"^\^(\w+)\{S\}\s*(.*)$", line)
@@ -86,6 +93,15 @@ for i, line in enumerate(lines):
         targets[key] = ("living", t.group(1))
     elif t := re.search(r"op->(\w+)", body):
         targets[key] = ("object", t.group(1))
+    if kind == "int":
+        if t := re.search(
+                r"op->(stats\.)?(\w+)\s*=\s*(IVAL|atoi\(yval\(\)\)|"
+                r"atoll?\(yval\(\)\))\s*;", body):
+            stored[key] = ("living" if t.group(1) else "object", t.group(2),
+                           "int" if t.group(3) in ("IVAL", "atoi(yval())")
+                           else "long")
+        elif re.search(r"SET_RESIST\(op,\s*\w+,\s*IVAL\)", body):
+            stored[key] = ("object", "resist", "int")
 
 # Field names in the type pages that differ from their keys.
 FIELD_KEYS = {"Str": "str", "Dex": "dex", "Con": "con", "Wis": "wis",
@@ -257,6 +273,50 @@ def member_comments(header, struct):
             out[m.group(1)] = clean(m.group(2))
     return out
 
+
+# ── object.h and living.h: the C types of the fields, for ranges ──────
+C_RANGES = {
+    "int8_t": (-2**7, 2**7 - 1), "uint8_t": (0, 2**8 - 1),
+    "int16_t": (-2**15, 2**15 - 1), "uint16_t": (0, 2**16 - 1),
+    "int32_t": (-2**31, 2**31 - 1), "uint32_t": (0, 2**32 - 1),
+    "tag_t": (0, 2**32 - 1),
+    "int64_t": (-2**63, 2**63 - 1), "uint64_t": (0, 2**64 - 1),
+}
+# What atoi and atol (64 bits on the server's platforms) can give.
+READS = {"int": C_RANGES["int32_t"], "long": C_RANGES["int64_t"]}
+
+
+def member_types(header, struct):
+    """Field name -> its C type, for the whole-number fields of a struct."""
+    text = read(header)
+    start = text.find(f"struct {struct}")
+    if start < 0:
+        start = text.find(f"typedef struct {struct}")
+    body = text[start:text.find("\n}", start)]
+    body = re.sub(r"/\*.*?\*/", "", body, flags=re.S)
+    out = {}
+    for m in re.finditer(r"^\s*(\w+)\s+([\w\s,\[\]]+?)\s*;", body, re.M):
+        ctype, names = m.groups()
+        if ctype not in C_RANGES:
+            continue
+        for n in names.split(","):
+            out[re.sub(r"\[.*", "", n).strip()] = ctype
+    return out
+
+
+c_types = {"object": member_types("include/object.h", "obj"),
+           "living": member_types("include/living.h", "liv")}
+if not c_types["object"] or not c_types["living"]:
+    sys.exit("no field types found in include/object.h or include/living.h")
+for key, (struct, name, reads) in stored.items():
+    ctype = c_types[struct].get(name)
+    if not ctype or key not in fields:
+        continue
+    lo, hi = C_RANGES[ctype]
+    rlo, rhi = READS[reads]
+    rng = [max(lo, rlo), min(hi, rhi)]
+    if rng != [rlo, rhi]:
+        fields[key]["range"] = rng
 
 object_docs = member_comments("include/object.h", "obj")
 living_docs = member_comments("include/living.h", "liv")

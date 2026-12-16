@@ -230,6 +230,45 @@ describe("checkMap", () => {
     ]);
   });
 
+  it("checks whole numbers against what their field holds", () => {
+    const schema = {
+      source: "",
+      types: [],
+      texts: [],
+      fields: {
+        str: { kind: "int", range: [-128, 127] },
+        nrof: { kind: "int", range: [0, 4294967295] },
+        hp: { kind: "int" },
+        attacktype: {
+          kind: "bits",
+          bits: [[1, "physical"]],
+          range: [0, 2147483647],
+        },
+      },
+    } as unknown as TypeSchema;
+    const r = check(
+      [
+        o("grass", 0, 0, [
+          ["Str", "127"],
+          ["nrof", "4294967295"],
+          ["hp", "100000"],
+        ]),
+        o("grass", 1, 0, [
+          ["Str", "200"],
+          ["nrof", "-1"],
+          ["attacktype", "2147483649"],
+        ]),
+      ],
+      [],
+      { schema },
+    );
+    expect(messages(r)).toEqual([
+      "1,0 warning: grass: Str “200” is outside -128 to 127, what the server can keep in it.",
+      "1,0 warning: grass: nrof “-1” is outside 0 to 4294967295, what the server can keep in it.",
+      "1,0 warning: grass: attacktype “2147483649” is outside 0 to 2147483647, what the server can keep in it.",
+    ]);
+  });
+
   it("checks the header: difficulty, entry point and tile paths", () => {
     const r = check(
       [],

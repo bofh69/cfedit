@@ -2,12 +2,6 @@
 
 What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
-## Map editor
-
-- [ ] Checking:
-  - [ ] value ranges (the type schema has none; they would have to come
-        from the server's documentation).
-
 ## Seeing maps and NPCs in action
 
 In this order, cheapest first:

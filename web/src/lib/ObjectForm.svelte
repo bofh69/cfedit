@@ -278,6 +278,11 @@
       error = `${r.label} must be a whole number.`;
       return;
     }
+    const range = r.field.range;
+    if (range && (Number(v) < range[0] || Number(v) > range[1])) {
+      error = `${r.label} must be from ${range[0]} to ${range[1]}: the server cannot keep more in it.`;
+      return;
+    }
     if (
       r.field.kind === "float" &&
       !/^-?(\d+\.?\d*|\.\d+)(e-?\d+)?$/i.test(v)

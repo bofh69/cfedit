@@ -2,7 +2,7 @@
 
 ## The object type schema
 
-`web/src/lib/typeschema.json` lists the attributes of each Crossfire object type, with labels and descriptions, for the attribute form. It is generated from a crossfire-server checkout (its `doc/Developers/types` pages, `common/loader.l` and headers):
+`web/src/lib/typeschema.json` lists the attributes of each Crossfire object type, with labels and descriptions, for the attribute form, and the range of each whole number whose field in the server is smaller than the number it reads, for the checks. It is generated from a crossfire-server checkout (its `doc/Developers/types` pages, `common/loader.l` and headers):
 
 ```bash
 scripts/gen-type-schema.py ../crossfire-server > web/src/lib/typeschema.json

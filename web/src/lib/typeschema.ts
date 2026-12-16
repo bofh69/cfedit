@@ -15,6 +15,12 @@ export interface FieldInfo {
    */
   parts?: FieldPart[];
   /**
+   * For whole numbers kept in a smaller field than the server reads them
+   * into: the smallest and largest value the field holds. A value outside
+   * wraps round to another when the server loads it.
+   */
+  range?: [number, number];
+  /**
    * What the key does, from the server's source (an index into `texts`),
    * for keys a type's page does not describe.
    */
