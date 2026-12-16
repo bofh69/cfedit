@@ -851,7 +851,7 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    font-family: ui-monospace, monospace;
+    font-family: var(--font-mono);
     /* Room below the baseline, or overflow cuts off underscores. */
     line-height: 1.4;
   }
@@ -868,7 +868,7 @@
     align-items: center;
   }
   .name input {
-    font-family: ui-monospace, monospace;
+    font-family: var(--font-mono);
   }
   .chain {
     list-style: none;

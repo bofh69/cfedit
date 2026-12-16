@@ -321,7 +321,7 @@
     gap: 4px;
   }
   #move-path {
-    font-family: ui-monospace, monospace;
+    font-family: var(--font-mono);
   }
   ul.files,
   ul.paths {

@@ -186,7 +186,7 @@ export const theme = EditorView.theme({
     borderRadius: "6px",
   },
   "&.cm-focused": { outline: "2px solid var(--accent)" },
-  ".cm-scroller": { fontFamily: "ui-monospace, monospace" },
+  ".cm-scroller": { fontFamily: "var(--font-mono)" },
   ".cm-content": { caretColor: "var(--text)" },
   ".cm-gutters": {
     background: "var(--panel)",

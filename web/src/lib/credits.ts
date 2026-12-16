@@ -60,6 +60,20 @@ export const CREDITS: CreditGroup[] = [
         packages: ["@lezer/*"],
       },
       {
+        name: "Inter",
+        url: "https://rsms.me/inter/",
+        licence: "OFL-1.1",
+        what: "the font of the interface, by Rasmus Andersson (packaged by Fontsource)",
+        packages: ["@fontsource-variable/inter"],
+      },
+      {
+        name: "JetBrains Mono",
+        url: "https://www.jetbrains.com/lp/mono/",
+        licence: "OFL-1.1",
+        what: "the font of code and file text (packaged by Fontsource)",
+        packages: ["@fontsource-variable/jetbrains-mono"],
+      },
+      {
         name: "Vite",
         url: "https://vite.dev/",
         licence: "MIT",

@@ -44,6 +44,8 @@ web @codemirror/lint: MIT
 web @codemirror/search: MIT
 web @codemirror/state: MIT
 web @codemirror/view: MIT
+web @fontsource-variable/inter: OFL-1.1
+web @fontsource-variable/jetbrains-mono: OFL-1.1
 web @lezer/highlight: MIT
 web codemirror: MIT
 web-dev @playwright/test: Apache-2.0

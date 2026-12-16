@@ -72,7 +72,7 @@
     width: 100%;
     box-sizing: border-box;
     margin-top: 4px;
-    font-family: ui-monospace, monospace;
+    font-family: var(--font-mono);
     font-size: 12px;
     padding: 4px 6px;
     border: 1px solid var(--border);

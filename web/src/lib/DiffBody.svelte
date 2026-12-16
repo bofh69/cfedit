@@ -299,7 +299,7 @@
   }
   table {
     border-collapse: collapse;
-    font-family: ui-monospace, monospace;
+    font-family: var(--font-mono);
     font-size: 12px;
     width: 100%;
   }

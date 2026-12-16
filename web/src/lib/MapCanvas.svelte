@@ -1330,7 +1330,7 @@
       ctx.strokeStyle = "#fff";
       ctx.strokeRect(fx - 1, fy - 1, map.width * s + 2, map.height * s + 2);
       ctx.lineWidth = 1;
-      ctx.font = "12px system-ui, sans-serif";
+      ctx.font = `12px ${getComputedStyle(canvas).getPropertyValue("--font-ui") || "sans-serif"}`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       for (const p of placed) {
@@ -2174,7 +2174,7 @@
   }
   .attr {
     color: var(--muted);
-    font-family: ui-monospace, monospace;
+    font-family: var(--font-mono);
     font-size: 12px;
   }
   .exit {

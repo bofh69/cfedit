@@ -17,8 +17,7 @@
   <div class="body">
     <h2 id="about-title">About cfedit</h2>
     <p>
-      cfedit {pkg.version}: a web editor for Crossfire's maps &amp;
-      other files.
+      cfedit {pkg.version}: a web editor for Crossfire's maps &amp; other files.
     </p>
     <p>
       Free software under the

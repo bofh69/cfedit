@@ -363,7 +363,7 @@
     font: inherit;
   }
   textarea {
-    font-family: monospace;
+    font-family: var(--font-mono);
   }
   a {
     color: var(--accent);

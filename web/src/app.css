@@ -18,7 +18,11 @@
   --cm-number: #116644;
   --cm-string: #3a3936;
   color-scheme: light dark;
-  font-family: system-ui, sans-serif;
+  /* Bundled (src/main.ts); the system's fonts until they load. */
+  --font-ui: "Inter Variable", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+  font-family: var(--font-ui);
+  font-feature-settings: "cv11"; /* Inter's single-storey a: easier to read small. */
   font-size: 14px;
 }
 
@@ -128,4 +132,11 @@ button.glyph:hover:not(:disabled) {
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+}
+
+code,
+kbd,
+pre,
+samp {
+  font-family: var(--font-mono);
 }

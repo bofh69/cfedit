@@ -868,7 +868,7 @@
     resize: vertical;
   }
   textarea.raw {
-    font-family: ui-monospace, monospace;
+    font-family: var(--font-mono);
     font-size: 12px;
   }
   input:not([type="checkbox"]),

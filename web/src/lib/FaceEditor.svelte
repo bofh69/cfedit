@@ -565,7 +565,7 @@
   }
   .name input {
     flex: 1;
-    font-family: ui-monospace, monospace;
+    font-family: var(--font-mono);
   }
   .num {
     width: 5em;

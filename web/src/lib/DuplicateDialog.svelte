@@ -163,7 +163,7 @@
     gap: 4px;
   }
   #duplicate-path {
-    font-family: ui-monospace, monospace;
+    font-family: var(--font-mono);
   }
   ul.paths {
     max-height: 30vh;

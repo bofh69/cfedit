@@ -209,7 +209,7 @@
     padding: 0 4px;
     border: 1px solid var(--border);
     border-radius: 3px;
-    font-family: ui-monospace, monospace;
+    font-family: var(--font-mono);
     font-size: 11px;
   }
   .hint {

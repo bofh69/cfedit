@@ -108,7 +108,7 @@
     text-align: left;
     font-weight: normal;
     color: var(--muted);
-    font-family: ui-monospace, monospace;
+    font-family: var(--font-mono);
     font-size: 12px;
     padding-right: 6px;
     white-space: nowrap;
@@ -125,7 +125,7 @@
     border: 1px solid var(--border);
     border-radius: 4px;
     background: var(--bg);
-    font-family: ui-monospace, monospace;
+    font-family: var(--font-mono);
     font-size: 12px;
   }
 </style>

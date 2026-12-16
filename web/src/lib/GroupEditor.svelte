@@ -785,7 +785,7 @@
     min-height: 24px;
   }
   .glyph {
-    font-family: ui-monospace, monospace;
+    font-family: var(--font-mono);
     font-size: 16px;
     color: var(--text);
   }

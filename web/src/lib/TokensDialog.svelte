@@ -429,7 +429,7 @@
     border-radius: 4px;
   }
   .made input {
-    font-family: monospace;
+    font-family: var(--font-mono);
   }
   label {
     display: flex;

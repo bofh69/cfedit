@@ -318,7 +318,7 @@
     vertical-align: top;
     height: 18px;
     min-width: 4.5em;
-    font-family: ui-monospace, monospace;
+    font-family: var(--font-mono);
     color: var(--text);
   }
 </style>

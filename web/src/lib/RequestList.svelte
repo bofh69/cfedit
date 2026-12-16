@@ -157,7 +157,7 @@
     color: var(--muted);
   }
   .path {
-    font-family: ui-monospace, monospace;
+    font-family: var(--font-mono);
     word-break: break-all;
   }
   .dot {
