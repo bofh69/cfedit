@@ -207,6 +207,21 @@
           <input type="checkbox" bind:checked={vs.showMovement} /> Monster movement
         </label>
         {#if vs.showMovement}
+          <label
+            class="sub"
+            title={kind === "edit"
+              ? "Only for the monsters and generators in the selection"
+              : "Only for the monsters and generators on the tile clicked"}
+          >
+            <span>For</span>
+            <select
+              bind:value={vs.movementSelected}
+              aria-label="Show the movement for"
+            >
+              <option value={false}>All monsters</option>
+              <option value={true}>The selected ones</option>
+            </select>
+          </label>
           <p class="key" aria-label="What the colours mean">
             <span class="sw wander"></span> wanders
             <span class="sw paced"></span> paces or circles
@@ -326,6 +341,9 @@
   }
   input[type="range"] {
     flex: 1;
+  }
+  .sub {
+    margin-left: 1.5em;
   }
   .key {
     margin: 0 0 0 1.5em;

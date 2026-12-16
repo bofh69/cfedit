@@ -135,6 +135,18 @@ describe("monsterMovement", () => {
     expect(xs(mv.wander, 0)).toEqual([0, 1]);
   });
 
+  it("shows only the monsters picked, while all of them block", () => {
+    const mv = monsterMovement(
+      map(5, 1, o("guard", 2, 0), o("mouse", 0, 0), o("gen", 4, 0)),
+      index,
+      (m) => m.arch === "mouse",
+    );
+    expect(mv.still).toEqual([]);
+    expect(mv.spawns).toEqual([]);
+    // The guard still stands in the mouse's way.
+    expect(xs(mv.wander, 0)).toEqual([0, 1]);
+  });
+
   it("puts what a generator makes within its radius", () => {
     const mv = monsterMovement(
       map(10, 10, o("gen", 0, 4), o("gen", 5, 5, ["generator_radius", "3"])),

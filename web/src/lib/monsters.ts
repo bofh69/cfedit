@@ -160,6 +160,9 @@ const PATTERN_STEPS = 600;
 export function monsterMovement(
   map: MapView,
   index: ArchIndex | null,
+  /** Show only the monsters and generators this picks (all of them
+   * still block the way). */
+  only?: (o: ObjectView, parts: [number, number][]) => boolean,
 ): Movement {
   const { width, height } = map;
   const out: Movement = {
@@ -177,8 +180,9 @@ export function monsterMovement(
   for (const o of map.objects) {
     const monster = isMonster(o, index);
     const m = monster ? movementOf(o, index) : null;
-    if (m) monsters.push({ o, m });
-    if (isGenerator(o, index)) {
+    const shown = !only || only(o, footprint(o, index));
+    if (m && shown) monsters.push({ o, m });
+    if (shown && isGenerator(o, index)) {
       const r0 = Number(own(o, "generator_radius") ?? 1);
       const r = Number.isFinite(r0) && r0 >= 1 ? Math.floor(r0) : 1;
       const b = index?.arches[o.arch]?.bounds ?? [0, 0, 0, 0];

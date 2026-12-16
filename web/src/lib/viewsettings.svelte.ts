@@ -19,6 +19,8 @@ export interface ViewSettings {
   showExits: boolean;
   /** Show how monsters move with no enemy, and where generators spawn. */
   showMovement: boolean;
+  /** Show it for the selected monsters and generators only. */
+  movementSelected: boolean;
   /** How many tiles of the neighbouring maps to show; 0 hides them. */
   depth: number;
   /** Show a small picture of the whole map, when it does not fit the view. */
@@ -50,6 +52,7 @@ function create(kind: ViewKind): ViewSettings {
     animate: load(`cfedit.${kind}.animate`) === "1",
     showExits: load(`cfedit.${kind}.showExits`) === "1",
     showMovement: load(`cfedit.${kind}.showMovement`) === "1",
+    movementSelected: load(`cfedit.${kind}.movementSelected`) === "1",
     depth: depth !== null && /^\d+$/.test(depth) ? Number(depth) : 8,
     minimap: minimap === null ? true : minimap === "1",
     minimapAt: at
@@ -64,6 +67,12 @@ function create(kind: ViewKind): ViewSettings {
     );
     $effect(() =>
       save(`cfedit.${kind}.showMovement`, state.showMovement ? "1" : "0"),
+    );
+    $effect(() =>
+      save(
+        `cfedit.${kind}.movementSelected`,
+        state.movementSelected ? "1" : "0",
+      ),
     );
     $effect(() =>
       save(`cfedit.${kind}.smoothing`, state.smoothing ? "1" : "0"),

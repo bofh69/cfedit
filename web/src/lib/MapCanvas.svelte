@@ -225,9 +225,29 @@
     exitsOn(stacks[t.y * map.width + t.x] ?? [], index, path, map);
 
   /** How monsters move and generators spawn, while that is shown. */
-  const movement = $derived(
-    vs.showMovement ? monsterMovement(map, index) : null,
-  );
+  const movement = $derived.by(() => {
+    if (!vs.showMovement) return null;
+    if (!vs.movementSelected) return monsterMovement(map, index);
+    // Only what is selected: in the editor the selection, in the viewer
+    // the tile clicked.
+    const sel =
+      selection ??
+      (pinned && !onpointer
+        ? { x0: pinned.x, y0: pinned.y, x1: pinned.x, y1: pinned.y }
+        : null);
+    if (!sel) return monsterMovement(map, index, () => false);
+    const inside = (x: number, y: number) =>
+      sel.tiles
+        ? sel.tiles.has(`${x},${y}`)
+        : x >= sel.x0 && x <= sel.x1 && y >= sel.y0 && y <= sel.y1;
+    return monsterMovement(
+      map,
+      index,
+      (o, parts) =>
+        (!sel.objects || (o.id !== undefined && sel.objects.has(o.id))) &&
+        parts.some(([dx, dy]) => inside(o.x + dx, o.y + dy)),
+    );
+  });
 
   /** The tile whose exits are drawn: the pinned one, else the hovered one. */
   const active = $derived(

@@ -35,6 +35,28 @@ test("the view menu shows how monsters move", async ({ page }) => {
   // The overlay is drawn over the map.
   await expect.poll(() => pixels(page)).not.toBe(before);
 
+  // Only for the selected ones: nothing until a monster's tile is
+  // clicked.
+  const all = await pixels(page);
+  await page
+    .getByLabel("Show the movement for")
+    .selectOption("The selected ones");
+  await expect.poll(() => pixels(page)).toBe(before);
+  await page.keyboard.press("Escape");
+  const area = await page
+    .locator(".page:not([hidden]) .scroll .area")
+    .boundingBox();
+  if (!area) throw new Error("no map area");
+  // The wandering monster at 2,4 of the 10 × 6 map.
+  await page.mouse.click(
+    area.x + (area.width / 10) * 2.5,
+    area.y + (area.height / 6) * 4.5,
+  );
+  await expect.poll(() => pixels(page)).not.toBe(before);
+  expect(await pixels(page)).not.toBe(all);
+  await page.getByRole("button", { name: "View", exact: true }).click();
+  await page.getByLabel("Show the movement for").selectOption("All monsters");
+
   // It is remembered, and turned off again.
   await page.reload();
   await expect(page.getByText("10 × 6, 70 objects")).toBeVisible();
