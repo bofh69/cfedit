@@ -79,6 +79,45 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  sbom:
+    name: SBOMs and the About dialog's credits
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-cyclonedx
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      # CycloneDX SBOMs: one per Rust crate, and one for the web app (its
+      # dev dependencies too, as Svelte's runtime is built into it).
+      - name: Make the SBOMs
+        run: |
+          mkdir sbom
+          cargo cyclonedx --format json
+          find crates -name '*.cdx.json' -exec mv {} sbom/ \;
+          (cd web && npm sbom --sbom-format cyclonedx) > sbom/cfedit-web.cdx.json
+          ls -l sbom
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sbom
+          path: sbom/
+      # A dependency added or removed, or one whose licence changed, may
+      # need a change to the credits in the About dialog: this fails until
+      # web/src/lib/credits-deps.txt is updated to match.
+      - name: Direct dependencies against the credits
+        run: |
+          node scripts/direct-deps.mjs --check || {
+            echo "::error title=Dependencies changed::Check the About dialog's credits (web/src/lib/credits.ts), then run node scripts/direct-deps.mjs --write and commit web/src/lib/credits-deps.txt."
+            exit 1
+          }
+
   e2e:
     name: End-to-end (Playwright, Chromium and Firefox)
     runs-on: ubuntu-latest

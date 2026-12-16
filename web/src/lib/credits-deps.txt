@@ -1,0 +1,59 @@
+rust cf-formats serde: MIT OR Apache-2.0
+rust cf-formats serde_json: MIT OR Apache-2.0
+rust cfedit-server anyhow: MIT OR Apache-2.0
+rust cfedit-server argon2: MIT OR Apache-2.0
+rust cfedit-server axum: MIT
+rust cfedit-server base64: MIT OR Apache-2.0
+rust cfedit-server flate2: MIT OR Apache-2.0
+rust cfedit-server getrandom: MIT OR Apache-2.0
+rust cfedit-server hmac: MIT OR Apache-2.0
+rust cfedit-server jsonwebtoken: MIT
+rust cfedit-server lettre: MIT
+rust cfedit-server reqwest: MIT OR Apache-2.0
+rust cfedit-server rustls-pki-types: MIT OR Apache-2.0
+rust cfedit-server serde: MIT OR Apache-2.0
+rust cfedit-server serde_json: MIT OR Apache-2.0
+rust cfedit-server sha1: MIT OR Apache-2.0
+rust cfedit-server sha2: MIT OR Apache-2.0
+rust cfedit-server sqlx: MIT OR Apache-2.0
+rust cfedit-server tar: MIT OR Apache-2.0
+rust cfedit-server tempfile: MIT OR Apache-2.0
+rust cfedit-server tokio-util: MIT
+rust cfedit-server tokio: MIT
+rust cfedit-server toml: MIT OR Apache-2.0
+rust cfedit-server tower-http: MIT
+rust cfedit-server tracing-subscriber: MIT
+rust cfedit-server tracing: MIT
+rust cfedit-server url: MIT OR Apache-2.0
+rust cfedit-server uuid: Apache-2.0 OR MIT
+rust cfedit-server webauthn-rs: MPL-2.0
+rust cfsync hostname: MIT
+rust cfsync reqwest: MIT OR Apache-2.0
+rust cfsync serde: MIT OR Apache-2.0
+rust cfsync serde_json: MIT OR Apache-2.0
+rust cfsync sha1: MIT OR Apache-2.0
+rust cfsync sha2: MIT OR Apache-2.0
+rust cfsync tokio: MIT
+rust cfsync toml: MIT OR Apache-2.0
+web @codemirror/autocomplete: MIT
+web @codemirror/commands: MIT
+web @codemirror/lang-json: MIT
+web @codemirror/lang-python: MIT
+web @codemirror/language: MIT
+web @codemirror/lint: MIT
+web @codemirror/search: MIT
+web @codemirror/state: MIT
+web @codemirror/view: MIT
+web @lezer/highlight: MIT
+web codemirror: MIT
+web-dev @playwright/test: Apache-2.0
+web-dev @sveltejs/vite-plugin-svelte: MIT
+web-dev @tsconfig/svelte: MIT
+web-dev @types/node: MIT
+web-dev prettier-plugin-svelte: MIT
+web-dev prettier: MIT
+web-dev svelte-check: MIT
+web-dev svelte: MIT
+web-dev typescript: Apache-2.0
+web-dev vite: MIT
+web-dev vitest: MIT
