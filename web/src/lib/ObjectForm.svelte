@@ -155,6 +155,21 @@
     text: string;
     field: FieldInfo;
   }
+  /** Several flags shown as one row. */
+  interface Flags {
+    key: string;
+    label: string;
+    text: string;
+    flags: Row[];
+  }
+  type Item = Row | Flags;
+  const isFlags = (i: Item): i is Flags => "flags" in i;
+  /** What the flags that are set are called, without their "can ". */
+  const flagNames = (f: Flags) =>
+    f.flags
+      .filter((r) => isSet(value(r.key)))
+      .map((r) => r.label.replace(/^can /i, ""))
+      .join(", ") || "none";
   const rows = $derived.by((): Row[] => {
     if (!schema || !def) return [];
     const q = query.trim().toLowerCase();
@@ -196,10 +211,31 @@
     }
     return g;
   }
+  /**
+   * The flags whose labels start with "can " (can cast spell, can use
+   * armour, …) as one row of checkboxes, where the first of them was.
+   */
+  function gather(list: Row[]): Item[] {
+    const can = (r: Row) => r.field.kind === "bool" && /^can /i.test(r.label);
+    const flags = list.filter(can);
+    if (flags.length < 2) return list;
+    const out: Item[] = [];
+    for (const r of list)
+      if (!can(r)) out.push(r);
+      else if (r === flags[0])
+        out.push({ key: "can", label: "can", text: "", flags });
+    return out;
+  }
   /** Set on this object, set by the arch, and the rest. */
-  const setHere = $derived(rows.filter((r) => groupOf(r.key) === "here"));
-  const fromArch = $derived(rows.filter((r) => groupOf(r.key) === "arch"));
-  const others = $derived(rows.filter((r) => groupOf(r.key) === "other"));
+  const setHere = $derived(
+    gather(rows.filter((r) => groupOf(r.key) === "here")),
+  );
+  const fromArch = $derived(
+    gather(rows.filter((r) => groupOf(r.key) === "arch")),
+  );
+  const others = $derived(
+    gather(rows.filter((r) => groupOf(r.key) === "other")),
+  );
   /**
    * Attributes on the object that the type's page does not list, as rows
    * of their own (named by their key, typed from the loader).
@@ -253,8 +289,52 @@
   }
 
   const bitNames = (r: Row) =>
-    valueNames(r.field, String(bitsOf(value(r.key)))) ?? "none";
+    (r.field.kind === "move"
+      ? valueNames(r.field, value(r.key) ?? "")?.replaceAll("_", " ")
+      : valueNames(r.field, String(bitsOf(value(r.key))))) ?? "none";
 </script>
+
+{#snippet item(i: Item)}
+  {#if isFlags(i)}{@render flagsRow(i)}{:else}{@render row(i)}{/if}
+{/snippet}
+
+{#snippet flagsRow(f: Flags)}
+  {@const mine = f.flags.filter((r) => own.has(r.key))}
+  <tr class:mine={mine.length > 0}>
+    <th>{f.label}</th>
+    <td>
+      <details class="bits">
+        <summary>{flagNames(f)}</summary>
+        {#each f.flags as r (r.key)}
+          <label title={r.text} class:mine={own.has(r.key)}>
+            <input
+              id={`f-${r.key}`}
+              type="checkbox"
+              checked={isSet(value(r.key))}
+              disabled={readonly}
+              aria-label={r.label}
+              onchange={(e) => set(r.key, e.currentTarget.checked ? "1" : "0")}
+            />{r.label.replace(/^can /i, "")}
+          </label>
+        {/each}
+      </details>
+    </td>
+    <td>
+      {#if mine.length && !readonly}
+        <button
+          class="glyph"
+          title="Use the arch's values for these"
+          aria-label={`Use the arch's ${f.label} flags`}
+          onclick={() => {
+            for (const r of mine) set(r.key, null);
+          }}
+        >
+          ✕
+        </button>
+      {/if}
+    </td>
+  </tr>
+{/snippet}
 
 {#snippet row(r: Row)}
   {@const v = value(r.key)}
@@ -274,7 +354,8 @@
         />
       {:else if r.field.kind === "move"}
         {@const moves = parseMoves(v)}
-        <span class="moves" id={`f-${r.key}`}>
+        <details class="bits" id={`f-${r.key}`}>
+          <summary>{bitNames(r)}</summary>
           {#each MOVES as m (m)}
             <label>
               <input
@@ -290,7 +371,7 @@
               />{m.replace("_", " ")}
             </label>
           {/each}
-        </span>
+        </details>
       {:else if r.field.kind === "bits"}
         <details class="bits" id={`f-${r.key}`}>
           <summary>{bitNames(r)}</summary>
@@ -413,6 +494,7 @@
       class="form"
       use:keepFocus={'button[aria-label^="Remove"], button[aria-label^="Use the arch"]'}
     >
+      <colgroup><col class="label" /><col /><col class="button" /></colgroup>
       <tbody>
         {#if setHere.length}
           <tr>
@@ -420,11 +502,11 @@
               {definition ? "Set on this arch" : "Set on this object"}
             </td>
           </tr>
-          {#each setHere as r (r.key)}{@render row(r)}{/each}
+          {#each setHere as r (r.key)}{@render item(r)}{/each}
         {/if}
         {#if fromArch.length}
           <tr><td colspan="3" class="group">From the arch</td></tr>
-          {#each fromArch as r (r.key)}{@render row(r)}{/each}
+          {#each fromArch as r (r.key)}{@render item(r)}{/each}
         {/if}
         {#if unlisted.length}
           <tr>
@@ -444,8 +526,11 @@
           class="form"
           use:keepFocus={'button[aria-label^="Remove"], button[aria-label^="Use the arch"]'}
         >
+          <colgroup>
+            <col class="label" /><col /><col class="button" />
+          </colgroup>
           <tbody>
-            {#each others as r (r.key)}{@render row(r)}{/each}
+            {#each others as r (r.key)}{@render item(r)}{/each}
           </tbody>
         </table>
       </details>
@@ -477,14 +562,22 @@
   .form {
     width: 100%;
     border-collapse: collapse;
+    /* The columns share the panel's width, so fields shrink with it. */
+    table-layout: fixed;
+  }
+  .form col.button {
+    width: 1.8em;
   }
   .form th {
     text-align: left;
     font-weight: normal;
     padding: 1px 6px 1px 0;
     vertical-align: top;
-    width: 45%;
     cursor: help;
+    overflow-wrap: anywhere;
+  }
+  .form col.label {
+    width: 40%;
   }
   .form th label {
     cursor: help;
@@ -511,15 +604,8 @@
     padding-top: 6px;
     cursor: pointer;
   }
-  .moves,
   .bits {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 2px 8px;
     font-size: 12px;
-  }
-  .bits {
-    display: block;
   }
   .parts {
     display: flex;
@@ -532,14 +618,25 @@
     flex-direction: column;
   }
   .parts select {
-    max-width: 100%;
+    width: 100%;
+    min-width: 0;
   }
   .bits summary {
     cursor: pointer;
   }
+  /* A box and its name stay together; a name wider than the cell wraps. */
   .bits label {
-    display: inline-block;
+    display: inline-flex;
+    align-items: baseline;
+    max-width: 100%;
     margin-right: 8px;
+    overflow-wrap: anywhere;
+  }
+  .bits label.mine {
+    font-weight: 600;
+  }
+  .bits summary {
+    overflow-wrap: anywhere;
   }
   .muted {
     color: var(--muted);
