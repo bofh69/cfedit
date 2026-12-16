@@ -2,8 +2,9 @@
   // The right of the menu bar: notifications (and how many are unread),
   // the signed-in user's name, and a menu of administration, a password
   // change, passkeys, linked accounts, API tokens, the git name and e-mail
-  // for commits, and signing out.
+  // for commits, signing out, and what cfedit is built on (About).
   import { onMount, tick } from "svelte";
+  import AboutDialog from "./AboutDialog.svelte";
   import { changePassword, logout } from "./admin";
   import { useCommands } from "./commands.svelte";
   import GitIdentityDialog from "./GitIdentityDialog.svelte";
@@ -28,6 +29,7 @@
   let sync: SyncDialog | undefined = $state();
   let gitIdentity: GitIdentityDialog | undefined = $state();
   let notes: NotificationsDialog | undefined = $state();
+  let about: AboutDialog | undefined = $state();
   let unread = $derived(notifications.latest?.unread ?? 0);
   /** The menu of the account's settings and administration is open. */
   let menuOpen = $state(false);
@@ -95,9 +97,15 @@
       group,
       run: () => sync?.open(),
     };
-    if (me.single_user) return [syncing];
+    const aboutIt = {
+      label: "About cfedit",
+      group,
+      run: () => about?.open(),
+    };
+    if (me.single_user) return [syncing, aboutIt];
     return [
       syncing,
+      aboutIt,
       { label: "Notifications", group, run: () => notes?.open() },
       { label: "Passkeys", group, run: () => passkeys?.open() },
       ...(hasProviders
@@ -233,6 +241,9 @@
             <button onclick={() => gitIdentity?.open()}>
               Git name and e-mail
             </button>
+          {/if}
+          <button onclick={() => about?.open()}>About cfedit</button>
+          {#if !me.single_user}
             <button onclick={signOut}>Sign out</button>
           {/if}
         </div>
@@ -308,6 +319,7 @@
 />
 <GitIdentityDialog bind:this={gitIdentity} />
 <NotificationsDialog bind:this={notes} />
+<AboutDialog bind:this={about} />
 
 <style>
   .account {

@@ -4,8 +4,6 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
 ## GUI
 
-- [ ] An About dialog with credits and links to the components used,
-      linked from the account menu.
 - [ ] A way to hide every arch that is not visible in the game, such as
       `dungeon_magic`.
 - [ ] Styling to make the web app pretty.
