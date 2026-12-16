@@ -14,12 +14,14 @@
   import { objectType } from "./exits";
   import type { MapObject } from "./mapdoc";
   import {
+    bitsOf,
     formatMoves,
     isSet,
     loadSchema,
     MOVES,
     parseMoves,
     typeFor,
+    valueNames,
     type FieldInfo,
     type TypeSchema,
   } from "./typeschema";
@@ -228,15 +230,8 @@
     set(r.key, v);
   }
 
-  function bitsOf(v: string | undefined): number {
-    return v && /^\d+$/.test(v.trim()) ? Number(v) : 0;
-  }
-
-  function bitNames(r: Row): string {
-    const n = bitsOf(value(r.key));
-    const names = (r.field.bits ?? []).filter(([b]) => n & b).map(([, s]) => s);
-    return names.length ? names.join(", ") : "none";
-  }
+  const bitNames = (r: Row) =>
+    valueNames(r.field, String(bitsOf(value(r.key)))) ?? "none";
 </script>
 
 {#snippet row(r: Row)}
@@ -296,6 +291,32 @@
             </label>
           {/each}
         </details>
+      {:else if r.field.parts}
+        {@const n = bitsOf(v)}
+        <span class="parts" id={`f-${r.key}`}>
+          {#each r.field.parts as p (p.mask)}
+            {@const cur = n & p.mask}
+            <label>
+              <span class="muted">{p.name}</span>
+              <select
+                value={cur}
+                disabled={readonly}
+                onchange={(e) =>
+                  set(
+                    r.key,
+                    String((n & ~p.mask) | Number(e.currentTarget.value)),
+                  )}
+              >
+                {#if !p.values.some(([pv]) => pv === cur)}
+                  <option value={cur}>unknown ({cur})</option>
+                {/if}
+                {#each p.values as [pv, name] (pv)}
+                  <option value={pv}>{name}</option>
+                {/each}
+              </select>
+            </label>
+          {/each}
+        </span>
       {:else if CHOICES[r.key]}
         {@const kind = CHOICES[r.key]!}
         {@const c = choiceFor(kind)}
@@ -477,6 +498,19 @@
   }
   .bits {
     display: block;
+  }
+  .parts {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    font-size: 12px;
+  }
+  .parts label {
+    display: flex;
+    flex-direction: column;
+  }
+  .parts select {
+    max-width: 100%;
   }
   .bits summary {
     cursor: pointer;

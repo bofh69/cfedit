@@ -10,10 +10,21 @@ export interface FieldInfo {
   /** For `bits`: each bit's value and name. */
   bits?: [number, string][];
   /**
+   * For an `int` made of bit ranges (attack_movement): each range's mask,
+   * what it says, and its values' names.
+   */
+  parts?: FieldPart[];
+  /**
    * What the key does, from the server's source (an index into `texts`),
    * for keys a type's page does not describe.
    */
   about?: number;
+}
+
+export interface FieldPart {
+  mask: number;
+  name: string;
+  values: [number, string][];
 }
 
 export interface TypeDef {
@@ -104,4 +115,47 @@ export function formatMoves(moves: Set<string>): string {
   if (MOVES.every((m) => moves.has(m))) return "all";
   const names = MOVES.filter((m) => moves.has(m));
   return names.length ? names.join(" ") : "0";
+}
+
+/** A bit field's value as a number; anything else is 0. */
+export function bitsOf(value: string | undefined): number {
+  return value && /^\d+$/.test(value.trim()) ? Number(value) : 0;
+}
+
+/**
+ * What a value of a bit field, movement field or field of bit ranges
+ * means, in words: "fire, cold", "walk fly_low", "rushes at the enemy;
+ * walks in a small circle". Null for other fields and for values that
+ * are not numbers (the checks report those).
+ */
+export function valueNames(
+  field: FieldInfo | undefined,
+  value: string,
+): string | null {
+  const v = value.trim();
+  if (!field) return null;
+  if (field.kind === "move") {
+    const moves = parseMoves(v);
+    return moves.size ? MOVES.filter((m) => moves.has(m)).join(" ") : "none";
+  }
+  if (!/^\d+$/.test(v)) return null;
+  const n = Number(v);
+  if (field.kind === "bits" && field.bits) {
+    const names = field.bits.filter(([b]) => n & b).map(([, s]) => s);
+    const known = field.bits.reduce((a, [b]) => a | b, 0);
+    if (n & ~known) names.push(`unknown ${n & ~known}`);
+    return names.length ? names.join(", ") : "none";
+  }
+  if (field.parts) {
+    const all = field.parts.reduce((a, p) => a | p.mask, 0);
+    const names = field.parts.map((p) => {
+      const part = n & p.mask;
+      return (
+        p.values.find(([pv]) => pv === part)?.[1] ?? `unknown ${p.name} ${part}`
+      );
+    });
+    if (n & ~all) names.push(`unknown ${n & ~all}`);
+    return names.join("; ");
+  }
+  return null;
 }

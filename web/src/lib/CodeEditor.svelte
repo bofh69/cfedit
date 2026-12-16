@@ -20,6 +20,8 @@
   import {
     colours,
     completionFor,
+    hintsFor,
+    refreshHints,
     languageFor,
     problemsFor,
     theme,
@@ -59,6 +61,7 @@
     return [
       languageFor(kind),
       completionFor(kind, context),
+      hintsFor(kind, context),
       problemsFor(kind, path, context),
     ];
   }
@@ -118,7 +121,11 @@
         : null,
     ])
       .catch(() => {})
-      .then(() => view && forceLinting(view));
+      .then(() => {
+        if (!view) return;
+        forceLinting(view);
+        view.dispatch({ effects: refreshHints.of(null) });
+      });
   });
 
   onDestroy(() => view?.destroy());

@@ -8,12 +8,14 @@ It reads:
   Gridarta's types.xml), with the type's attributes, labels and descriptions;
 - common/loader.l: which map-file key sets which field or flag, and how its
   value is read (integer, number, text, flag or movement types);
-- include/attack.h and include/spells.h: the bits of attacktype and the
-  spell paths.
+- include/attack.h, include/spells.h, include/material.h and
+  include/object.h: the bits of attacktype, the spell paths, material and
+  will_apply.
 
 The output is JSON:
-  fields: key -> {kind, bits?, about?}   kind is int, float, string, bool,
-          move or bits; about describes the key (from the server headers)
+  fields: key -> {kind, bits?, parts?, about?}   kind is int, float,
+          string, bool, move or bits; parts name the values of an int's
+          bit ranges; about describes the key (from the server headers)
   types:  [{page, name, type, when?, desc, attrs: [[key, label, text]]}]
   texts:  descriptions, referred to by index so repeated ones are stored once
 """
@@ -92,12 +94,14 @@ FIELD_KEYS = {"Str": "str", "Dex": "dex", "Con": "con", "Wis": "wis",
 
 def bits(header, prefix, skip=()):
     out = []
-    for m in re.finditer(rf"#define\s+{prefix}(\w+)\s+(0x[0-9A-Fa-f]+)",
+    for m in re.finditer(rf"#define\s+{prefix}(\w+)\s+(0x[0-9A-Fa-f]+|\d+)",
                          read(header)):
         name, value = m.groups()
         if name in skip:
             continue
-        out.append([int(value, 16), name.lower().replace("_", " ")])
+        out.append([int(value, 0), name.lower().replace("_", " ")])
+    if not out:
+        sys.exit(f"no {prefix}* bits found in {header}")
     return out
 
 
@@ -107,6 +111,58 @@ for key in ("attacktype",):
     fields[key] = {"kind": "bits", "bits": ATTACK_BITS}
 for key in ("path_attuned", "path_repelled", "path_denied"):
     fields[key] = {"kind": "bits", "bits": PATH_BITS}
+
+
+def commented(header, prefix):
+    """[value, its comment] for each `#define PREFIXname value /**< … */`,
+    the comment lower-cased at the start and without its full stop."""
+    out = []
+    for m in re.finditer(
+            rf"#define\s+{prefix}\w+\s+(0x[0-9A-Fa-f]+|\d+)\s*/\*\*<\s*(.*?)\s*\*/",
+            read(header), re.S):
+        value = int(m.group(1), 0)
+        text = clean(m.group(2)).rstrip(".")
+        out.append([value, text[:1].lower() + text[1:]])
+    if not out:
+        sys.exit(f"no {prefix}* values found in {header}")
+    return out
+
+
+fields["material"] = {"kind": "bits", "bits": bits("include/material.h", "M_")}
+fields["will_apply"] = {"kind": "bits",
+                        "bits": commented("include/object.h", "WILL_APPLY_")}
+# What monsters pick up: monster_can_pick() in server/monster.cpp reads
+# these bits (players' pick_up modes, PU_* in define.h, are another thing).
+fields["pick_up"] = {"kind": "bits", "bits": [
+    [1, "nothing"], [2, "money and gems"], [4, "food"], [8, "weapons"],
+    [16, "armour and shields"], [32, "all but these"], [64, "everything"]]}
+
+# attack_movement: how a monster fights in its low four bits, and how it
+# moves until it sees an enemy in the high four (DISTATT … PACEV2 in
+# include/define.h; monster_move_no_enemy() in server/monster.cpp).
+fields["attack_movement"] = {"kind": "int", "parts": [
+    {"mask": 15, "name": "fights", "values": [
+        [0, "walks at the enemy and hits it"],
+        [1, "keeps its distance and attacks from afar"],
+        [2, "runs, attacks if caught"],
+        [3, "hits and runs"],
+        [4, "waits until the enemy comes, moves if hit"],
+        [5, "rushes at the enemy"],
+        [6, "always runs, never attacks"],
+        [7, "attacks from afar if hit"],
+        [8, "does not come close, keeps its distance"]]},
+    {"mask": 240, "name": "until it sees an enemy", "values": [
+        [0, "stands still or wanders"],
+        [16, "follows its owner (pet)"],
+        [32, "walks in a small circle"],
+        [48, "walks in a big circle"],
+        [64, "paces east and west"],
+        [80, "paces further east and west, stopping at the ends"],
+        [96, "walks one way until blocked"],
+        [112, "walks a new random way each step"],
+        [128, "paces north and south"],
+        [144, "paces further north and south, stopping at the ends"]]},
+]}
 
 resist_keys = [k for k in fields if k.startswith("resist_")]
 

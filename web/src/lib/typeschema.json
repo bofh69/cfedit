@@ -13,7 +13,43 @@
     "applied": { "kind": "bool", "about": 577 },
     "arch": { "kind": "string", "about": 523 },
     "artifact": { "kind": "string", "about": 529 },
-    "attack_movement": { "kind": "int", "about": 646 },
+    "attack_movement": {
+      "kind": "int",
+      "parts": [
+        {
+          "mask": 15,
+          "name": "fights",
+          "values": [
+            [0, "walks at the enemy and hits it"],
+            [1, "keeps its distance and attacks from afar"],
+            [2, "runs, attacks if caught"],
+            [3, "hits and runs"],
+            [4, "waits until the enemy comes, moves if hit"],
+            [5, "rushes at the enemy"],
+            [6, "always runs, never attacks"],
+            [7, "attacks from afar if hit"],
+            [8, "does not come close, keeps its distance"]
+          ]
+        },
+        {
+          "mask": 240,
+          "name": "until it sees an enemy",
+          "values": [
+            [0, "stands still or wanders"],
+            [16, "follows its owner (pet)"],
+            [32, "walks in a small circle"],
+            [48, "walks in a big circle"],
+            [64, "paces east and west"],
+            [80, "paces further east and west, stopping at the ends"],
+            [96, "walks one way until blocked"],
+            [112, "walks a new random way each step"],
+            [128, "paces north and south"],
+            [144, "paces further north and south, stopping at the ends"]
+          ]
+        }
+      ],
+      "about": 646
+    },
     "attacktype": {
       "kind": "bits",
       "bits": [
@@ -154,7 +190,26 @@
     "magic": { "kind": "int", "about": 574 },
     "make_invisible": { "kind": "bool", "about": 662 },
     "map_layer": { "kind": "int", "about": 678 },
-    "material": { "kind": "int", "about": 564 },
+    "material": {
+      "kind": "bits",
+      "bits": [
+        [1, "paper"],
+        [2, "iron"],
+        [4, "glass"],
+        [8, "leather"],
+        [16, "wood"],
+        [32, "organic"],
+        [64, "stone"],
+        [128, "cloth"],
+        [256, "adamant"],
+        [512, "liquid"],
+        [1024, "soft metal"],
+        [2048, "bone"],
+        [4096, "ice"],
+        [8192, "special"]
+      ],
+      "about": 564
+    },
     "materialname": { "kind": "string", "about": 565 },
     "maxgrace": { "kind": "int", "about": 553 },
     "maxhp": { "kind": "int", "about": 549 },
@@ -268,7 +323,19 @@
       "about": 571
     },
     "perm_exp": { "kind": "int", "about": 555 },
-    "pick_up": { "kind": "int", "about": 620 },
+    "pick_up": {
+      "kind": "bits",
+      "bits": [
+        [1, "nothing"],
+        [2, "money and gems"],
+        [4, "food"],
+        [8, "weapons"],
+        [16, "armour and shields"],
+        [32, "all but these"],
+        [64, "everything"]
+      ],
+      "about": 620
+    },
     "pow": { "kind": "int", "about": 547 },
     "price_adjustment": { "kind": "string" },
     "price_adjustment_buy": { "kind": "string" },
@@ -338,7 +405,17 @@
     "weapontype": { "kind": "int", "about": 675 },
     "weight": { "kind": "int", "about": 567 },
     "weight_speed_ratio": { "kind": "string" },
-    "will_apply": { "kind": "int", "about": 626 },
+    "will_apply": {
+      "kind": "bits",
+      "bits": [
+        [1, "apply handles and triggers"],
+        [2, "open chests"],
+        [4, "destroy earthwalls"],
+        [8, "open non-locked doors"],
+        [16, "eat food (not drinks)"]
+      ],
+      "about": 626
+    },
     "wis": { "kind": "int", "about": 544 },
     "xrays": { "kind": "bool", "about": 637 },
     "y": { "kind": "int", "about": 560 }

@@ -3,6 +3,7 @@
   // row to add another.
   import { keepFocus, tableKeys } from "./keys";
   import type { MapObject } from "./mapdoc";
+  import { loadSchema, valueNames, type TypeSchema } from "./typeschema";
 
   let {
     object,
@@ -17,6 +18,19 @@
     /** Adds an attribute; false when it was refused (the row is kept). */
     onadd: (key: string, value: string) => boolean;
   } = $props();
+
+  let schema = $state.raw<TypeSchema | null>(null);
+  void loadSchema().then(
+    (s) => (schema = s),
+    () => {}, // Without it, values are shown without names.
+  );
+
+  /** What a bit field's value means, if `k` is one. */
+  function meaning(k: string, v: string): string | null {
+    const f = schema?.fields[k] ?? schema?.fields[k.toLowerCase()];
+    if (!f || (f.kind === "move" && !/\d/.test(v))) return null;
+    return valueNames(f, v);
+  }
 
   let newKey = $state("");
   let newValue = $state("");
@@ -42,6 +56,9 @@
             aria-label={k}
             onchange={(e) => onset(k, e.currentTarget.value)}
           />
+          {#if meaning(k, v) !== null}
+            <div class="means">{meaning(k, v)}</div>
+          {/if}
         </td>
         <td>
           {#if !readonly}
@@ -95,6 +112,11 @@
     font-size: 12px;
     padding-right: 6px;
     white-space: nowrap;
+  }
+  .means {
+    color: var(--muted);
+    font-size: 11px;
+    padding: 0 4px 2px;
   }
   input {
     width: 100%;

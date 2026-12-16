@@ -19,7 +19,13 @@ import {
   isLicenceFile,
   FIELDS,
 } from "./licensefile";
-import type { TypeSchema } from "./typeschema";
+import {
+  bitsOf,
+  MOVES,
+  valueNames,
+  type FieldInfo,
+  type TypeSchema,
+} from "./typeschema";
 
 export type TextKind =
   | "map"
@@ -369,6 +375,66 @@ export interface Offer {
   options: string[];
   /** Attribute keys, or values of one. */
   what: "key" | "value";
+  /**
+   * For names of bits: what each option puts in place of the value, from
+   * `replaceFrom` on (the number with that bit set), and what it is.
+   */
+  replaceFrom?: number;
+  inserts?: string[];
+  details?: string[];
+}
+
+/** A map or arch file's field with named values, by its key. */
+function namedField(
+  kind: TextKind,
+  key: string,
+  ctx: TextContext,
+): FieldInfo | undefined {
+  if (kind !== "map" && kind !== "arch") return undefined;
+  const fields = ctx.schema?.fields;
+  const f = fields?.[key] ?? fields?.[key.toLowerCase()];
+  return f && (f.kind === "move" || (f.kind === "bits" && f.bits) || f.parts)
+    ? f
+    : undefined;
+}
+
+/**
+ * The names a bit field's value can take next, after `key value` and a
+ * name being typed: each bit not yet set, or each other value of a range.
+ * Picking one writes the number, as the server reads only numbers.
+ */
+function namedOffer(field: FieldInfo, before: string): Offer | null {
+  const m = /^(\s*\S+ +)(.*)$/.exec(before)!;
+  const start = m[1]!.length;
+  const rest = m[2]!;
+  if (field.kind === "move") {
+    const word = /(\S*)$/.exec(rest)![1]!;
+    return {
+      from: before.length - word.length,
+      options: [...MOVES, "all", "flying"],
+      what: "value",
+    };
+  }
+  // Not while a number is being typed: after it, a space brings the names.
+  const parts = /^(?:(\d+)\s+)?([A-Za-z_]*)$/.exec(rest);
+  if (!parts) return null;
+  const n = bitsOf(parts[1]);
+  const choices: [string, number, string][] = [];
+  if (field.bits)
+    for (const [bit, name] of field.bits)
+      if (!(n & bit)) choices.push([name, n | bit, String(bit)]);
+  for (const p of field.parts ?? [])
+    for (const [v, name] of p.values)
+      if ((n & p.mask) !== v) choices.push([name, (n & ~p.mask) | v, p.name]);
+  if (!choices.length) return null;
+  return {
+    from: before.length - parts[2]!.length,
+    options: choices.map((c) => c[0]),
+    what: "value",
+    replaceFrom: start,
+    inserts: choices.map((c) => String(c[1])),
+    details: choices.map((c) => c[2]),
+  };
 }
 
 /**
@@ -389,6 +455,9 @@ export function offerAt(
       ? { from: key[1]!.length, options: [...new Set(options)], what: "key" }
       : null;
   }
+  const named = /^\s*([A-Za-z_]\w*) +/.exec(before);
+  const field = named && namedField(kind, named[1]!, ctx);
+  if (field) return namedOffer(field, before);
   const value = /^\s*([A-Za-z_]\w*) +(\S*)$/.exec(before);
   if (!value) return null;
   const options = valuesFor(kind, value[1]!, ctx, text);
@@ -399,4 +468,46 @@ export function offerAt(
         what: "value",
       }
     : null;
+}
+
+/** A note after a line: what its value means. */
+export interface ValueHint {
+  /** The line, from 1. */
+  line: number;
+  text: string;
+}
+
+/**
+ * What the values of bit fields mean, line by line, in a map or arch
+ * file: `attacktype 20` is "fire, cold". Text blocks are skipped.
+ */
+export function valueHints(
+  kind: TextKind,
+  text: string,
+  ctx: TextContext,
+): ValueHint[] {
+  if ((kind !== "map" && kind !== "arch") || !ctx.schema) return [];
+  const out: ValueHint[] = [];
+  let block: string | null = null;
+  linesOf(text).forEach((raw, i) => {
+    const line = raw.trim();
+    if (block) {
+      if (line === block) block = null;
+      return;
+    }
+    const m = /^([A-Za-z_]\w*)(?: +(.*))?$/.exec(line);
+    if (!m) return;
+    const key = m[1]!;
+    if (key === "msg" || key === "lore" || key === "maplore") {
+      block = "end" + key;
+      return;
+    }
+    const field = namedField(kind, key, ctx);
+    if (!field || m[2] === undefined) return;
+    const names = valueNames(field, m[2]);
+    // Movement types written as words need no note.
+    if (names !== null && (field.kind !== "move" || /\d/.test(m[2])))
+      out.push({ line: i + 1, text: names });
+  });
+  return out;
 }

@@ -10,8 +10,19 @@ import {
   type StreamParser,
 } from "@codemirror/language";
 import { classHighlighter, tags as t } from "@lezer/highlight";
-import { EditorView } from "@codemirror/view";
-import type { Extension } from "@codemirror/state";
+import {
+  Decoration,
+  EditorView,
+  ViewPlugin,
+  WidgetType,
+  type DecorationSet,
+  type ViewUpdate,
+} from "@codemirror/view";
+import {
+  RangeSetBuilder,
+  StateEffect,
+  type Extension,
+} from "@codemirror/state";
 import {
   autocompletion,
   type CompletionContext,
@@ -23,6 +34,7 @@ import { json } from "@codemirror/lang-json";
 import {
   offerAt,
   textProblems,
+  valueHints,
   type TextContext,
   type TextKind,
 } from "./codetext";
@@ -186,6 +198,11 @@ export const theme = EditorView.theme({
   },
   "&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection":
     { background: "color-mix(in srgb, var(--accent) 30%, transparent)" },
+  ".cm-value-hint": {
+    color: "var(--muted)",
+    fontStyle: "italic",
+    paddingLeft: "2ch",
+  },
   ".cm-tooltip": {
     background: "var(--bg)",
     color: "var(--text)",
@@ -232,14 +249,83 @@ export function completionFor(
       return null;
     return {
       from: line.from + offer.from,
-      options: offer.options.map((label) => ({
-        label,
-        type: offer.what === "key" ? "property" : "constant",
-      })),
+      options: offer.options.map((label, i) => {
+        const insert = offer.inserts?.[i];
+        return {
+          label,
+          type: offer.what === "key" ? "property" : "constant",
+          detail: offer.details?.[i],
+          // A bit's name writes the value's new number in its place.
+          apply:
+            insert === undefined
+              ? undefined
+              : (view: EditorView, _c: unknown, _from: number, to: number) =>
+                  view.dispatch({
+                    changes: {
+                      from: line.from + offer.replaceFrom!,
+                      to,
+                      insert,
+                    },
+                    selection: {
+                      anchor: line.from + offer.replaceFrom! + insert.length,
+                    },
+                  }),
+        };
+      }),
       validFor: /^\S*$/,
     };
   };
   return autocompletion({ override: [source], activateOnTyping: true });
+}
+
+/** Tells the value notes that what they are made from has come in. */
+export const refreshHints = StateEffect.define<null>();
+
+class HintWidget extends WidgetType {
+  constructor(readonly text: string) {
+    super();
+  }
+  eq(other: HintWidget) {
+    return other.text === this.text;
+  }
+  toDOM() {
+    const span = document.createElement("span");
+    span.className = "cm-value-hint";
+    span.textContent = this.text;
+    return span;
+  }
+}
+
+/** Notes after bit fields' values saying what they mean. */
+export function hintsFor(kind: TextKind, ctx: () => TextContext): Extension {
+  const build = (view: EditorView): DecorationSet => {
+    const b = new RangeSetBuilder<Decoration>();
+    const doc = view.state.doc;
+    for (const h of valueHints(kind, doc.toString(), ctx()))
+      if (h.line <= doc.lines)
+        b.add(
+          doc.line(h.line).to,
+          doc.line(h.line).to,
+          Decoration.widget({ widget: new HintWidget(h.text), side: 1 }),
+        );
+    return b.finish();
+  };
+  return ViewPlugin.fromClass(
+    class {
+      decorations: DecorationSet;
+      constructor(view: EditorView) {
+        this.decorations = build(view);
+      }
+      update(u: ViewUpdate) {
+        if (
+          u.docChanged ||
+          u.transactions.some((t) => t.effects.some((e) => e.is(refreshHints)))
+        )
+          this.decorations = build(u.view);
+      }
+    },
+    { decorations: (v) => v.decorations },
+  );
 }
 
 /** Markers for the problems `codetext` finds. */
