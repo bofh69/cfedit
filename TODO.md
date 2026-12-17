@@ -2,48 +2,9 @@
 
 What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
-## Seeing maps and NPCs in action
-
-In this order, cheapest first:
-
-- [x] In the CFAnim scene editor, pick a `moveto` or `teleport`
-      destination by pointing at a tile on the map instead of typing
-      x and y (for `teleport`, after choosing the map; for `moveto`, on
-      the map that calls the scene, from the `/anim-refs` index).
-
-## Map editor
-
-The items below come from a survey of Gridarta's Crossfire editor
-(`net.sf.gridarta`), in order of value. Split `MapEditor.svelte` before
-the object editor and map properties.
-
-- [x] **Placement:**
-  - [x] auto insertion for Paint: walls replace the top wall (floors
-        already replace the floor);
-  - [x] an insert mode next to Paint: auto, top, above the floor;
-  - [x] more eraser modes: the bottom object, everything but the floor,
-        everything but floors and walls;
-  - [x] random fill with a density (1–100 %) and "keep apart";
-  - [x] Paste tiled: repeat the clipboard over the selection;
-  - [x] grow, shrink and invert the selection.
-- [x] **View filters that also limit editing:** hidden layers and
-      invisible objects left out of copy, cut, delete, move and erase; a
-      light overlay; a grid toggle.
-- [x] **Map properties and tiling:**
-  - [x] the whole header: unique, outdoor, fixed reset, nosmooth, enter
-        x and y, darkness, reset time, reset group, music and the shop
-        fields (type, greed, price limits, race), also in the viewer;
-  - [x] a Tiles section with "Open" and "Attach map" to fill in the paths
-        it can find;
-  - [x] create a tiled neighbour map; palette commands go to a neighbour.
 
 ## Code quality
 
-- [x] Split `MapEditor.svelte` further.
-- [x] Use `UndoHistory` (`history.svelte.ts`, so far only in the map
-      editor) for the copy editor's form undo and the group dialog, which
-      each keep their own undo and redo lists, and share their
-      Ctrl+Z/Ctrl+Y handling.
 - [ ] Share the "parse unless this is the text we just produced" logic
       (`lastEmitted`) between the map, arch, face, treasure, dialogue,
       quest, scene and licence editors.
