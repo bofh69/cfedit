@@ -104,7 +104,7 @@
     shiftRect,
     wandSelect,
     type InsertMode,
-    replaceableWall,
+    putOnTile,
     addInto,
     moveInto,
     moveOut,
@@ -1544,7 +1544,7 @@
           x,
           y,
           shapeContext(view.width, view.height),
-          insertMode === "auto" ? (o) => replaceableWall(o, index) : undefined,
+          (d, piece) => putOnTile(d, piece, insertMode, index),
         );
     } else if (b.kind === "object") {
       // A preset: this object, with its attributes, on top (a floor

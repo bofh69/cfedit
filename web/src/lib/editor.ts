@@ -97,33 +97,46 @@ export function paint(
     const removed = doc.remove(new Set(here.map((o) => o.id)));
     return removed.add([MapObject.create(arch, x, y, doc.newline), ...others]);
   }
-  if (mode === "auto" && layerOf({ arch, x, y, attrs: [] }, index) === "wall") {
-    const walls = here.filter((o) => replaceableWall(o, index));
-    const top = walls.at(-1);
-    if (top) {
-      if (top.arch === arch) return doc;
-      // The new wall takes the old one's place in the file, with its id.
-      const lines = MapObject.create(arch, x, y, doc.newline).lines;
-      return doc.replace(new MapObject(lines, top.id));
-    }
-  }
-  if (mode === "abovefloor") return insertAboveFloor(doc, arch, x, y, index);
-  if (here.at(-1)?.arch === arch) return doc;
-  return doc.add([MapObject.create(arch, x, y, doc.newline)]);
+  return putOnTile(doc, MapObject.create(arch, x, y, doc.newline), mode, index);
 }
 
 /**
- * Inserts `arch` on a tile just above its floors: right after the last
+ * Puts `o` (not a floor) on its tile where `mode` says (see `InsertMode`),
+ * unless the object it would replace or sit under is the same arch.
+ */
+export function putOnTile(
+  doc: MapDocument,
+  o: MapObject,
+  mode: InsertMode,
+  index: ArchIndex | null,
+): MapDocument {
+  const { x, y } = o.view;
+  const here = objectsAt(doc, x, y);
+  if (mode === "auto" && layerOf(o.view, index) === "wall") {
+    const top = here.filter((h) => replaceableWall(h, index)).at(-1);
+    if (top) {
+      if (top.arch === o.arch) return doc;
+      // The new wall takes the old one's place in the file, with its id.
+      return doc.replace(new MapObject(o.lines, top.id));
+    }
+  }
+  if (mode === "abovefloor") return insertAboveFloor(doc, o, index);
+  if (here.at(-1)?.arch === o.arch) return doc;
+  return doc.add([o]);
+}
+
+/**
+ * Inserts `o` on its tile just above the floors: right after the last
  * floor in the file, or before the tile's first object when it has none.
- * Does nothing when the object that would sit right above it is `arch`.
+ * Does nothing when the object that would sit right above it is the same
+ * arch.
  */
 function insertAboveFloor(
   doc: MapDocument,
-  arch: string,
-  x: number,
-  y: number,
+  o: MapObject,
   index: ArchIndex | null,
 ): MapDocument {
+  const { x, y } = o.view;
   const items = doc.items;
   const header = doc.header();
   // The file positions of the objects on this tile (not the header).
@@ -143,13 +156,12 @@ function insertAboveFloor(
   const last = floors.at(-1);
   // Where the new object goes in the file, as an index into `items`.
   const pos = last ? last.at + 1 : (onTile[0]?.at ?? null);
-  if (pos === null) return doc.add([MapObject.create(arch, x, y, doc.newline)]);
+  if (pos === null) return doc.add([o]);
   const above = onTile.find(({ at }) => at >= pos);
-  if (above?.object.arch === arch) return doc;
-  const created = MapObject.create(arch, x, y, doc.newline);
-  if (pos >= items.length) return doc.add([created]);
+  if (above?.object.arch === o.arch) return doc;
+  if (pos >= items.length) return doc.add([o]);
   return new MapDocument(
-    [...items.slice(0, pos), created, ...items.slice(pos)],
+    [...items.slice(0, pos), o, ...items.slice(pos)],
     doc.newline,
   );
 }

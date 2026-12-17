@@ -227,9 +227,9 @@ const around = (k: number, width: number, height: number): number[] => {
 
 /**
  * Draws a shape-group piece on tile (x, y), unless one is there, and
- * re-joins it and its four neighbours. With `replaces`, the topmost
- * object on the tile it matches (another wall) is replaced by the piece,
- * in its place in the file; otherwise the piece goes on top.
+ * re-joins it and its four neighbours. `put` puts the new piece on the
+ * tile (for Paint's insert modes, which may replace another wall or put
+ * it under what is there); by default it goes on top.
  */
 export function drawShape(
   doc: MapDocument,
@@ -237,7 +237,8 @@ export function drawShape(
   x: number,
   y: number,
   ctx: ShapeContext,
-  replaces?: (o: MapObject) => boolean,
+  put: (doc: MapDocument, piece: MapObject) => MapDocument = (d, p) =>
+    d.add([p]),
 ): MapDocument {
   const pieces = shapeArches(g, ctx.lookup);
   const joins = joinArches(g, ctx.lookup);
@@ -247,11 +248,7 @@ export function drawShape(
   if (!onTile.some((o) => pieces.has(o.arch))) {
     const arch = choose(pieceFor(g, 0), ctx);
     if (!arch) return doc;
-    const old = replaces ? onTile.filter(replaces).at(-1) : undefined;
-    const piece = MapObject.create(arch, x, y, doc.newline);
-    doc = old
-      ? doc.replace(new MapObject(piece.lines, old.id))
-      : doc.add([piece]);
+    doc = put(doc, MapObject.create(arch, x, y, doc.newline));
   }
   return rejoin(
     doc,

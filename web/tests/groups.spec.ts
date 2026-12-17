@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ArchIndex } from "../src/lib/api";
-import { objectsAt } from "../src/lib/editor";
+import { objectsAt, putOnTile, type InsertMode } from "../src/lib/editor";
 import {
   builtinShapes,
   drawShape,
@@ -101,27 +101,54 @@ describe("shape groups", () => {
     expect(drawShape(doc, wall, 1, 0, c).toText()).toBe(doc.toText());
   });
 
-  it("replaces another wall in its place when asked to", () => {
-    // Another wall family: s_0, s_1_2, ...
+  it("puts a new piece where Paint's insert mode says", () => {
+    // Another wall family, s_0, s_1_2, ..., and grass to stand on.
     const other: ShapeGroup = { slots: Array(16).fill(null) };
     for (const [suffix, slot] of Object.entries(SUFFIX_SLOTS))
       other.slots[slot] = `s_${suffix}`;
-    const c = ctx(2, 1);
-    const isWall = (o: { arch: string }) => /^[sw]_/.test(o.arch);
-    let doc = blank(2, 1);
-    doc = drawShape(doc, other, 0, 0, c);
-    doc = doc.add([MapObject.create("chest", 0, 0, doc.newline)]);
-    const old = objectsAt(doc, 0, 0)[0]!;
-    doc = drawShape(doc, wall, 0, 0, c, isWall);
-    // The new wall takes the old one's place, under the chest.
-    expect(objectsAt(doc, 0, 0).map((o) => o.arch)).toEqual(["w_0", "chest"]);
-    expect(objectsAt(doc, 0, 0)[0]!.id).toBe(old.id);
-    // And back again, still one wall.
-    doc = drawShape(doc, other, 0, 0, c, isWall);
-    expect(objectsAt(doc, 0, 0).map((o) => o.arch)).toEqual(["s_0", "chest"]);
-    // Without it, the piece goes on top as before.
-    doc = drawShape(doc, wall, 0, 0, c);
-    expect(objectsAt(doc, 0, 0).map((o) => o.arch)).toEqual([
+    const index = {
+      commit: "c",
+      tile_size: 32,
+      arches: {
+        grass: { is_floor: true },
+        chest: {},
+        s_0: { blocksview: true },
+        w_0: { blocksview: true },
+      },
+      animations: {},
+      smooth_faces: {},
+    } as ArchIndex;
+    const c = ctx(1, 1);
+    const arches = (doc: MapDocument) =>
+      objectsAt(doc, 0, 0).map((o) => o.arch);
+    const start = () => {
+      let doc = blank(1, 1);
+      doc = doc.add([MapObject.create("grass", 0, 0, doc.newline)]);
+      doc = drawShape(doc, other, 0, 0, c);
+      return doc.add([MapObject.create("chest", 0, 0, doc.newline)]);
+    };
+    const put = (mode: InsertMode) => (d: MapDocument, p: MapObject) =>
+      putOnTile(d, p, mode, index);
+    // Auto: the new wall takes the old one's place, and back again.
+    const base = start();
+    const old = objectsAt(base, 0, 0)[1]!;
+    let doc = drawShape(base, wall, 0, 0, c, put("auto"));
+    expect(arches(doc)).toEqual(["grass", "w_0", "chest"]);
+    expect(objectsAt(doc, 0, 0)[1]!.id).toBe(old.id);
+    doc = drawShape(doc, other, 0, 0, c, put("auto"));
+    expect(arches(doc)).toEqual(["grass", "s_0", "chest"]);
+    // Just above the floor: under the old wall.
+    doc = drawShape(start(), wall, 0, 0, c, put("abovefloor"));
+    expect(arches(doc)).toEqual(["grass", "w_0", "s_0", "chest"]);
+    // On top, which is also what happens without `put`.
+    expect(arches(drawShape(start(), wall, 0, 0, c, put("top")))).toEqual([
+      "grass",
+      "s_0",
+      "chest",
+      "w_0",
+    ]);
+    expect(arches(drawShape(start(), wall, 0, 0, c))).toEqual([
+      "grass",
       "s_0",
       "chest",
       "w_0",
