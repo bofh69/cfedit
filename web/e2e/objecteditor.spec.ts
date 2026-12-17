@@ -3,7 +3,7 @@
 // problems, events, the random map settings and "Go there", on a copy of
 // a small map made here.
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./test";
 import { showPaneTab } from "./layout";
 
 // 3×3, no floor, so a tile's top object is the one tested:

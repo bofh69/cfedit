@@ -1,7 +1,7 @@
 // Image licences: the licence beside an image, and the licence file as
 // the images it covers beside a form, with the licence picked from a list.
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 
 test("an image shows its licence, and the licence its images", async ({
   page,

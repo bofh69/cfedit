@@ -2,7 +2,7 @@
 // assets and API calls, and GitHub sign-in (its callback URL, cookies and
 // the way back), against the third server in e2e/server.mjs.
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 import { mapOf } from "./layout";
 
 const port = Number(process.env.E2E_PORT ?? 8790);

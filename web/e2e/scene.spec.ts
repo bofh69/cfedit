@@ -2,7 +2,7 @@
 // its scenes as timelines and commands, with edits that change only what
 // they touch.
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 
 test("a scene file is shown and edited as settings and commands", async ({
   page,

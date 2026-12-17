@@ -3,7 +3,7 @@
 // is a new file made from maps/test/start (e2e/server.mjs): 6×5, with a
 // door at 2,2 that is an exit to dest, and no monsters.
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 import { showPaneTab } from "./layout";
 
 /** The arch lines of the objects on tile (x, y), bottom first. */

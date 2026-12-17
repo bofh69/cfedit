@@ -4,7 +4,7 @@
 // maps/test/start in e2e/server.mjs: grass everywhere, a cart at 3,0, a
 // chest at 4,3, a door at 2,2, a tower at 0,2 and walls along y 4.
 
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "./test";
 
 /** The arches on tile (x, y) of a map file's text, bottom first. */
 function archesAt(text: string, x: number, y: number): string[] {

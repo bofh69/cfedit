@@ -11,7 +11,7 @@ import {
   type APIRequestContext,
   type APIResponse,
   type Page,
-} from "@playwright/test";
+} from "./test";
 
 const port = Number(process.env.E2E_PORT ?? 8790);
 /** The server with accounts; `localhost`, as passkeys need a host name. */

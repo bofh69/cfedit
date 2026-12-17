@@ -1,7 +1,7 @@
 // The text editor: colours, completion of arch names from the arch index,
 // and markers for what is wrong, on a copy of the fixture map.
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 
 test("the text editor completes arch names and marks unknown arches", async ({
   page,

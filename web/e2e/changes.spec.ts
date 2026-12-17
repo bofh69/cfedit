@@ -3,7 +3,7 @@
 // those of maps/test/start (e2e/server.mjs): a cart at 3,0, a chest at
 // 4,3, grass everywhere.
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./test";
 import { ACCOUNTS, adminApi, invite } from "./accounts";
 
 /** The middle of tile (x, y) of the map, `width` tiles wide. */

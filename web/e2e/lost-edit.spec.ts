@@ -2,7 +2,7 @@
 // the copy editor offers no saving or restoring, the map takes no edits,
 // and the copy list says so. Discard is still there.
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 import { ACCOUNTS, adminApi, invite } from "./accounts";
 
 test("a copy is read-only once edit is taken away", async ({ page }) => {

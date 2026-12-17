@@ -3,7 +3,7 @@
 // the map. maps/test/start (e2e/server.mjs) has walls along y 4, and
 // maps/test/dest is 4×4.
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 
 const MAP = `arch map
 name Blocked

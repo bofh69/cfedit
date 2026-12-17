@@ -48,6 +48,7 @@ web @fontsource-variable/inter: OFL-1.1
 web @fontsource-variable/jetbrains-mono: OFL-1.1
 web @lezer/highlight: MIT
 web codemirror: MIT
+web-dev @jridgewell/trace-mapping: MIT
 web-dev @playwright/test: Apache-2.0
 web-dev @sveltejs/vite-plugin-svelte: MIT
 web-dev @tsconfig/svelte: MIT

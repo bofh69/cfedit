@@ -2,7 +2,7 @@
 // e2e/server.mjs: a pacing, a wandering and a still monster, and a
 // generator.
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./test";
 import { mapOf } from "./layout";
 
 /** The pixels of the shown map's canvas, to tell whether it changed. */

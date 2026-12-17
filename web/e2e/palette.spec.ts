@@ -1,7 +1,7 @@
 // The Ctrl+K command palette: files, tiles, commands and arches, from
 // the keyboard. Positions are those of maps/test/start (e2e/server.mjs).
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./test";
 import { mapOf } from "./layout";
 
 /** Opens the palette, types `text` and runs the first result. */

@@ -4,7 +4,7 @@
 // Linked accounts dialog, see why a sign-in was refused, and sign in with
 // the fake GitHub, which makes a new user.
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./test";
 import { ACCOUNTS, adminApi, invite } from "./accounts";
 import { openMenu } from "./layout";
 

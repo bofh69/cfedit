@@ -3,7 +3,7 @@
 // (6×5) has a door that is an exit at 2,2 and a chest at 4,3;
 // maps/test/dest is 4×4.
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./test";
 
 /** The object blocks on tile (x, y) of a map file's text, bottom first. */
 function objectsAt(text: string, x: number, y: number): string[] {

@@ -2,7 +2,7 @@
 // a builder submits their copy from its page, and a reviewer finds the
 // request, sees the changed tile, comments on it and approves.
 
-import { expect, test, type Browser, type Page } from "@playwright/test";
+import { expect, test, type Browser, type Page } from "./test";
 import { ACCOUNTS, adminApi, invite, signInAsAdmin } from "./accounts";
 import { showPaneTab, newContext } from "./layout";
 

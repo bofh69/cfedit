@@ -4,7 +4,7 @@
 // bring them back or throw them away. Maps are the fixture's
 // (e2e/server.mjs).
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./test";
 
 const shown = (page: Page) => page.locator(".page:not([hidden])");
 

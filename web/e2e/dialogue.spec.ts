@@ -1,7 +1,7 @@
 // The dialogue editor: an NPC's `.msg` rules as cards, with quests linked
 // and checked, and edits that change only what they touch.
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 import { showPaneTab } from "./layout";
 
 test("a dialogue is shown and edited as rules", async ({ page }, info) => {

@@ -2,7 +2,7 @@
 // hidden layer alone. The fixtures are in e2e/server.mjs: maps/test/west is
 // tiled to maps/test/east on its east side.
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./test";
 import { mapOf, showPaneTab } from "./layout";
 
 /** A copy of `from` at maps/test/`name`, open in the editor. */

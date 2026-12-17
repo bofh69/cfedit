@@ -3,7 +3,7 @@
 // is in front and asks before it closes. Maps are the fixture's
 // (e2e/server.mjs).
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./test";
 import { mapOf } from "./layout";
 
 const tabs = (page: Page) => page.getByRole("tablist", { name: "Open files" });

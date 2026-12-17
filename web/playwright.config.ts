@@ -40,7 +40,8 @@ export default defineConfig({
     url: `http://127.0.0.1:${port}/api/v1/health`,
     // The first run builds the server.
     timeout: 10 * 60 * 1000,
-    reuseExistingServer: !process.env.CI,
+    // A coverage run needs a client built with source maps.
+    reuseExistingServer: !process.env.CI && !process.env.E2E_COVERAGE,
     stdout: "ignore",
     stderr: "pipe",
     // SIGTERM lets e2e/server.mjs stop both servers and delete its files

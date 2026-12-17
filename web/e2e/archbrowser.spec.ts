@@ -2,7 +2,7 @@
 // footprints, with the mouse and with the keyboard. The arches are those
 // of the fixture arch repository in e2e/server.mjs.
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 import { showPaneTab } from "./layout";
 
 test("arches by folder, with footprints and favourites", async ({

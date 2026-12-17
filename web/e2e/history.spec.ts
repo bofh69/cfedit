@@ -2,7 +2,7 @@
 // tab, with the fixture map `test/history` (two commits, see
 // e2e/server.mjs).
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 import { mapOf, showPaneTab } from "./layout";
 
 test("shows what a commit changed in a map, and goes to a tile", async ({

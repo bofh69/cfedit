@@ -2,7 +2,7 @@
 // editor and in the viewer. maps/test/start (e2e/server.mjs) is named
 // "Start" and sets no darkness or shop keys.
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 import { showPaneTab } from "./layout";
 
 test("the editor sets any map property and refuses what cannot be kept", async ({

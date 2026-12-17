@@ -2,7 +2,7 @@
 // and choosing one goes back or forward to it. Positions are those of
 // maps/test/start (e2e/server.mjs): a cart at 3,0 and a chest at 4,3.
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./test";
 import { showPaneTab } from "./layout";
 
 /** The middle of tile (x, y) of the map, `width` tiles wide. */

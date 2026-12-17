@@ -1,7 +1,7 @@
 // The map viewer and editor in a real browser, against the fixture maps in
 // e2e/server.mjs. Tile positions below are the fixture's.
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./test";
 import { mapOf, showPaneTab } from "./layout";
 
 /** Opens a map in the viewer and waits until its arches are known. */

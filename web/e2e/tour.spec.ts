@@ -2,7 +2,7 @@
 // account menu and the command palette. The other tests start with it
 // marked as seen (playwright.config.ts); these start without.
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 import { openMenu } from "./layout";
 
 test.use({ storageState: { cookies: [], origins: [] } });

@@ -2,7 +2,7 @@
 // with what refers to each step, and edits that change only what they
 // touch.
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 
 test("a quest file is shown and edited as quests and steps", async ({
   page,

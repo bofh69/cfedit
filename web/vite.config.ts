@@ -10,6 +10,9 @@ export default defineConfig({
   // relative too.
   base: "./",
   plugins: [svelte()],
+  // Source maps for the end-to-end tests that record what each test runs
+  // (npm run e2e:map).
+  build: { sourcemap: !!process.env.E2E_COVERAGE },
   test: {
     // Playwright runs those (npm run e2e).
     exclude: [...configDefaults.exclude, "e2e/**"],

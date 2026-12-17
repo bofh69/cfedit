@@ -1,7 +1,7 @@
 // The group dialog keeps its own undo: its buttons and Ctrl+Z and Ctrl+Y
 // outside its text fields.
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 import { showPaneTab } from "./layout";
 
 test("the group dialog undoes and redoes its changes", async ({

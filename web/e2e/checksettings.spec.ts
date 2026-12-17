@@ -1,7 +1,7 @@
 // The map checks can be turned off in the View menu, and stay off for the
 // user: after a reload, and in another browser they sign in from.
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./test";
 import { ACCOUNTS, adminApi, invite } from "./accounts";
 import { mapOf, showPaneTab, newContext } from "./layout";
 

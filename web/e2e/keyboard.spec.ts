@@ -2,7 +2,7 @@
 // erase, pick, paint, select, move and save with keys. Tile positions are
 // those of the fixture map maps/test/start in e2e/server.mjs.
 
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "./test";
 import { mapOf, showPaneTab } from "./layout";
 
 /** Presses `key` `n` times. */

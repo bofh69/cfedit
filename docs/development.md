@@ -26,6 +26,34 @@ npx playwright install chromium firefox   # once
 npm run e2e
 ```
 
+The whole run takes a few minutes. While working, run only the specs your
+changes can break, and leave the rest to CI, which always runs every spec:
+
+```bash
+npm run e2e:changed                     # the specs affected by your changes
+npm run e2e:changed -- --list           # only say which, and why
+npm run e2e:changed -- --project=chromium   # Playwright's own options too
+```
+
+It compares what differs from `origin/main` (unpushed commits and
+uncommitted changes, new files included; `--base <ref>` picks another
+starting point) with `web/e2e/affected.json`, which says what client
+source files each spec runs. A spec runs when it changed itself or a
+source file it runs changed. Everything runs when the change is one the
+map cannot tell about: the server, the test set-up or the build, a client
+file the map has not seen (a new one), or one no spec was seen running
+(modules of data only, such as `icons.ts`). Documents and unit tests run
+nothing.
+
+The map is made by running every spec in Chromium with code coverage
+(`web/e2e/test.ts`, which every spec imports `test` from), mapped back to
+the source files through the build's source maps. Make it again now and
+then, and after adding specs or moving code between files, and commit it:
+
+```bash
+npm run e2e:map
+```
+
 They cover tabs (the preview tab, keeping and closing tabs, a copy keeping its edits behind another tab and asking before it closes, an exit from a copy opening in a new tab, a tab brought to the front at a tile showing it, also after a reload), brushes bigger than one tile and the eraser's modes, with the mouse and with the keyboard, the map's keys after using the toolbar with the mouse, the map viewer (the tile list, pinning and dragging the pin, big objects, following exits by double-click, the View menu, the minimap, scrolling with the middle button) and, in the map editor, scrolling, following exits and a whole edit with the keyboard only; the file tree, the viewer's tile and Ctrl+S from the keyboard, the tile list following the cursor, Page Down, Shift commands, Ctrl+E, tables and dropdowns from the keyboard; the Ctrl+K palette; the tile list's Ctrl+Enter and Shift+Enter; turning a selection twice; the Problems tab and F8; the changes since the copy started; the History tab; unsaved edits kept in the browser and brought back; Find, F3, Replace and setting an attribute; focus on the map reached through an exit or a neighbour; and the admin screens' tabs, tables and forms from the keyboard; and passkeys, in Chromium with a virtual authenticator (finishing an invitation with a passkey, managing passkeys, signing in with the button and through autofill, dropping the password, and a passkey an administrator cleared); OpenID Connect sign-in with the fake provider (finishing an invitation with it, signing in with the button, linking and unlinking an account, and the errors for an account that is not linked and a cancelled sign-in); and review requests (one submitted from the copy's page, found by a reviewer, a comment on a changed tile that the author is notified of and opens the request from, with a reply, approval and the commit it makes, and the copy's tab showing the file in git after it), one of two files, built from the copy's page, with a file taken out and added back, and a comment on a tile of the second file before both are committed, the maps side by side, and the arch impact check of a renamed arch.
 
 ## Dependencies and SBOMs

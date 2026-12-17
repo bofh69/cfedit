@@ -1,7 +1,7 @@
 // New files: the dialog starts a private copy of a file of any kind from
 // its template, and opens it in its editor; images can be replaced.
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 
 /** A 1×1 PNG. */
 const PNG = Buffer.from(

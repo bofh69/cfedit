@@ -3,7 +3,7 @@
 // e2e/server.mjs: maps/test/narrow-<browser> (3×1, grass) and
 // maps/test/narrowdoor-<browser>, whose door leads to its tile 2,0.
 
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import { expect, test, type APIRequestContext } from "./test";
 import { showPaneTab } from "./layout";
 
 /** Starts a copy of `path`, throwing away any copy left by an earlier run. */

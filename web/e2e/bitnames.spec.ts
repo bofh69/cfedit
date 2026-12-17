@@ -2,7 +2,7 @@
 // attack_movement: notes and completion in the text editor, on a copy
 // of the fixture map test/pasture.
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 
 test("the text editor names bits and completes them as numbers", async ({
   page,

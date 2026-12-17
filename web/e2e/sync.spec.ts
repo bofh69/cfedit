@@ -2,7 +2,7 @@
 // make one with a copy laid over git, see how its agent stands, change
 // and delete it.
 
-import { expect, test, type Browser } from "@playwright/test";
+import { expect, test, type Browser } from "./test";
 import { ACCOUNTS, adminApi, invite } from "./accounts";
 import { openMenu, showPaneTab, newContext } from "./layout";
 

@@ -1,7 +1,7 @@
 // The About dialog, from the account menu and the command palette, on
 // the single-user e2e server.
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 import { openMenu } from "./layout";
 
 test("the account menu opens About, with the credits", async ({ page }) => {

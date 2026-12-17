@@ -1,7 +1,7 @@
 // The git name and e-mail in the account menu, against the e2e server with
 // accounts: a user sets them, and they are there the next time.
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 import { ACCOUNTS, adminApi, invite } from "./accounts";
 import { openMenu } from "./layout";
 

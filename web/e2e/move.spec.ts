@@ -2,7 +2,7 @@
 // folder, and the paths on other maps that lead to it follow it, in the
 // user's copies of those maps.
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 import { ACCOUNTS, adminApi, invite } from "./accounts";
 import { frontTab, tabTip } from "./layout";
 

@@ -3,7 +3,7 @@
 // is nothing to look at, and "Administration" carries no count. (The
 // server's tests cover failed commits and pushes.)
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 import { ACCOUNTS, signInAsAdmin } from "./accounts";
 import { openMenu } from "./layout";
 

@@ -2,7 +2,7 @@
 // make one in the account menu's dialog, use it as a Bearer token, and
 // revoke it.
 
-import { expect, request, test } from "@playwright/test";
+import { expect, request, test } from "./test";
 import { ACCOUNTS, adminApi, invite } from "./accounts";
 import { openMenu } from "./layout";
 

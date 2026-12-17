@@ -1,6 +1,6 @@
 // The sign-in page, signed out.
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 import { ACCOUNTS } from "./accounts";
 
 test("the sign-in page links to the project on GitHub", async ({ page }) => {

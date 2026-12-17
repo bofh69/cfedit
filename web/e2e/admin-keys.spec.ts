@@ -2,7 +2,7 @@
 // with accounts: the tabs, the arrow keys in the users table, Delete on a
 // row, and a form that takes focus.
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 import { ACCOUNTS, adminApi, invite, signInAsAdmin } from "./accounts";
 
 test("the admin screens work from the keyboard", async ({ page }) => {

@@ -3,7 +3,7 @@
 // and through autofill, and lose a passkey an administrator cleared.
 // Chromium only: it has a virtual authenticator.
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./test";
 import { ACCOUNTS, adminApi, invite, virtualAuthenticator } from "./accounts";
 import { openMenu } from "./layout";
 

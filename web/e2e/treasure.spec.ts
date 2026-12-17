@@ -1,7 +1,7 @@
 // The treasure list editor: a `.trs` file shown as lists of entries, with
 // chances as shares, checks, and edits that keep the rest of the file.
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 
 test("a treasure file is shown and edited as lists", async ({ page }, info) => {
   const index = page.waitForResponse((r) => r.url().endsWith("/api/v1/arches"));

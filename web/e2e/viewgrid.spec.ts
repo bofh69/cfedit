@@ -2,7 +2,7 @@
 // in e2e/server.mjs (no darkness, so the light says it changes nothing).
 // Both settings are remembered across a reload.
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 import { mapOf } from "./layout";
 
 test("the grid and the light are remembered", async ({ page }) => {

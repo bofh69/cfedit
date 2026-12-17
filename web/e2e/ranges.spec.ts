@@ -1,7 +1,7 @@
 // Whole numbers too big or too small for the field the server keeps them
 // in: listed as problems, and refused by the attribute form.
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 import { showPaneTab } from "./layout";
 
 test("a number the server cannot keep is a problem, and the form refuses one", async ({

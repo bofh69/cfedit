@@ -3,7 +3,7 @@
 // of maps/test/start in e2e/server.mjs: grass everywhere, a chest at 4,3
 // and a door at 2,2.
 
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "./test";
 import { paneTab, showPaneTab } from "./layout";
 
 /** The middle of tile (x, y) of the map, `width` tiles wide. */
