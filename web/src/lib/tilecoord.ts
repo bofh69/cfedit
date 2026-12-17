@@ -88,3 +88,30 @@ export function locateTile(
       : "It leads to a random map, made when a player goes there.";
   return `It leads to ${exit.target}, which is not one of the maps here.`;
 }
+
+/**
+ * The map on which object `o`'s coordinate field (keys `xKey`, `yKey`) is
+ * picked: this one (`path` null), the map an exit or teleporter leads to,
+ * or why there is none to pick on.
+ */
+export function pickMap(
+  o: ObjectView,
+  keys: [string, string],
+  ctx: { index: ArchIndex | null; path: string | undefined; map: MapView },
+): { path: string | null } | string {
+  const type = objectType(o, ctx.index);
+  if (type !== EXIT && type !== TELEPORTER) return { path: null };
+  const [xk, yk] = keys;
+  const attrs = o.attrs.filter(([k]) => k !== xk && k !== yk);
+  const exit = exitOf(
+    { ...o, attrs: [...attrs, [xk, "0"], [yk, "0"]] },
+    ctx.index,
+    ctx.path,
+    ctx.map,
+  );
+  if (!exit || exit.kind === "here") return { path: null };
+  if (exit.kind === "map") return { path: exit.path };
+  if (exit.kind === "random")
+    return "It leads to a random map, made when a player goes there.";
+  return `It leads to ${exit.target}, which is not one of the maps here.`;
+}

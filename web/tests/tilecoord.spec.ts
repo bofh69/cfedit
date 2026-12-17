@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { ArchIndex, MapView, ObjectView } from "../src/lib/api";
 import { headerField } from "../src/lib/mapheader";
-import { formatTile, locateTile, parseTile } from "../src/lib/tilecoord";
+import {
+  formatTile,
+  locateTile,
+  parseTile,
+  pickMap,
+} from "../src/lib/tilecoord";
 
 const index: ArchIndex = {
   commit: "c",
@@ -83,5 +88,21 @@ describe("tile coordinates", () => {
       { x: 2, y: 2 },
       { x: 1, y: 2 },
     ]);
+  });
+
+  it("finds the map a tile field is picked on", () => {
+    const ctx = { index, path: "maps/a/b", map };
+    const keys: [string, string] = ["hp", "sp"];
+    expect(pickMap(obj("lever", []), keys, ctx)).toEqual({ path: null });
+    expect(pickMap(obj("door", [["slaying", "c"]]), keys, ctx)).toEqual({
+      path: "maps/a/c",
+    });
+    expect(pickMap(obj("door", [["slaying", "b"]]), keys, ctx)).toEqual({
+      path: null,
+    });
+    expect(pickMap(obj("door", []), keys, ctx)).toEqual({ path: null });
+    expect(pickMap(obj("door", [["slaying", "/!"]]), keys, ctx)).toBe(
+      "It leads to a random map, made when a player goes there.",
+    );
   });
 });

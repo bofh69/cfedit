@@ -1,6 +1,7 @@
 <script lang="ts">
   // A dialog that shows a map and gives back the tile pointed at: clicked,
   // or chosen with the arrow keys and Enter.
+  import { tick } from "svelte";
   import MapCanvas from "./MapCanvas.svelte";
   import { mapView, type ArchIndex, type MapView } from "./api";
   import type { TileEvent } from "./tiles";
@@ -12,6 +13,8 @@
   interface Request {
     /** The map, in the repository (`maps/…`). */
     path: string;
+    /** The map as it is being edited; without it, it is read from `path`. */
+    view?: MapView;
     /** The tile it is now, shown and started from. */
     value: Tile | null;
     /** What the tile is for, e.g. "Destination of row 2". */
@@ -26,16 +29,19 @@
   let hover = $state<Tile | null>(null);
   let cursor = $state<Tile | null>(null);
   let canvas: MapCanvas | undefined = $state();
+  /** What had the focus, such as a tile field's pick button. */
+  let opener: Element | null = null;
 
   /** Opens the dialog on `r.path`. */
   export function open(r: Request) {
     req = r;
+    opener = document.activeElement;
     map = null;
     error = null;
     hover = null;
     cursor = r.value;
     dialog?.showModal();
-    mapView(r.path)
+    (r.view ? Promise.resolve(r.view) : mapView(r.path))
       .then((m) => {
         if (req !== r) return;
         map = m;
@@ -52,6 +58,12 @@
     const r = req;
     dialog?.close();
     r?.onpick({ x: t.x, y: t.y });
+    // The field picked for takes the focus, to show what it now holds.
+    const from = opener;
+    void tick().then(() => {
+      if (from?.isConnected)
+        from.closest(".tilefield")?.querySelector("input")?.focus();
+    });
   }
 
   function onpointer(e: TileEvent) {

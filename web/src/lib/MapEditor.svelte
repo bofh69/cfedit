@@ -20,7 +20,8 @@
   import ObjectPanel from "./ObjectPanel.svelte";
   import InventoryBox from "./InventoryBox.svelte";
   import { headerValueProblem, type HeaderField } from "./mapheader";
-  import { locateTile, type Tile } from "./tilecoord";
+  import { locateTile, pickMap, type Locate, type Tile } from "./tilecoord";
+  import TilePicker from "./TilePicker.svelte";
   import MapProperties from "./MapProperties.svelte";
   import ContentTypeBar from "./ContentTypeBar.svelte";
   import ProblemList from "./ProblemList.svelte";
@@ -1868,6 +1869,32 @@
     });
   }
 
+  let picker: TilePicker | undefined = $state();
+
+  /** Picks a tile on this map, as it is being edited. */
+  function pickHere(label: string, value: Tile | null, set: (t: Tile) => void) {
+    if (!view || !path) return;
+    picker?.open({ path, view, label, value, onpick: set });
+  }
+
+  /** What a coordinate field's pick button does: picks on this map, or on
+   * the map an exit leads to. */
+  function pickTile(
+    o: MapObject,
+    keys: [string, string],
+    label: string,
+    value: Tile | null,
+    set: (t: Tile) => void,
+  ): Locate {
+    if (!view) return "The map is not loaded.";
+    const on = pickMap(o.view, keys, { index, path, map: view });
+    if (typeof on === "string") return on;
+    const p = on.path;
+    return p === null
+      ? () => pickHere(label, value, set)
+      : () => picker?.open({ path: p, label, value, onpick: set });
+  }
+
   function setAttr(o: MapObject, key: string, value: string | null) {
     if (o === target) updateTarget((t) => t.withAttr(key, value, doc!.newline));
     else
@@ -2935,6 +2962,8 @@
   />
 {/if}
 
+<TilePicker bind:this={picker} {index} />
+
 {#if exitFixing}
   <ExitFixDialog
     path={exitFixing.path}
@@ -3262,6 +3291,7 @@
           onsetattr={setAttr}
           onsetattrs={setAttrs}
           {locate}
+          pick={pickTile}
           onaddattr={addAttr}
           onsetblock={setBlock}
           ondelete={deleteTarget}
@@ -3336,6 +3366,7 @@
         onsettile={setTile}
         onerror={(m) => (notice = m)}
         onshowtile={(t) => showProblem(t)}
+        onpicktile={pickHere}
         onreshape={reshape}
         onsetblock={setBlock}
       />

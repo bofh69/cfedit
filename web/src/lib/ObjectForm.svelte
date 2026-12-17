@@ -37,6 +37,7 @@
     onset,
     onsetmany,
     locate,
+    pick,
   }: {
     object: MapObject;
     index: ArchIndex | null;
@@ -61,6 +62,14 @@
      * without it.
      */
     locate?: (keys: [string, string], t: Tile) => Locate;
+    /** Picks a coordinate pair's tile on a map, then calls `set`; or why
+     * it cannot. */
+    pick?: (
+      keys: [string, string],
+      label: string,
+      value: Tile | null,
+      set: (t: Tile) => void,
+    ) => Locate;
   } = $props();
 
   let schema = $state.raw<TypeSchema | null>(null);
@@ -398,6 +407,7 @@
         placeholder={formatTile(tileOf(p, (k) => inherited.get(k))) || "x, y"}
         {readonly}
         locate={locate && shown ? locate(keys, shown) : undefined}
+        pick={pick?.(keys, p.label, shown, (t) => setPair(p, t))}
         onset={(t) => setPair(p, t)}
         onerror={(m) => (error = m)}
       />

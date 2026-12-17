@@ -30,6 +30,7 @@
     onsetblock,
     onsettile,
     onshowtile,
+    onpicktile,
     onerror,
   }: {
     doc: MapDocument;
@@ -48,6 +49,12 @@
     onsettile: (field: HeaderField, tile: Tile | null) => void;
     /** Selects (or, in the viewer, inspects) a tile on the map. */
     onshowtile?: (tile: Tile) => void;
+    /** Picks a tile on the map, then calls `set`. */
+    onpicktile?: (
+      label: string,
+      value: Tile | null,
+      set: (t: Tile) => void,
+    ) => void;
     /** Says why a typed value was refused. */
     onerror: (message: string) => void;
   } = $props();
@@ -115,6 +122,13 @@
                   : onMap(tileOf(f), view)
                     ? () => onshowtile(tileOf(f))
                     : "It is off the map."}
+                pick={onpicktile &&
+                  (() =>
+                    onpicktile(
+                      `Map ${f.label.toLowerCase()}`,
+                      hasField(f) ? tileOf(f) : null,
+                      (t) => onsettile(f, t),
+                    ))}
                 onset={(t) => onsettile(f, t)}
                 {onerror}
               />

@@ -65,6 +65,22 @@ test("the editor sets any map property and refuses what cannot be kept", async (
   await showPaneTab(page, "Tile");
   await expect(page.getByRole("heading", { name: "Tile 3, 2" })).toBeVisible();
 
+  // Or it is picked on the map: a click, or the arrow keys and Enter.
+  await showPaneTab(page, "Map properties");
+  await page
+    .getByRole("button", { name: "Pick the map entry point on the map" })
+    .click();
+  const picker = page.getByRole("dialog", {
+    name: `Pick the map entry point on maps/test/${name}`,
+  });
+  await expect(
+    picker.getByRole("application", { name: /^Map maps\/test\// }),
+  ).toBeFocused();
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.press("Enter");
+  await expect(picker).toBeHidden();
+  await expect(entry).toHaveValue("2, 2");
+
   const saved = page.waitForResponse(
     (r) =>
       r.url().includes(`/api/v1/copies/${id}`) &&
@@ -78,7 +94,7 @@ test("the editor sets any map property and refuses what cannot be kept", async (
   expect(after).toMatch(/^darkness 3$/m);
   expect(after).toMatch(/^outdoor 1$/m);
   expect(after).toMatch(/^shopgreed 1\.5$/m);
-  expect(after).toMatch(/^enter_x 3$/m);
+  expect(after).toMatch(/^enter_x 2$/m);
   expect(after).toMatch(/^enter_y 2$/m);
 
   await page.request.delete(`/api/v1/copies/${id}`);
@@ -113,4 +129,40 @@ test("an exit's destination is one field whose button opens the map there", asyn
   await expect(dest).toHaveValue("3, 3");
   await page.getByRole("button", { name: "Show the destination" }).click();
   await expect(page).toHaveURL(/#file=maps%2Ftest%2Fdest&x=3&y=3$/);
+});
+
+test("an exit's destination is picked on the map it leads to", async ({
+  page,
+}, info) => {
+  const name = `e2e-pick-${info.project.name}-${Date.now()}`;
+  const text = await (
+    await page.request.get("/api/v1/content/maps/test/start")
+  ).text();
+  const res = await page.request.post("/api/v1/copies", {
+    data: { path: `maps/test/${name}`, new: true, content: text },
+  });
+  expect(res.status()).toBe(201);
+  const id = ((await res.json()) as { id: number }).id;
+  // The tower at 0,2 leads to 3,3 on maps/test/dest.
+  await page.goto(`/#copy=${id}&x=0&y=2`);
+  await showPaneTab(page, "Tile");
+  const dest = page.getByRole("textbox", { name: "destination", exact: true });
+  await expect(dest).toHaveValue("3, 3");
+  await page
+    .getByRole("button", { name: "Pick the destination on the map" })
+    .click();
+  const picker = page.getByRole("dialog", {
+    name: "Pick the destination on maps/test/dest",
+  });
+  const map = picker.getByRole("application", {
+    name: /^Map maps\/test\/dest/,
+  });
+  await expect(map).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(picker.getByText("Tile 3, 2", { exact: true })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(picker).toBeHidden();
+  await expect(dest).toHaveValue("3, 2");
+  await expect(dest).toBeFocused();
+  await page.request.delete(`/api/v1/copies/${id}`);
 });

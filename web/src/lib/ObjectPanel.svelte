@@ -29,6 +29,7 @@
     ondelete,
     onsetattrs,
     locate,
+    pick,
     children,
   }: {
     /** The selected map object. */
@@ -54,6 +55,13 @@
     onsetattrs?: (o: MapObject, pairs: [string, string | null][]) => void;
     /** What a tile field's button does for object `o`, or why it cannot. */
     locate?: (o: MapObject, keys: [string, string], t: Tile) => Locate;
+    pick?: (
+      o: MapObject,
+      keys: [string, string],
+      label: string,
+      value: Tile | null,
+      set: (t: Tile) => void,
+    ) => Locate;
     /** The inventory, shown under the text blocks. */
     children?: Snippet;
   } = $props();
@@ -119,6 +127,7 @@
       onset={(k, v) => onsetattr(target, k, v)}
       onsetmany={onsetattrs && ((pairs) => onsetattrs(target, pairs))}
       locate={locate && ((keys, t) => locate(target, keys, t))}
+      pick={pick && ((...a) => pick(target, ...a))}
     />
   {:else}
     <AttrTable
