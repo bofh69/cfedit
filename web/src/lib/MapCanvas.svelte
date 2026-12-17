@@ -27,6 +27,7 @@
   import { tick, untrack } from "svelte";
   import { HANDOFF_MS, handoff, liveView, type Live } from "./mapview.svelte";
   import ViewMenu from "./ViewMenu.svelte";
+  import { lightLevels } from "./light";
   import PaneTab from "./PaneTab.svelte";
   import ObjectPanel from "./ObjectPanel.svelte";
   import { locateTile } from "./tilecoord";
@@ -217,6 +218,8 @@
   let loaded = $state(0);
 
   const stacks = $derived(tileStacks(map));
+  /** Each tile's darkness, 0 as light as it can be, 1 as dark; when shown. */
+  const light = $derived(vs.showLight ? lightLevels(map, index) : null);
   /** What covers a tile: its own objects and any big object's parts. */
   const covering = $derived(coverLookup(map, stacks, index));
   const stackAt = (t: { x: number; y: number }) => covering(t.x, t.y);
@@ -1141,6 +1144,38 @@
     ctx.translate(M.left * s, M.top * s);
     drawMap(ctx, map, stacks, smoothGrid, s, inView);
 
+    // The light: each tile in view shaded by its darkness.
+    const x0 = Math.max(0, inView.x0);
+    const y0 = Math.max(0, inView.y0);
+    const x1 = Math.min(map.width, inView.x1);
+    const y1 = Math.min(map.height, inView.y1);
+    if (light) {
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          const level = light[y * map.width + x] ?? 0;
+          if (level <= 0) continue;
+          ctx.fillStyle = `rgba(0, 0, 30, ${0.75 * level})`;
+          ctx.fillRect(x * s, y * s, s, s);
+        }
+      }
+    }
+
+    // The grid: a line along each tile edge in view.
+    if (vs.grid) {
+      ctx.strokeStyle = "rgba(0, 0, 0, 0.35)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let x = x0; x <= x1; x++) {
+        ctx.moveTo(x * s + 0.5, y0 * s);
+        ctx.lineTo(x * s + 0.5, y1 * s);
+      }
+      for (let y = y0; y <= y1; y++) {
+        ctx.moveTo(x0 * s, y * s + 0.5);
+        ctx.lineTo(x1 * s, y * s + 0.5);
+      }
+      ctx.stroke();
+    }
+
     // Content types painted on the map: a tint and a frame in each colour.
     const shows = (t: { x: number; y: number }) =>
       t.x >= inView.x0 &&
@@ -1779,7 +1814,12 @@
       </span>
     {/if}
     {#if controls}
-      <ViewMenu kind={settings} neighbours={tiled && !!path} arches={!!index} />
+      <ViewMenu
+        kind={settings}
+        {map}
+        neighbours={tiled && !!path}
+        arches={!!index}
+      />
     {/if}
     {#if !index}
       <span class="muted">

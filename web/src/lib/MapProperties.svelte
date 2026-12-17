@@ -17,6 +17,8 @@
   import MapShape from "./MapShape.svelte";
   import TileField from "./TileField.svelte";
   import { onMap, type Tile } from "./tilecoord";
+  import { tilePath } from "./neighbours";
+  import type { Side } from "./tiling";
 
   let {
     doc,
@@ -32,6 +34,10 @@
     onshowtile,
     onpicktile,
     onerror,
+    path,
+    onopenmap,
+    oncreateneighbour,
+    onattach,
   }: {
     doc: MapDocument;
     view: MapView;
@@ -57,7 +63,70 @@
     ) => void;
     /** Says why a typed value was refused. */
     onerror: (message: string) => void;
+    /** The map's own path, for the tiled maps. */
+    path?: string;
+    /** Opens the map at a path, such as the one a tile path names. */
+    onopenmap?: (path: string) => void;
+    /** Creates the map at `newPath` on `side` of this one, tiled to it. */
+    oncreateneighbour?: (side: Side, newPath: string) => void;
+    /** Fills in the sides the neighbours can work out. */
+    onattach?: () => void;
   } = $props();
+
+  const SIDES: Side[] = ["n", "e", "s", "w"];
+  const WORDS: Record<Side, string> = {
+    n: "north",
+    e: "east",
+    s: "south",
+    w: "west",
+  };
+  /** The side a `tile_path_N` field is for. */
+  const sideOf = (f: HeaderField): Side => SIDES[Number(f.key.slice(-1)) - 1]!;
+
+  /**
+   * A path for a new map on `side` of the map at `from`: the next number
+   * on the grid for names like `world_105_115`, else the name and the side.
+   */
+  function suggestPath(from: string, side: Side): string {
+    const slash = from.lastIndexOf("/");
+    const dir = from.slice(0, slash + 1);
+    const name = from.slice(slash + 1);
+    const m = /^(.*_)(-?\d+)_(-?\d+)$/.exec(name);
+    if (!m) return `${dir}${name}_${WORDS[side]}`;
+    let x = Number(m[2]);
+    let y = Number(m[3]);
+    if (side === "e") x++;
+    else if (side === "w") x--;
+    else if (side === "s") y++;
+    else y--;
+    return `${dir}${m[1]}${x}_${y}`;
+  }
+
+  /** The side whose new map is being named, and the name typed so far. */
+  let makingSide = $state<Side | null>(null);
+  let makingPath = $state("");
+
+  function startMaking(side: Side) {
+    if (!path) return;
+    makingSide = side;
+    makingPath = suggestPath(path, side);
+  }
+
+  function confirmMaking() {
+    const to = makingPath.trim();
+    if (!makingSide) return;
+    if (!/^\S+\/\S+$/.test(to)) {
+      onerror("Give the new map a path, such as maps/world/world_106_115.");
+      return;
+    }
+    if (to === path) {
+      onerror("That is this map.");
+      return;
+    }
+    const side = makingSide;
+    makingSide = null;
+    oncreateneighbour?.(side, to);
+  }
 
   /** Bumped after the suggested difficulty is used. */
   let used = $state(0);
@@ -81,6 +150,7 @@
       : fields;
   const others = $derived(otherKeys(view.header));
   const uid = $props.id();
+  const makeId = `make-${uid}`;
   const hintId = `diffhint-${uid}`;
   const isOn = (key: string) => has(key) && header(key).trim() !== "0";
 
@@ -143,8 +213,62 @@
                 onchange={(e) => onsetheader(f.key, e.currentTarget.value)}
               />
             {/if}
+            {#if f.key.startsWith("tile_path_") && path}
+              {@const to = tilePath(path, view, sideOf(f))}
+              {#if has(f.key)}
+                <button
+                  class="minor"
+                  disabled={!to || !onopenmap}
+                  title={to ? `Open ${to}` : "It names no map."}
+                  aria-label={`Open the map to the ${WORDS[sideOf(f)]}`}
+                  onclick={() => to && onopenmap?.(to)}
+                >
+                  Open
+                </button>
+              {:else if !readonly && oncreateneighbour}
+                <button
+                  class="minor"
+                  aria-label={`Create a map to the ${WORDS[sideOf(f)]}`}
+                  onclick={() => startMaking(sideOf(f))}
+                >
+                  Create
+                </button>
+              {/if}
+            {/if}
           </td>
         </tr>
+        {#if f.key.startsWith("tile_path_") && makingSide === sideOf(f)}
+          <tr>
+            <td colspan="2">
+              <form
+                class="making"
+                onsubmit={(e) => {
+                  e.preventDefault();
+                  confirmMaking();
+                }}
+              >
+                <label for={makeId}>New map</label>
+                <input
+                  id={makeId}
+                  bind:value={makingPath}
+                  onkeydown={(e) => {
+                    if (e.key !== "Escape") return;
+                    e.preventDefault();
+                    makingSide = null;
+                  }}
+                />
+                <button class="minor" type="submit">Create</button>
+                <button
+                  class="minor"
+                  type="button"
+                  onclick={() => (makingSide = null)}
+                >
+                  Cancel
+                </button>
+              </form>
+            </td>
+          </tr>
+        {/if}
         {#if f.key === "difficulty"}
           <!-- The suggestion is about the field, so it stays under it. -->
           <tr>
@@ -188,6 +312,9 @@
           <details open={group.fields.some(hasField)}>
             <summary>{group.title}</summary>
             {@render table(fields)}
+            {#if group.title === "Tiled with" && onattach && !readonly && !group.fields.every(hasField)}
+              <button class="minor" onclick={onattach}>Attach map</button>
+            {/if}
           </details>
         {:else}
           {#if group.title !== "Map"}<h4>{group.title}</h4>{/if}
@@ -299,6 +426,17 @@
     background: var(--bg);
     font-family: var(--font-mono);
     font-size: 12px;
+  }
+  .making {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: 4px 0;
+  }
+  .making input {
+    flex: 1;
+    min-width: 12em;
   }
   .diffhint {
     margin: 4px 0;

@@ -271,6 +271,8 @@ export interface ArchInfo {
   generator?: boolean;
   /** The experience for killing it, when not 0. */
   exp?: number;
+  /** The light it gives off, when not 0; negative darkens. */
+  glow_radius?: number;
   /** What a generator makes. */
   other_arch?: string;
   /** How a monster moves with no enemy, and attacks, when not 0. */

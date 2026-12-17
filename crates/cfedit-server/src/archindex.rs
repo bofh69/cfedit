@@ -83,6 +83,10 @@ pub struct ArchInfo {
     /// The experience for killing it, when not 0.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub exp: Option<i64>,
+    /// The light the arch gives off (`glow_radius`), when not 0. The
+    /// server ignores a negative one, but it is passed on as it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub glow_radius: Option<i64>,
     /// How a monster moves while it has no enemy, and how it attacks
     /// (`attack_movement`), when not 0.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -436,6 +440,7 @@ pub fn add_arches(text: &str, arches: &mut BTreeMap<String, ArchInfo>) -> Vec<St
                             monster: o.attr("monster").is_some_and(|v| v.trim() == "1"),
                             generator: o.attr("generator").is_some_and(|v| v.trim() == "1"),
                             exp: Some(o.int_attr("exp", 0)).filter(|e| *e != 0),
+                            glow_radius: Some(o.int_attr("glow_radius", 0)).filter(|r| *r != 0),
                             attack_movement: Some(o.int_attr("attack_movement", 0))
                                 .filter(|m| *m != 0),
                             stand_still: o.attr("stand_still").is_some_and(|v| v.trim() == "1"),
@@ -749,9 +754,12 @@ mod tests {
     fn blocking_living_and_pickable() {
         let mut arches = BTreeMap::new();
         add_arches(
-            "Object wall\nno_pass 1\nno_pick 1\nend\nObject hedge\nmove_block all -fly_low\nend\nObject gap\nmove_block all -walk\nend\nObject orc\nalive 1\nweight 50000\nend\nObject coin\nweight 10\nend\n",
+            "Object wall\nno_pass 1\nno_pick 1\nend\nObject hedge\nmove_block all -fly_low\nend\nObject gap\nmove_block all -walk\nend\nObject orc\nalive 1\nweight 50000\nend\nObject coin\nweight 10\nend\nObject lamp\nglow_radius 3\nend\nObject shade\nglow_radius -1\nend\n",
             &mut arches,
         );
+        assert_eq!(arches["lamp"].glow_radius, Some(3));
+        assert_eq!(arches["shade"].glow_radius, Some(-1));
+        assert_eq!(arches["coin"].glow_radius, None);
         assert!(arches["wall"].blocks && arches["wall"].no_pick);
         assert!(arches["hedge"].blocks);
         assert!(!arches["gap"].blocks);

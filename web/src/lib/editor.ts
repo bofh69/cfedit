@@ -200,8 +200,9 @@ export function erase(
   y: number,
   mode: EraseMode = "top",
   index: ArchIndex | null = null,
+  only?: (o: MapObject) => boolean,
 ): MapDocument {
-  const here = stackAt(doc, x, y, index);
+  const here = stackAt(doc, x, y, index).filter((o) => !only || only(o));
   const gone =
     mode === "top"
       ? here.slice(-1)

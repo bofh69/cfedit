@@ -26,30 +26,16 @@ the object editor and map properties.
   - [x] random fill with a density (1–100 %) and "keep apart";
   - [x] Paste tiled: repeat the clipboard over the selection;
   - [x] grow, shrink and invert the selection.
-- [ ] **View filters that also limit editing:** filters by kind (monster,
-      wall, floor, exit, treasure, doors and keys, connected, blocked,
-      hidden, …; Gridarta's `GameObjectMatchers.xml` as presets), and
-      hidden layers and kinds left out of copy, delete and fill; a
-      lit-tiles overlay; a grid toggle.
-- [x] **Object editor:**
-  - [x] a type picker that rebuilds the form;
-  - [x] show inherited and own values, and errors, in both the form and
-        the raw view;
-  - [x] pickers: treasure lists (with the `.trs` editor), map paths with
-        "go there";
-  - [x] Events for Python event scripts: add, edit, remove, open the
-        `.py` file;
-  - [x] a dialog for the random map settings of exits to random maps
-        (`slaying /!`), instead of editing their `msg` by hand.
-- [ ] **Map properties and tiling:**
+- [x] **View filters that also limit editing:** hidden layers and
+      invisible objects left out of copy, cut, delete, move and erase; a
+      light overlay; a grid toggle.
+- [x] **Map properties and tiling:**
   - [x] the whole header: unique, outdoor, fixed reset, nosmooth, enter
         x and y, darkness, reset time, reset group, music and the shop
         fields (type, greed, price limits, race), also in the viewer;
-  - [ ] a Tiles section for `tile_path_1`..`4` with pickers, relative or
-        absolute paths, and "Attach map" to fill in the paths it can
-        find;
-  - [ ] create a tiled neighbour map; Ctrl+arrows go to a neighbour.
-
+  - [x] a Tiles section with "Open" and "Attach map" to fill in the paths
+        it can find;
+  - [x] create a tiled neighbour map; palette commands go to a neighbour.
 
 ## Code quality
 

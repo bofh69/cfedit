@@ -7,6 +7,8 @@
   import IconButton from "./IconButton.svelte";
   import { CHECKS } from "./checks";
   import { LAYER_NAMES, LAYERS, type Layer } from "./faces";
+  import { hasLight } from "./light";
+  import type { MapView } from "./api";
   import { checkOn, setCheck } from "./usersettings.svelte";
   import {
     viewSettings,
@@ -17,12 +19,15 @@
 
   let {
     kind,
+    map,
     neighbours = false,
     arches = true,
     changes,
   }: {
     /** The viewer's or the editor's settings. */
     kind: ViewKind;
+    /** The map shown, so the light can say whether it is dark. */
+    map?: MapView;
     /** Offer the neighbouring maps (for maps that join onto others). */
     neighbours?: boolean;
     /** Arch images are shown, so smoothing and exits apply. */
@@ -260,6 +265,17 @@
       >
         <input type="checkbox" bind:checked={vs.minimap} /> Minimap
       </label>
+      <label title="Thin lines between the tiles of this map">
+        <input type="checkbox" bind:checked={vs.grid} /> Grid
+      </label>
+      <label
+        title="Shades each tile by how dark it is in the game, from the map's darkness and the lights on it"
+      >
+        <input type="checkbox" bind:checked={vs.showLight} /> Light and darkness
+      </label>
+      {#if vs.showLight && map && !hasLight(map)}
+        <p class="note">This map is not dark: lights change nothing here.</p>
+      {/if}
       {#if changes !== undefined}
         <label
           title="Mark the tiles that differ from the file the copy started from: green filled, red emptied, blue changed"
@@ -390,6 +406,11 @@
   }
   .sw.spawn {
     border: 1.5px dashed #ffb347;
+  }
+  .note {
+    margin: 0 0 0 1.5em;
+    font-size: 12px;
+    color: var(--muted, #888);
   }
   .pct {
     min-width: 3em;

@@ -48,8 +48,22 @@
     type ExitFix,
     type TileMove,
   } from "./exitfix";
-  import { isTiled } from "./neighbours";
-  import { exitsInto, faceUrl, fileText, type ArchIndex } from "./api";
+  import { isTiled, tilePath } from "./neighbours";
+  import { shownFilter, shownOnly } from "./shown";
+  import {
+    attachPaths,
+    neighbourText,
+    relativeMapPath,
+    type Side,
+  } from "./tiling";
+  import {
+    createFile,
+    exitsInto,
+    faceUrl,
+    fileText,
+    mapView,
+    type ArchIndex,
+  } from "./api";
   import {
     CHANGE_TEXT,
     changedTiles,
@@ -934,8 +948,100 @@
 
   const view = $derived(doc?.view() ?? null);
 
+  // ── Tiling ────────────────────────────────────────────────────────
+  const TILE_KEY: Record<Side, string> = {
+    n: "tile_path_1",
+    e: "tile_path_2",
+    s: "tile_path_3",
+    w: "tile_path_4",
+  };
+  const SIDE_WORDS: [Side, string][] = [
+    ["n", "north"],
+    ["e", "east"],
+    ["s", "south"],
+    ["w", "west"],
+  ];
+
+  /** Creates the map on `side` of this one at `to`, tiled back to it. */
+  async function createNeighbour(side: Side, to: string) {
+    if (!doc || !view || !path || readonly) return;
+    const name = to.slice(to.lastIndexOf("/") + 1);
+    const text = neighbourText(
+      name,
+      view.width,
+      view.height,
+      side,
+      relativeMapPath(to, path),
+      view.header,
+    );
+    try {
+      await createFile(to, { text });
+    } catch (e) {
+      notice = `Could not create ${to}: ${(e as Error).message}`;
+      return;
+    }
+    setHeader(TILE_KEY[side], relativeMapPath(path, to));
+    const word = SIDE_WORDS.find(([s]) => s === side)![1];
+    flash(`Created ${to}, tiled to the ${word}.`);
+  }
+
+  /** Fills in the empty sides the neighbours' tile paths can work out. */
+  async function attachNeighbours() {
+    if (!doc || !view || !path || readonly) return;
+    const found = await attachPaths(path, view, (p) =>
+      mapView(p).catch(() => null),
+    );
+    if (found.length === 0) {
+      notice = "No side could be worked out from the neighbours.";
+      return;
+    }
+    edit(found.length === 1 ? "Attach the map" : "Attach the maps", (d) =>
+      found.reduce(
+        (acc, f) => acc.withHeaderAttr(TILE_KEY[f.side], f.value),
+        d,
+      ),
+    );
+    flash(
+      found.length === 1
+        ? "Tiled 1 side to its neighbour."
+        : `Tiled ${found.length} sides to their neighbours.`,
+    );
+  }
+
   // ── Changes since the copy started ────────────────────────────────
   const viewSet = viewSettings("edit");
+  /** Whether an object is drawn; editing leaves the others alone. */
+  const drawn = $derived(
+    shownFilter(viewSet.hidden, viewSet.showInvisible, index),
+  );
+  /**
+   * What an edit of the selection acts on, without the objects on hidden
+   * layers: the selection, or `only` the objects chosen in the tile list
+   * (wherever their heads are, for big objects). `hidden` says whether
+   * that left some out.
+   */
+  function editable(
+    r: Rect,
+    chosen?: ReadonlySet<number>,
+  ): { rect: Rect; only?: ReadonlySet<number>; hidden: boolean } {
+    const d = doc;
+    if (chosen) {
+      if (!d || !drawn) return { rect: r, only: chosen, hidden: false };
+      const only = new Set(
+        [...chosen].filter((id) => {
+          const o = d.object(id);
+          return o !== undefined && drawn(o);
+        }),
+      );
+      return { rect: r, only, hidden: only.size < chosen.size };
+    }
+    if (!d || !drawn) return { rect: r, hidden: false };
+    const rect = shownOnly(d, r, drawn);
+    return {
+      rect,
+      hidden: objectsIn(d, rect).length < objectsIn(d, r).length,
+    };
+  }
   /** The map the copy started from, read when the changes are first shown. */
   let originMap = $state.raw<{
     key: string;
@@ -1457,16 +1563,8 @@
       if (e.kind === "drag") ghost = moved;
       else {
         const { width, height } = view;
-        const next = moveIn(
-          doc,
-          selection,
-          dx,
-          dy,
-          width,
-          height,
-          index,
-          movingOnly,
-        );
+        const e = editable(selection, movingOnly);
+        const next = moveIn(doc, e.rect, dx, dy, width, height, index, e.only);
         if (next !== doc) {
           doc = next;
           selection = moved;
@@ -1502,7 +1600,7 @@
       const g = shapeOf(brush);
       let d = doc;
       for (const t of tiles) {
-        d = erase(d, t.x, t.y, mode, index);
+        d = erase(d, t.x, t.y, mode, index, drawn ?? undefined);
         // Erasing a wall piece re-joins the pieces around it.
         if (g) d = rejoinAround(d, g, t.x, t.y, shapeContext(width, height));
       }
@@ -2207,12 +2305,14 @@
 
   function copySelection(cut: boolean) {
     if (!doc || !selection) return;
-    const only = movingOnly;
-    clipboard = copyIn(doc, selection, only);
+    const { rect: r, only, hidden } = editable(selection, movingOnly);
+    clipboard = copyIn(doc, r, only);
     const n = clipboard.objects.length;
-    flash(`${cut ? "Cut" : "Copied"} ${n} object${n === 1 ? "" : "s"}.`);
+    flash(
+      `${cut ? "Cut" : "Copied"} ${n} object${n === 1 ? "" : "s"}.` +
+        (hidden ? " Hidden layers were left out." : ""),
+    );
     if (cut) {
-      const r = selection;
       edit("Cut", (d) => (only ? d.remove(new Set(only)) : deleteIn(d, r)));
       select(null);
     }
@@ -2273,19 +2373,19 @@
     if (!selection) return;
     // One tile with a chosen object: delete just that object.
     if (tile && selectedObject) {
-      deleteTarget();
+      if (drawn && !drawn(selectedObject))
+        flash("Hidden layers were left out.");
+      else deleteTarget();
       return;
     }
     // Several chosen in the tile list: delete those.
-    if (tile && several) {
-      const ids = several;
-      edit("Delete the selection", (d) => d.remove(ids));
-      select(null);
-      return;
-    }
-    const r = selection;
-    edit("Delete the selection", (d) => deleteIn(d, r));
+    const chosen = tile && several ? several : undefined;
+    const { rect: r, only, hidden } = editable(selection, chosen);
+    edit("Delete the selection", (d) =>
+      only ? d.remove(new Set(only)) : deleteIn(d, r),
+    );
     select(null);
+    if (hidden) flash("Hidden layers were left out.");
   }
 
   /**
@@ -2311,10 +2411,11 @@
     let f = floating;
     const step = f?.steps.get(doc);
     if (!f || !step || !sameRect(selection, shiftRect(f.rect, ...step))) {
-      const only = movingOnly;
+      const e = editable(selection, movingOnly);
+      const only = e.only;
       const objects = only
         ? doc.objects().filter((o) => only.has(o.id))
-        : objectsIn(doc, selection);
+        : objectsIn(doc, e.rect);
       if (objects.length === 0) return;
       f = floating = {
         origin: doc,
@@ -2800,6 +2901,12 @@
         out.push(c("Go to where the way back goes", goToWayBack));
       if (selection)
         out.push(c("Copy the selection", () => copySelection(false), "Ctrl+C"));
+      if (path && view)
+        for (const [side, word] of SIDE_WORDS) {
+          const to = tilePath(path, view, side);
+          if (to)
+            out.push(c(`Go to the map to the ${word}`, () => onopen?.(to)));
+        }
       if (readonly) return out;
       if (selection)
         out.push(
@@ -3555,6 +3662,10 @@
         onpicktile={pickHere}
         onreshape={reshape}
         onsetblock={setBlock}
+        {path}
+        onopenmap={(to) => onopen?.(to)}
+        oncreateneighbour={createNeighbour}
+        onattach={attachNeighbours}
       />
     </PaneTab>
 

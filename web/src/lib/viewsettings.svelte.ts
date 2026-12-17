@@ -1,6 +1,6 @@
 // How maps are shown: zoom, floor smoothing, animation, exits, monster
-// movement, neighbouring maps, the minimap, the layers hidden and
-// whether objects invisible in the game are drawn.
+// movement, the grid, the light, neighbouring maps, the minimap, the
+// layers hidden and whether objects invisible in the game are drawn.
 // The viewer and the editor each have their own, shared by the map view
 // and the view menu. Zoom lasts while moving between maps; the rest is
 // remembered in the browser.
@@ -18,6 +18,10 @@ export interface ViewSettings {
   /** Play animated faces, as the game does. */
   animate: boolean;
   showExits: boolean;
+  /** Draw lines between the tiles of the focused map. */
+  grid: boolean;
+  /** Shade each tile by how dark it is in the game. */
+  showLight: boolean;
   /** Show how monsters move with no enemy, and where generators spawn. */
   showMovement: boolean;
   /** Show it for the selected monsters and generators only. */
@@ -54,6 +58,8 @@ function create(kind: ViewKind): ViewSettings {
     smoothing: smoothing === null ? true : smoothing === "1",
     animate: load(`cfedit.${kind}.animate`) === "1",
     showExits: load(`cfedit.${kind}.showExits`) === "1",
+    grid: load(`cfedit.${kind}.grid`) === "1",
+    showLight: load(`cfedit.${kind}.showLight`) === "1",
     showMovement: load(`cfedit.${kind}.showMovement`) === "1",
     movementSelected: load(`cfedit.${kind}.movementSelected`) === "1",
     depth: depth !== null && /^\d+$/.test(depth) ? Number(depth) : 8,
@@ -68,6 +74,10 @@ function create(kind: ViewKind): ViewSettings {
   $effect.root(() => {
     $effect(() =>
       save(`cfedit.${kind}.showExits`, state.showExits ? "1" : "0"),
+    );
+    $effect(() => save(`cfedit.${kind}.grid`, state.grid ? "1" : "0"));
+    $effect(() =>
+      save(`cfedit.${kind}.showLight`, state.showLight ? "1" : "0"),
     );
     $effect(() =>
       save(`cfedit.${kind}.showMovement`, state.showMovement ? "1" : "0"),
