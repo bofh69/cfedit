@@ -20,7 +20,13 @@ export default defineConfig({
     baseURL,
     storageState: {
       cookies: [],
-      origins: [tourSeen(baseURL), tourSeen(`http://localhost:${port + 3}`)],
+      // The single-user server, the one with accounts (e2e/accounts.ts)
+      // and the one under a sub-path (e2e/subpath.spec.ts).
+      origins: [
+        tourSeen(baseURL),
+        tourSeen(`http://localhost:${port + 1}`),
+        tourSeen(`http://localhost:${port + 3}`),
+      ],
     },
     trace: "retain-on-failure",
     viewport: { width: 1280, height: 800 },

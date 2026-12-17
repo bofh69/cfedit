@@ -32,6 +32,9 @@ function archesAt(text: string, x: number, y: number): string[] {
 test("a map can be edited and saved with the keyboard only", async ({
   page,
 }, info) => {
+  // A long walk through the editor, key by key: in Firefox it takes most
+  // of the usual 30 seconds even on an idle machine.
+  test.slow();
   const text = await (
     await page.request.get("/api/v1/content/maps/test/start")
   ).text();

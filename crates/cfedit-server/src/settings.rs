@@ -8,6 +8,7 @@
 
 use crate::api::{ApiError, ApiResult, SharedState};
 use crate::auth::CurrentUser;
+use crate::store::BeginWrite;
 use axum::{
     Json, Router,
     extract::{Path, State},
@@ -82,7 +83,7 @@ async fn set(
             "a setting's value may be at most {MAX_VALUE} bytes of JSON"
         )));
     }
-    let mut tx = state.store.pool.begin().await?;
+    let mut tx = state.store.pool.begin_write().await?;
     let (count, has): (i64, bool) = sqlx::query_as(
         "SELECT count(*), coalesce(max(key = ?), 0) FROM user_setting WHERE user_id = ?",
     )

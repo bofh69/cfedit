@@ -10,6 +10,7 @@ use crate::api::{ApiError, ApiResult, SharedState, resolve};
 use crate::audit;
 use crate::auth::CurrentUser;
 use crate::paths::valid_commit;
+use crate::store::BeginWrite;
 use axum::{
     Json, Router,
     body::Bytes,
@@ -223,7 +224,7 @@ async fn add_version(
     reason: &'static str,
 ) -> ApiResult<VersionInfo> {
     let sha = state.store.put_blob(content).await?;
-    let mut tx = state.store.pool.begin().await?;
+    let mut tx = state.store.pool.begin_write().await?;
     let inserted = sqlx::query(
         "INSERT INTO copy_version (copy_id, number, blob_sha256, size, message)
          VALUES (?, ?, ?, ?, ?)",
@@ -351,7 +352,7 @@ async fn create(
     // version would block this path for good. Two requests at once meet
     // the one-open-copy-per-path index; the loser gets the same 409.
     let sha = state.store.put_blob(&content).await?;
-    let mut tx = state.store.pool.begin().await?;
+    let mut tx = state.store.pool.begin_write().await?;
     let inserted: Result<i64, sqlx::Error> = sqlx::query_scalar(
         "INSERT INTO copy (owner_id, path, origin_commit) VALUES (?, ?, ?) RETURNING id",
     )

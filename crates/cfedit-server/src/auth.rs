@@ -8,6 +8,7 @@
 use crate::access::{self, Access, Permission};
 use crate::api::{ApiError, ApiResult, SharedState};
 use crate::audit;
+use crate::store::BeginWrite;
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use axum::{
     Json, Router,
@@ -288,7 +289,7 @@ fn check_password(password: &str) -> ApiResult<()> {
 pub async fn set_password(pool: &SqlitePool, user_id: i64, password: &str) -> ApiResult<()> {
     check_password(password)?;
     let hash = hash_password(password).await?;
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_write().await?;
     sqlx::query(
         "UPDATE user SET password_hash = ?, setup_token_hash = NULL, setup_expires_at = NULL \
          WHERE id = ?",
@@ -728,7 +729,7 @@ async fn setup(State(state): State<SharedState>, Json(req): Json<Setup>) -> ApiR
     // Using up the link and setting the password go together, so a
     // request racing with this one either finds the link used or the
     // password set.
-    let mut tx = state.store.pool.begin().await?;
+    let mut tx = state.store.pool.begin_write().await?;
     claim_setup_token(&mut *tx, row.id, &req.token).await?;
     sqlx::query("UPDATE user SET password_hash = ? WHERE id = ?")
         .bind(hash)

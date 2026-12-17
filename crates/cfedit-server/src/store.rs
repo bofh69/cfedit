@@ -5,6 +5,23 @@ use sha2::{Digest, Sha256};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePool, SqlitePoolOptions};
 use std::path::{Path, PathBuf};
 
+/// Begins transactions that write.
+pub trait BeginWrite {
+    /// A transaction that takes the write lock at once (`BEGIN IMMEDIATE`).
+    /// One begun with a read takes it when it first writes, and if another
+    /// connection wrote in between, SQLite refuses it at once ("database is
+    /// locked") instead of waiting for the lock.
+    fn begin_write(
+        &self,
+    ) -> impl std::future::Future<Output = sqlx::Result<sqlx::Transaction<'static, sqlx::Sqlite>>> + Send;
+}
+
+impl BeginWrite for SqlitePool {
+    async fn begin_write(&self) -> sqlx::Result<sqlx::Transaction<'static, sqlx::Sqlite>> {
+        self.begin_with("BEGIN IMMEDIATE").await
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Store {
     pub pool: SqlitePool,
@@ -130,6 +147,50 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Transactions that read and then write, run side by side, all go
+    /// through: each waits for the write lock instead of being refused.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn write_transactions_wait_for_each_other() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).await.unwrap();
+        sqlx::query("CREATE TABLE counter (n INTEGER NOT NULL)")
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO counter VALUES (0)")
+            .execute(&store.pool)
+            .await
+            .unwrap();
+        let tasks: Vec<_> = (0..16)
+            .map(|_| {
+                let pool = store.pool.clone();
+                tokio::spawn(async move {
+                    for _ in 0..10 {
+                        let mut tx = pool.begin_write().await?;
+                        let n: i64 = sqlx::query_scalar("SELECT n FROM counter")
+                            .fetch_one(&mut *tx)
+                            .await?;
+                        tokio::task::yield_now().await;
+                        sqlx::query("UPDATE counter SET n = ?")
+                            .bind(n + 1)
+                            .execute(&mut *tx)
+                            .await?;
+                        tx.commit().await?;
+                    }
+                    Ok::<_, sqlx::Error>(())
+                })
+            })
+            .collect();
+        for t in tasks {
+            t.await.unwrap().unwrap();
+        }
+        let n: i64 = sqlx::query_scalar("SELECT n FROM counter")
+            .fetch_one(&store.pool)
+            .await
+            .unwrap();
+        assert_eq!(n, 160);
+    }
 
     #[tokio::test]
     async fn blobs_round_trip_and_dedupe() {

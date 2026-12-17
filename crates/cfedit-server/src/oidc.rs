@@ -34,6 +34,7 @@ use crate::api::{ApiError, ApiResult, SharedState};
 use crate::audit;
 use crate::auth::{self, CurrentUser};
 use crate::config::{FirstSignIn, OidcConfig, ProviderKind};
+use crate::store::BeginWrite;
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
@@ -983,7 +984,7 @@ async fn sign_in(state: &SharedState, i: usize, a: &Account) -> Result<Done, Fai
         return Err(not_linked());
     }
     let email = a.claims.verified_email(config.trust_email);
-    let mut tx = state.store.pool.begin().await?;
+    let mut tx = state.store.pool.begin_write().await?;
     // The one enabled user with this e-mail address, unless they already
     // have another account at this provider.
     let matches: Vec<UserRow> = match email {
@@ -1142,7 +1143,7 @@ async fn setup(state: &SharedState, token: &str, a: &Account) -> Result<Done, Fa
                     .into(),
             )
         })?;
-    let mut tx = state.store.pool.begin().await?;
+    let mut tx = state.store.pool.begin_write().await?;
     auth::claim_setup_token(&mut *tx, row.id, token)
         .await
         .map_err(|_| Refused("the invitation was already used".into()))?;
@@ -1239,7 +1240,7 @@ async fn remove(
         return Err(ApiError::bad_request("sign in to manage linked accounts"));
     }
     auth::require_fresh(&user)?;
-    let mut tx = state.store.pool.begin().await?;
+    let mut tx = state.store.pool.begin_write().await?;
     let provider: Option<String> =
         sqlx::query_scalar("SELECT provider FROM oidc_identity WHERE id = ? AND user_id = ?")
             .bind(id)

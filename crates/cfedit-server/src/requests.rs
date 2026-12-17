@@ -35,6 +35,7 @@ use crate::audit;
 use crate::auth::CurrentUser;
 use crate::impact::{self, Affected, Limits, Own, Scan};
 use crate::repo::{CommitError, FileChange, GitError, HistoryEntry};
+use crate::store::BeginWrite;
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
@@ -1004,7 +1005,7 @@ async fn submit(
         }
     }
 
-    let mut tx = state.store.pool.begin().await?;
+    let mut tx = state.store.pool.begin_write().await?;
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO review_request (author_id, author, path, title, description)
          VALUES (?, ?, ?, ?, ?) RETURNING id",
@@ -1072,7 +1073,7 @@ async fn commit_directly(
     if let Some(note) = note {
         body = format!("{body}\n\n{note}");
     }
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_write().await?;
     sqlx::query(
         "UPDATE review_request SET state = 'approved', breaks_reason = ?,
              updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
@@ -1168,7 +1169,7 @@ async fn add_file(
         Err(response) => return Ok(response),
     };
     let position = files.last().map_or(0, |f| f.position + 1);
-    let mut tx = state.store.pool.begin().await?;
+    let mut tx = state.store.pool.begin_write().await?;
     insert_file(&mut tx, id, position, &c).await?;
     add_event(
         &mut tx,
@@ -1216,7 +1217,7 @@ async fn remove_file(
             "a request needs a file: withdraw it instead",
         ));
     }
-    let mut tx = state.store.pool.begin().await?;
+    let mut tx = state.store.pool.begin_write().await?;
     sqlx::query("DELETE FROM request_file WHERE request_id = ? AND position = ?")
         .bind(id)
         .bind(position)
@@ -1931,7 +1932,7 @@ async fn review(
         ),
         Action::Reject => ("rejected", "reject", "request_rejected"),
     };
-    let mut tx = state.store.pool.begin().await?;
+    let mut tx = state.store.pool.begin_write().await?;
     // The state is checked again here: two reviewers at once.
     let done = sqlx::query(
         "UPDATE review_request SET state = ?, reviewer_id = ?, reviewer = ?, breaks_reason = ?,
@@ -2001,7 +2002,7 @@ async fn withdraw(
     }
     let body = clean_text(note.unwrap_or_default().0.body, "comment")?;
     let shown = shown_all(&state, &r, &files).await?;
-    let mut tx = state.store.pool.begin().await?;
+    let mut tx = state.store.pool.begin_write().await?;
     let done = sqlx::query(
         "UPDATE review_request SET state = 'withdrawn',
              updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
@@ -2055,7 +2056,7 @@ async fn resubmit(
     }
     let body = clean_text(note.unwrap_or_default().0.body, "comment")?;
     let shown = shown_all(&state, &r, &files).await?;
-    let mut tx = state.store.pool.begin().await?;
+    let mut tx = state.store.pool.begin_write().await?;
     let done = sqlx::query(
         "UPDATE review_request SET state = 'submitted',
              updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
@@ -2369,7 +2370,7 @@ async fn commit_request(state: &SharedState, user: &CurrentUser, id: i64) -> Api
                 [(_, n)] => n.split_once(": ").map_or(n.clone(), |(_, h)| h.to_string()),
                 _ => notes.join("\n"),
             };
-            let mut tx = pool.begin().await?;
+            let mut tx = pool.begin_write().await?;
             sqlx::query(
                 "UPDATE review_request SET state = 'committed',
                      updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
@@ -2394,7 +2395,7 @@ async fn commit_request(state: &SharedState, user: &CurrentUser, id: i64) -> Api
             crate::notify::event(state, id, user, "commit", "").await;
         }
         Some(CommitError::Stale) if before == 0 && made.is_empty() => {
-            let mut tx = pool.begin().await?;
+            let mut tx = pool.begin_write().await?;
             sqlx::query(
                 "UPDATE review_request SET state = 'changes_requested',
                      updated_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now')
@@ -2448,7 +2449,7 @@ async fn commit_request(state: &SharedState, user: &CurrentUser, id: i64) -> Api
                     r.path
                 );
             }
-            let mut tx = pool.begin().await?;
+            let mut tx = pool.begin_write().await?;
             add_event(&mut tx, id, user, "commit_failed", &text, version).await?;
             tx.commit().await?;
             crate::notify::event(state, id, user, "commit_failed", &text).await;

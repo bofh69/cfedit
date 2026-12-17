@@ -14,6 +14,7 @@
 use crate::api::{ApiError, ApiResult, SharedState};
 use crate::audit;
 use crate::auth::{self, CurrentUser, MAX_FAILURES};
+use crate::store::BeginWrite;
 use axum::{
     Json, Router,
     extract::{Path, State},
@@ -504,7 +505,7 @@ async fn remove(
 ) -> ApiResult<StatusCode> {
     signed_in(&user)?;
     auth::require_fresh(&user)?;
-    let mut tx = state.store.pool.begin().await?;
+    let mut tx = state.store.pool.begin_write().await?;
     let name: Option<String> =
         sqlx::query_scalar("SELECT name FROM passkey WHERE id = ? AND user_id = ?")
             .bind(id)
@@ -581,7 +582,7 @@ async fn setup(State(state): State<SharedState>, Json(req): Json<Setup>) -> ApiR
         &req.name,
     )
     .await?;
-    let mut tx = state.store.pool.begin().await?;
+    let mut tx = state.store.pool.begin_write().await?;
     sqlx::query("UPDATE user SET setup_token_hash = NULL, setup_expires_at = NULL WHERE id = ?")
         .bind(user.id)
         .execute(&mut *tx)

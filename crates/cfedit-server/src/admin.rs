@@ -9,6 +9,7 @@ use crate::access::{self, Permission, format_permissions, parse_permissions, val
 use crate::api::{ApiError, ApiResult, SharedState};
 use crate::audit;
 use crate::auth::{self, CurrentUser};
+use crate::store::BeginWrite;
 use axum::{
     Json, Router,
     extract::{Path, Query, State},
@@ -302,7 +303,7 @@ async fn create_user(
         d => d,
     };
     check_text("display name", display, 200)?;
-    let mut tx = state.store.pool.begin().await?;
+    let mut tx = state.store.pool.begin_write().await?;
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO user (name, display_name, is_admin) VALUES (?, ?, ?) RETURNING id",
     )
@@ -394,7 +395,7 @@ async fn update_user(
             "you cannot disable yourself or drop your own administrator rights",
         ));
     }
-    let mut tx = state.store.pool.begin().await?;
+    let mut tx = state.store.pool.begin_write().await?;
     sqlx::query(
         "UPDATE user SET name = ?, display_name = ?, git_name = ?, git_email = ?, \
          git_email_trusted = 1, is_admin = ?, disabled = ? WHERE id = ?",
@@ -669,7 +670,7 @@ async fn create_group(
 ) -> ApiResult<(StatusCode, Json<GroupRow>)> {
     require_admin(&user)?;
     check_group(&req)?;
-    let mut tx = state.store.pool.begin().await?;
+    let mut tx = state.store.pool.begin_write().await?;
     let id: i64 =
         sqlx::query_scalar("INSERT INTO user_group (name, description) VALUES (?, ?) RETURNING id")
             .bind(req.name.trim())
@@ -704,7 +705,7 @@ async fn update_group(
             "`everyone` cannot be renamed and always holds every user",
         ));
     }
-    let mut tx = state.store.pool.begin().await?;
+    let mut tx = state.store.pool.begin_write().await?;
     sqlx::query("UPDATE user_group SET name = ?, description = ? WHERE id = ?")
         .bind(req.name.trim())
         .bind(req.description.trim())
@@ -941,7 +942,7 @@ async fn create_role(
 ) -> ApiResult<(StatusCode, Json<RoleRow>)> {
     require_admin(&user)?;
     check_role(&req)?;
-    let mut tx = state.store.pool.begin().await?;
+    let mut tx = state.store.pool.begin_write().await?;
     let id: i64 =
         sqlx::query_scalar("INSERT INTO role (name, description) VALUES (?, ?) RETURNING id")
             .bind(req.name.trim())
@@ -972,7 +973,7 @@ async fn update_role(
     require_admin(&user)?;
     check_role(&req)?;
     let before = load_role(&state, id).await?;
-    let mut tx = state.store.pool.begin().await?;
+    let mut tx = state.store.pool.begin_write().await?;
     sqlx::query("UPDATE role SET name = ?, description = ? WHERE id = ?")
         .bind(req.name.trim())
         .bind(req.description.trim())

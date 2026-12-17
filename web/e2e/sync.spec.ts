@@ -18,8 +18,14 @@ test("a sync profile is made, reported on and deleted", async ({
   expect(res.ok(), await res.text()).toBe(true);
   const { csrf } = (await res.json()) as { csrf: string };
   const headers = { "X-CSRF-Token": csrf };
+  // A map of its own: other tests commit to maps/test while this one runs,
+  // and a profile that listed their files would fall behind on its own.
+  const path = `maps/test/sync-${user.name}`;
+  const start = await (
+    await page.request.get(`${ACCOUNTS}/api/v1/content/maps/test/start`)
+  ).text();
   const copy = await page.request.post(`${ACCOUNTS}/api/v1/copies`, {
-    data: { path: "maps/test/start" },
+    data: { path, new: true, content: start },
     headers,
   });
   expect(copy.ok(), await copy.text()).toBe(true);
@@ -32,12 +38,12 @@ test("a sync profile is made, reported on and deleted", async ({
   await dialog.getByRole("button", { name: "New profile" }).click();
   await expect(dialog.getByLabel("Name")).toBeFocused();
   await page.keyboard.type("Test server");
-  await dialog.getByLabel(/Files to sync/).fill("maps/test/**");
-  await dialog.getByLabel("Your copy of maps/test/start").check();
+  await dialog.getByLabel(/Files to sync/).fill(path);
+  await dialog.getByLabel(`Your copy of ${path}`).check();
   await dialog.getByRole("button", { name: "Save" }).click();
 
   await expect(dialog.getByText("Test server")).toBeVisible();
-  await expect(dialog.getByText("maps/test/**; 1 laid over git")).toBeVisible();
+  await expect(dialog.getByText(`${path}; 1 laid over git`)).toBeVisible();
   await expect(
     dialog.getByText("No cfsync agent has reported yet."),
   ).toBeVisible();
@@ -131,10 +137,10 @@ test("a sync profile is made, reported on and deleted", async ({
 
   // Changed: the copy taken off.
   await dialog.getByRole("button", { name: "Change" }).click();
-  await expect(dialog.getByLabel("Your copy of maps/test/start")).toBeChecked();
-  await dialog.getByLabel("Your copy of maps/test/start").uncheck();
+  await expect(dialog.getByLabel(`Your copy of ${path}`)).toBeChecked();
+  await dialog.getByLabel(`Your copy of ${path}`).uncheck();
   await dialog.getByRole("button", { name: "Save" }).click();
-  await expect(dialog.getByText("maps/test/**", { exact: true })).toBeVisible();
+  await expect(dialog.getByText(path, { exact: true })).toBeVisible();
 
   page.once("dialog", (d) => d.accept());
   await dialog.getByRole("button", { name: "Delete" }).click();
