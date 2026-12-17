@@ -1,0 +1,70 @@
+// The map properties pane: every header key the server reads, in the
+// editor and in the viewer. maps/test/start (e2e/server.mjs) is named
+// "Start" and sets no darkness or shop keys.
+
+import { expect, test } from "@playwright/test";
+import { showPaneTab } from "./layout";
+
+test("the editor sets any map property and refuses what cannot be kept", async ({
+  page,
+}, info) => {
+  const name = `e2e-props-${info.project.name}-${Date.now()}`;
+  const text = await (
+    await page.request.get("/api/v1/content/maps/test/start")
+  ).text();
+  const res = await page.request.post("/api/v1/copies", {
+    data: { path: `maps/test/${name}`, new: true, content: text },
+  });
+  expect(res.status()).toBe(201);
+  const id = ((await res.json()) as { id: number }).id;
+  await page.goto(`/#copy=${id}`);
+  await expect(
+    page.getByRole("application", { name: /^Map maps\/test\// }),
+  ).toBeVisible();
+  await showPaneTab(page, "Map properties");
+
+  const darkness = page.getByRole("textbox", { name: "Map darkness" });
+  await darkness.fill("300");
+  await darkness.press("Enter");
+  await expect(page.getByText(/Darkness must be from 0 to 255/)).toBeVisible();
+  await expect(darkness).toHaveValue("");
+  await darkness.fill("3");
+  await darkness.press("Enter");
+  await page.getByRole("checkbox", { name: "Map outdoor" }).check();
+  // The shop's keys are folded away until one is set.
+  await page.getByText("Shop", { exact: true }).click();
+  const greed = page.getByRole("textbox", { name: "Map shopgreed" });
+  await greed.fill("1.5");
+  await greed.press("Enter");
+
+  const saved = page.waitForResponse(
+    (r) =>
+      r.url().includes(`/api/v1/copies/${id}`) &&
+      r.request().method() !== "GET",
+  );
+  await page.keyboard.press("Control+s");
+  expect((await saved).ok()).toBe(true);
+  const after = await (
+    await page.request.get(`/api/v1/copies/${id}/content`)
+  ).text();
+  expect(after).toMatch(/^darkness 3$/m);
+  expect(after).toMatch(/^outdoor 1$/m);
+  expect(after).toMatch(/^shopgreed 1\.5$/m);
+
+  await page.request.delete(`/api/v1/copies/${id}`);
+});
+
+test("the viewer shows the map's properties", async ({ page }) => {
+  await page.goto(`/#file=${encodeURIComponent("maps/test/start")}`);
+  await expect(
+    page.getByRole("application", { name: /^Map maps\/test\/start/ }),
+  ).toBeVisible();
+  await showPaneTab(page, "Map properties");
+  const name = page.getByRole("textbox", { name: "Map name" });
+  await expect(name).toHaveValue("Start");
+  await expect(name).toHaveAttribute("readonly");
+  // Only the keys the map sets: it has no darkness.
+  await expect(page.getByRole("textbox", { name: "Map darkness" })).toHaveCount(
+    0,
+  );
+});

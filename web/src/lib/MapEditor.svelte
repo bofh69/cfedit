@@ -19,6 +19,7 @@
   import FindPanel, { type ReplaceWith } from "./FindPanel.svelte";
   import ObjectPanel from "./ObjectPanel.svelte";
   import InventoryBox from "./InventoryBox.svelte";
+  import { headerValueProblem } from "./mapheader";
   import MapProperties from "./MapProperties.svelte";
   import ContentTypeBar from "./ContentTypeBar.svelte";
   import ProblemList from "./ProblemList.svelte";
@@ -2205,6 +2206,12 @@
     const v = value.trim();
     if ((key === "width" || key === "height") && !/^[1-9][0-9]{0,3}$/.test(v)) {
       notice = `${key} must be a whole number from 1 to 9999.`;
+      headerKey++;
+      return;
+    }
+    const problem = headerValueProblem(key, v);
+    if (problem) {
+      notice = problem;
       headerKey++;
       return;
     }

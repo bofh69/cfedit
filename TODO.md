@@ -51,10 +51,9 @@ the object editor and map properties.
         (`slaying /!`: layout, style, size, monsters, treasure,
         `final_map`, …), instead of editing their `msg` by hand.
 - [ ] **Map properties and tiling:**
-  - [ ] the whole header: unique, outdoor, fixed reset, nosmooth, enter
-        x and y, darkness, swap and reset times, reset group, music, the
-        shop fields (type, greed, price limits, race) and the weather
-        fields;
+  - [x] the whole header: unique, outdoor, fixed reset, nosmooth, enter
+        x and y, darkness, reset time, reset group, music and the shop
+        fields (type, greed, price limits, race), also in the viewer;
   - [ ] a Tiles section for `tile_path_1`..`4` with pickers, relative or
         absolute paths, and "Attach map" to fill in the paths it can
         find;

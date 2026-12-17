@@ -1,13 +1,19 @@
 <script lang="ts">
-  // The map's own settings: its name, size, region and difficulty (with
-  // the difficulty its monsters suggest), its shape, and its notes and
-  // lore.
+  // The map's own settings: every header key the server reads, grouped
+  // (with the difficulty its monsters suggest), any other keys the header
+  // has, its shape, and its notes and lore.
   import type { ArchIndex, MapView } from "./api";
   import BlockEditor from "./BlockEditor.svelte";
   import { suggestedDifficulty } from "./difficulty";
   import type { TileMove } from "./exitfix";
   import { tableKeys } from "./keys";
   import type { MapDocument, MapObject } from "./mapdoc";
+  import {
+    HEADER_GROUPS,
+    OLD_KEYS,
+    otherKeys,
+    type HeaderField,
+  } from "./mapheader";
   import MapShape from "./MapShape.svelte";
 
   let {
@@ -35,7 +41,6 @@
     onsetblock: (o: MapObject, key: string, text: string) => void;
   } = $props();
 
-  const FIELDS = ["name", "width", "height", "region", "difficulty"];
   /** Bumped after the suggested difficulty is used. */
   let used = $state(0);
 
@@ -44,6 +49,12 @@
   const hint = $derived(suggestedDifficulty(doc, index));
   const given = $derived(Number(header("difficulty")) || 0);
   const head = $derived(doc.header());
+  const has = (key: string) => header(key).trim() !== "";
+  /** Fields of a group to show: all when editing, the set ones when not. */
+  const shownOf = (fields: HeaderField[]) =>
+    readonly ? fields.filter((f) => has(f.key)) : fields;
+  const others = $derived(otherKeys(view.header));
+  const isOn = (key: string) => has(key) && header(key).trim() !== "0";
 
   const errorFor = (o: MapObject, key: string) =>
     blockError?.id === o.id && blockError.key === key
@@ -51,27 +62,44 @@
       : null;
 </script>
 
-<section class="mapprops">
-  <h3>Map</h3>
+{#snippet table(fields: HeaderField[])}
   <table use:tableKeys class="attrs">
     <tbody>
-      {#key `${refresh}/${used}`}
-        {#each FIELDS as key (key)}
-          <tr>
-            <th>{key}</th>
-            <td>
+      {#each fields as f (f.key)}
+        <tr>
+          <th title={f.about}>
+            {f.label}
+            <code>{f.key}</code>
+          </th>
+          <td>
+            {#if f.kind === "flag"}
               <input
-                value={header(key)}
-                {readonly}
-                aria-label={`Map ${key}`}
-                onchange={(e) => onsetheader(key, e.currentTarget.value)}
+                type="checkbox"
+                checked={isOn(f.key)}
+                disabled={readonly}
+                aria-label={`Map ${f.key}`}
+                title={f.about}
+                onchange={(e) =>
+                  onsetheader(f.key, e.currentTarget.checked ? "1" : "")}
               />
-            </td>
-          </tr>
-        {/each}
-      {/key}
+            {:else}
+              <input
+                value={header(f.key)}
+                {readonly}
+                aria-label={`Map ${f.key}`}
+                title={f.about}
+                inputmode={f.kind === "text" ? undefined : "decimal"}
+                onchange={(e) => onsetheader(f.key, e.currentTarget.value)}
+              />
+            {/if}
+          </td>
+        </tr>
+      {/each}
     </tbody>
   </table>
+{/snippet}
+
+{#snippet diffhint()}
   <p class="diffhint">
     {#if hint.exp === 0}
       No monsters to suggest a difficulty from.
@@ -91,12 +119,56 @@
       {/if}
     {/if}
   </p>
-  <MapShape
-    width={view.width}
-    height={view.height}
-    {readonly}
-    onmove={onreshape}
-  />
+{/snippet}
+
+<section class="mapprops">
+  <h3>Map</h3>
+  {#key `${refresh}/${used}`}
+    {#each HEADER_GROUPS as group (group.title)}
+      {@const fields = shownOf(group.fields)}
+      {#if fields.length}
+        {#if group.foldable}
+          <details open={group.fields.some((f) => has(f.key))}>
+            <summary>{group.title}</summary>
+            {@render table(fields)}
+          </details>
+        {:else}
+          {#if group.title !== "Map"}<h4>{group.title}</h4>{/if}
+          {@render table(fields)}
+        {/if}
+      {/if}
+      {#if group.title === "Map"}
+        {@render diffhint()}
+      {/if}
+    {/each}
+    {#if others.length}
+      <h4>Other keys</h4>
+      <table use:tableKeys class="attrs">
+        <tbody>
+          {#each others as key (key)}
+            <tr>
+              <th><code>{key}</code></th>
+              <td>
+                <input
+                  value={header(key)}
+                  {readonly}
+                  aria-label={`Map ${key}`}
+                  onchange={(e) => onsetheader(key, e.currentTarget.value)}
+                />
+                <span class="about">
+                  {OLD_KEYS[key] ??
+                    "The server does not read this key: it logs an error for it."}
+                </span>
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    {/if}
+  {/key}
+  {#if !readonly}
+    <MapShape width={view.width} height={view.height} onmove={onreshape} />
+  {/if}
   {#if head}
     <BlockEditor
       object={head}
@@ -137,10 +209,32 @@
     text-align: left;
     font-weight: normal;
     color: var(--muted);
-    font-family: var(--font-mono);
     font-size: 12px;
     padding-right: 6px;
     white-space: nowrap;
+    width: 1%;
+  }
+  th code {
+    display: block;
+    font-size: 10px;
+    opacity: 0.8;
+  }
+  h4,
+  summary {
+    margin: 8px 0 4px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  summary {
+    cursor: pointer;
+  }
+  .about {
+    display: block;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  input[type="checkbox"] {
+    width: auto;
   }
   input {
     width: 100%;

@@ -11,6 +11,7 @@
   import LicenceNote from "./LicenceNote.svelte";
   import { isLicenceFile } from "./licensefile";
   import MapCanvas from "./MapCanvas.svelte";
+  import MapProperties from "./MapProperties.svelte";
   import PaneTab from "./PaneTab.svelte";
   import { MapDocument, type MapObject } from "./mapdoc";
   import { panes } from "./panes.svelte";
@@ -135,11 +136,20 @@
 
   /** The map file's own objects, by the server's views of them (in the
    * same order), for the inspector to show all of each. */
+  /** The shown map's file, parsed; null if it cannot be. */
+  const mapDoc = $derived.by(() => {
+    if (shown?.kind !== "map") return null;
+    try {
+      return MapDocument.parse(shown.text);
+    } catch {
+      return null;
+    }
+  });
   const objectsOf = $derived.by(() => {
     const byView = new Map<ObjectView, MapObject>();
-    if (shown?.kind !== "map") return byView;
+    if (shown?.kind !== "map" || !mapDoc) return byView;
     try {
-      const objects = MapDocument.parse(shown.text).objects();
+      const objects = mapDoc.objects();
       if (objects.length === shown.map.objects.length)
         shown.map.objects.forEach((v, i) => byView.set(v, objects[i]!));
     } catch {
@@ -587,6 +597,27 @@
           />
         </section>
       </PaneTab>
+      {#if mapDoc}
+        <PaneTab
+          side="right"
+          id="map"
+          label="Map properties"
+          icon="map"
+          order={5}
+        >
+          <MapProperties
+            doc={mapDoc}
+            view={shown.map}
+            {index}
+            readonly
+            refresh={0}
+            blockError={null}
+            onsetheader={() => {}}
+            onreshape={() => {}}
+            onsetblock={() => {}}
+          />
+        </PaneTab>
+      {/if}
     {:else if shown.kind === "arch"}
       <ArchEditor text={shown.text} {index} {path} readonly />
     {:else if shown.kind === "face"}
