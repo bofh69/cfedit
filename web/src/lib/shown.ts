@@ -35,3 +35,33 @@ export function shownOnly(
   if (on.every(shown)) return r;
   return { ...r, objects: new Set(on.filter(shown).map((o) => o.id)) };
 }
+
+/**
+ * What an edit of selection `r` acts on, without the objects that are not
+ * drawn: the selection, or `only` the objects `chosen` in the tile list
+ * (wherever their heads are, for big objects). `hidden` says whether that
+ * left some out.
+ */
+export function editableIn(
+  doc: MapDocument | null,
+  drawn: ((o: MapObject) => boolean) | null,
+  r: Rect,
+  chosen?: ReadonlySet<number>,
+): { rect: Rect; only?: ReadonlySet<number>; hidden: boolean } {
+  if (chosen) {
+    if (!doc || !drawn) return { rect: r, only: chosen, hidden: false };
+    const only = new Set(
+      [...chosen].filter((id) => {
+        const o = doc.object(id);
+        return o !== undefined && drawn(o);
+      }),
+    );
+    return { rect: r, only, hidden: only.size < chosen.size };
+  }
+  if (!doc || !drawn) return { rect: r, hidden: false };
+  const rect = shownOnly(doc, r, drawn);
+  return {
+    rect,
+    hidden: objectsIn(doc, rect).length < objectsIn(doc, r).length,
+  };
+}

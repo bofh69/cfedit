@@ -4,10 +4,13 @@
 // in, so these work the same in the editor and in tests.
 
 import type { ArchIndex, EditorObject, ObjectView } from "./api";
-import type { Brush } from "./brush";
-import { rectFrom, type Rect } from "./editor";
+import { presetObject, type Brush } from "./brush";
+import { rectFrom, type Clip, type Rect } from "./editor";
+import type { Replacement } from "./find";
 import { objectType } from "./exits";
 import {
+  pickRandom,
+  rng,
   shapeArches,
   type BuiltinShape,
   type RandomGroup,
@@ -151,4 +154,28 @@ export function shapeTiles(
 /** Whether a selection has more than one tile. */
 export function manyTiles(r: Rect): boolean {
   return r.tiles ? r.tiles.size > 1 : r.x0 !== r.x1 || r.y0 !== r.y1;
+}
+
+/** What a brush replaces found objects with, or why it cannot. */
+export function brushReplacement(
+  b: Brush | null,
+  g: Groups,
+  prefabOf: (b: Brush) => Clip | undefined,
+): Replacement | string {
+  if (!b) return "Choose a brush first.";
+  if (b.kind === "arch") return { kind: "arch", pick: () => b.arch };
+  if (b.kind === "random") {
+    const group = randomOf(b, g);
+    const r = rng(Date.now());
+    return group
+      ? { kind: "arch", pick: () => pickRandom(group, r) }
+      : "The random group is empty.";
+  }
+  if (b.kind === "object")
+    return { kind: "object", lines: presetObject(b).lines };
+  if (b.kind === "prefab") {
+    const clip = prefabOf(b);
+    return clip ? { kind: "clip", clip } : "The prefab is gone.";
+  }
+  return "A shape group or a content type cannot replace objects.";
 }

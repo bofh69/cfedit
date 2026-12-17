@@ -1,7 +1,7 @@
 <script lang="ts" module>
   import { tick, type Snippet } from "svelte";
   import type { Clip } from "./editor";
-  import type { MapInfo, MapView } from "./api";
+  import type { MapInfo } from "./api";
   /** Copied objects, shared by every map editor in the page. */
   let clipboard = $state.raw<Clip | null>(null);
 </script>
@@ -21,8 +21,8 @@
   import InventoryBox from "./InventoryBox.svelte";
   import { headerValueProblem, type HeaderField } from "./mapheader";
   import {
+    followExit,
     locateTile,
-    onMap,
     pickMap,
     type Locate,
     type Tile,
@@ -38,7 +38,8 @@
   import { panes } from "./panes.svelte";
   import { inDialog, inField, onButton } from "./keys";
   import { useShortcuts } from "./shortcuts.svelte";
-  import { useCommands, type Command } from "./commands.svelte";
+  import { useCommands } from "./commands.svelte";
+  import { mapCommands, type MapActions } from "./mapcommands";
   import { typedTile } from "./palette";
   import ExitFixDialog from "./ExitFixDialog.svelte";
   import {
@@ -49,7 +50,8 @@
     type TileMove,
   } from "./exitfix";
   import { isTiled, tilePath } from "./neighbours";
-  import { shownFilter, shownOnly } from "./shown";
+  import { editableIn, shownFilter } from "./shown";
+  import { CopyChanges } from "./copychanges.svelte";
   import {
     attachPaths,
     neighbourText,
@@ -60,17 +62,10 @@
     createFile,
     exitsInto,
     faceUrl,
-    fileText,
     mapView,
     type ArchIndex,
   } from "./api";
-  import {
-    CHANGE_TEXT,
-    changedTiles,
-    headerChanged,
-    tileTexts,
-    type TileChange,
-  } from "./mapdiff";
+  import { CHANGE_TEXT } from "./mapdiff";
   import { viewSettings } from "./viewsettings.svelte";
   import {
     byTile,
@@ -185,13 +180,7 @@
     overlayMarks,
     overlayTilesIn,
   } from "./typeoverlay.svelte";
-  import {
-    BRUSH_SIZES,
-    ERASE_MODES,
-    TOOLS,
-    type Tool,
-    type WandMode,
-  } from "./maptools";
+  import { BRUSH_SIZES, type Tool, type WandMode } from "./maptools";
   import {
     growSelection,
     invertSelection,
@@ -203,6 +192,7 @@
   import ExitBar from "./ExitBar.svelte";
   import {
     allWallPieces,
+    brushReplacement,
     groupArches,
     inWall,
     manyTiles,
@@ -966,80 +956,16 @@
   const drawn = $derived(
     shownFilter(viewSet.hidden, viewSet.showInvisible, index),
   );
-  /**
-   * What an edit of the selection acts on, without the objects on hidden
-   * layers: the selection, or `only` the objects chosen in the tile list
-   * (wherever their heads are, for big objects). `hidden` says whether
-   * that left some out.
-   */
-  function editable(
-    r: Rect,
-    chosen?: ReadonlySet<number>,
-  ): { rect: Rect; only?: ReadonlySet<number>; hidden: boolean } {
-    const d = doc;
-    if (chosen) {
-      if (!d || !drawn) return { rect: r, only: chosen, hidden: false };
-      const only = new Set(
-        [...chosen].filter((id) => {
-          const o = d.object(id);
-          return o !== undefined && drawn(o);
-        }),
-      );
-      return { rect: r, only, hidden: only.size < chosen.size };
-    }
-    if (!d || !drawn) return { rect: r, hidden: false };
-    const rect = shownOnly(d, r, drawn);
-    return {
-      rect,
-      hidden: objectsIn(d, rect).length < objectsIn(d, r).length,
-    };
-  }
-  /** The map the copy started from, read when the changes are first shown. */
-  let originMap = $state.raw<{
-    key: string;
-    view: MapView;
-    tiles: Map<string, string>;
-  } | null>(null);
-  let originError = $state<string | null>(null);
-  const originKey = $derived(origin ? `${origin.commit}:${origin.path}` : null);
-  $effect(() => {
-    const key = originKey;
-    if (!key || !origin || !viewSet.showChanges || originMap?.key === key)
-      return;
-    let live = true;
-    originError = null;
-    fileText(origin.path, origin.commit)
-      .then((t) => {
-        if (!live) return;
-        const v = MapDocument.parse(t).view();
-        originMap = { key, view: v, tiles: tileTexts(v) };
-      })
-      .catch((e: Error) => live && (originError = e.message));
-    return () => {
-      live = false;
-    };
-  });
-  const shownOrigin = $derived(
-    originMap && originMap.key === originKey && viewSet.showChanges
-      ? originMap
-      : null,
+  /** What an edit of the selection acts on (shown.ts). */
+  const editable = (r: Rect, chosen?: ReadonlySet<number>) =>
+    editableIn(doc, drawn, r, chosen);
+  const copyChanges = new CopyChanges(
+    () => origin,
+    () => viewSet.showChanges,
+    () => view,
   );
-  const changes = $derived<TileChange[]>(
-    shownOrigin && view ? changedTiles(shownOrigin.tiles, tileTexts(view)) : [],
-  );
-  /** What the view menu says about the changes; undefined: none to show. */
-  const changeSummary = $derived.by(() => {
-    if (!origin) return undefined;
-    if (originError) return `Changes not read: ${originError}`;
-    if (!shownOrigin || !view) return "";
-    const n = changes.length;
-    const head = headerChanged(shownOrigin.view, view);
-    if (n === 0) return head ? "Map properties changed" : "No changes";
-    return (
-      `${n} tile${n === 1 ? "" : "s"} changed` +
-      (head ? ", and the map properties" : "")
-    );
-  });
+  const changes = $derived(copyChanges.tiles);
+  const changeSummary = $derived(copyChanges.summary);
   /** The change last gone to, for the next one. */
   let changeAt = -1;
 
@@ -1052,7 +978,7 @@
       return;
     }
     if (changes.length === 0) {
-      flash(shownOrigin ? "No tiles changed." : "Reading the changes…");
+      flash(copyChanges.shown ? "No tiles changed." : "Reading the changes…");
       return;
     }
     changeAt =
@@ -1073,25 +999,6 @@
   const stepFound = (by: 1 | -1) => findPanel?.step(by);
 
   /** What the brush replaces found objects with, or why it cannot. */
-  function brushReplacement(): Replacement | string {
-    const b = brush;
-    if (!b) return "Choose a brush first.";
-    if (b.kind === "arch") return { kind: "arch", pick: () => b.arch };
-    if (b.kind === "random") {
-      const g = randomOf(b, groups);
-      const r = rng(Date.now());
-      return g
-        ? { kind: "arch", pick: () => pickRandom(g, r) }
-        : "The random group is empty.";
-    }
-    if (b.kind === "object")
-      return { kind: "object", lines: presetObject(b).lines };
-    if (b.kind === "prefab") {
-      const clip = prefabOf(b);
-      return clip ? { kind: "clip", clip } : "The prefab is gone.";
-    }
-    return "A shape group or a content type cannot replace objects.";
-  }
 
   function replaceAll(
     ids: Set<number>,
@@ -1106,7 +1013,7 @@
           ? clipboard
             ? { kind: "clip", clip: clipboard }
             : "Nothing copied yet."
-          : brushReplacement();
+          : brushReplacement(brush, groups, prefabOf);
     if (typeof by === "string") {
       notice = by;
       return;
@@ -1194,20 +1101,9 @@
     const m = view;
     if (!target || !m) return undefined;
     const exit = exitOf(target.view, index, path, m);
-    if (!exit) return undefined;
-    if (exit.kind === "here") {
-      const t = { x: exit.x, y: exit.y };
-      return onMap(t, m) ? () => showProblem(t) : "It is off the map.";
-    }
-    if (exit.kind === "elsewhere")
-      return `It leads to ${exit.target}, which is not one of the maps here.`;
-    if (exit.kind === "random" && !exit.final)
-      return "It leads to a random map, made when a player goes there.";
-    const open = onopen;
-    if (!open) return "Maps cannot be opened from here.";
-    if (exit.kind === "random") return () => open(exit.final!);
-    const at = exit.x !== undefined ? { x: exit.x, y: exit.y ?? 0 } : undefined;
-    return () => open(exit.path, at);
+    return exit
+      ? followExit(exit, { map: m, here: showProblem, open: onopen })
+      : undefined;
   });
 
   // Parse when the text changes from outside (loading, the text tab, a
@@ -2213,6 +2109,15 @@
   }
 
   /** Changes the selection only (grow, shrink or invert); not the map. */
+  /** Grows, shrinks or inverts the selection. */
+  function reselect(how: "grow" | "shrink" | "invert") {
+    changeSelection((r, w, h) =>
+      how === "invert"
+        ? invertSelection(r, w, h)
+        : r && (how === "grow" ? growSelection : shrinkSelection)(r, w, h),
+    );
+  }
+
   function changeSelection(
     change: (r: Rect | null, width: number, height: number) => Rect | null,
   ) {
@@ -2704,170 +2609,78 @@
     canvasRef?.focusMap();
   }
 
-  useCommands(
-    () => {
-      if (!active) return [];
-      const g = "Map editor";
-      const c = (label: string, run: () => void, keys?: string): Command => ({
-        label,
-        group: g,
-        keys,
-        run,
-      });
-      const out: Command[] = [
-        c("Focus the map", () => canvasRef?.focusMap(), "G"),
-        c("Go to the tile list", () => jump("t"), "T"),
-        c("Go to the object's fields", () => jump("o"), "O"),
-        c("Go to the map's fields", () => jump("p"), "P"),
-        c("Find, replace and change objects", () => void openFind(), "Ctrl+F"),
-        c("Go to the next object found", () => stepFound(1), "F3"),
-        c("Go to the previous object found", () => stepFound(-1), "Shift+F3"),
-        c("Go to the next problem", () => stepProblem(1), "F8"),
-        c("Go to the next exit", () => stepExit(1), "X"),
-        c("Go to the previous exit", () => stepExit(-1), "Shift+X"),
-        c("Go to the previous problem", () => stepProblem(-1), "Shift+F8"),
-      ];
-      if (origin)
-        out.push(
-          c(
-            viewSet.showChanges
-              ? "Hide the changes since the copy started"
-              : "Show the changes since the copy started",
-            () => (viewSet.showChanges = !viewSet.showChanges),
-          ),
-          c("Go to the next change since the copy started", () =>
-            stepChange(1),
-          ),
-          c("Go to the previous change since the copy started", () =>
-            stepChange(-1),
-          ),
-        );
-      if (path)
-        out.push(
-          c(
-            "Copy the tile as a destination for exits",
-            copyDestination,
-            "Shift+D",
-          ),
-        );
-      if (destination.value?.back)
-        out.push(c("Go to where the way back goes", goToWayBack));
-      if (selection)
-        out.push(c("Copy the selection", () => copySelection(false), "Ctrl+C"));
-      if (path && view)
-        for (const [side, word] of SIDE_WORDS) {
-          const to = tilePath(path, view, side);
-          if (to)
-            out.push(c(`Go to the map to the ${word}`, () => onopen?.(to)));
-        }
-      if (readonly) return out;
-      if (selection)
-        out.push(
-          c("Grow the selection by a tile", () =>
-            changeSelection((r, w, h) => (r ? growSelection(r, w, h) : r)),
-          ),
-          c("Shrink the selection by a tile", () =>
-            changeSelection((r, w, h) => (r ? shrinkSelection(r, w, h) : r)),
-          ),
-        );
-      out.push(
-        c("Invert the selection", () =>
-          changeSelection((r, w, h) => invertSelection(r, w, h)),
-        ),
-      );
-      if (clipboard && selection)
-        out.push(c("Paste tiled over the selection", pasteTiledClip));
-      out.push(
-        c("Go to the brushes", () => jump("a"), "A"),
-        ...TOOLS.map((t) =>
-          c(`Tool: ${t.label}`, () => (tool = t.id), t.key.toUpperCase()),
-        ),
-        c("Undo", undoStep, "Ctrl+Z"),
-        c("Redo", redoStep, "Ctrl+Y"),
-        c("Make the brush bigger", () => stepBrushSize(1), "]"),
-        c("Make the brush smaller", () => stepBrushSize(-1), "["),
-        ...ERASE_MODES.map(([m, label]) =>
-          c(`Erase: ${label.toLowerCase()}`, () => {
-            eraseMode = m;
-            tool = "erase";
-          }),
-        ),
-      );
-      if (clipboard) out.push(c("Paste", pasteClip, "Ctrl+V"));
-      if (destination.value && path)
-        out.push(
-          c(
-            "Set the exit on the tile to the destination",
-            setExitToDestination,
-            "Shift+W",
-          ),
-          c(
-            "Link the tile and the destination both ways",
-            linkBothWays,
-            "Shift+L",
-          ),
-        );
-      if (selection)
-        out.push(
-          c("Cut the selection", () => copySelection(true), "Ctrl+X"),
-          c("Delete what is selected", deleteSelection, "Delete"),
-          c(
-            "Select nothing",
-            () => {
-              selection = null;
-              select(null);
-            },
-            "Escape",
-          ),
-          c(
-            "Mirror the selection left to right",
-            () => command("H"),
-            "Shift+H",
-          ),
-          c(
-            "Mirror the selection top to bottom",
-            () => command("V"),
-            "Shift+V",
-          ),
-          c("Rotate the selection clockwise", () => command("T"), "Shift+T"),
-          c("Save the selection as a prefab", () => command("P"), "Shift+P"),
-          c("Save the selection as an example", () => command("E"), "Shift+E"),
-        );
-      out.push(
-        c("Fill from the cursor or the selection", fillFromKeys, "Shift+F"),
-      );
-      if (typesInUse)
-        out.push(
-          c("Generate", () => command("G"), "Shift+G"),
-          c("Re-roll what was generated", () => command("R"), "Shift+R"),
-          c("Clear the content types", () => command("C"), "Shift+C"),
-          c("Show or hide the content types", () => command("S"), "Shift+S"),
-        );
-      // Brushes: found by typing their names.
-      const brushOf = (label: string, group: string, b: Brush): Command => ({
-        label,
-        group,
-        searchOnly: true,
-        run: () => chooseBrush(b),
-      });
-      for (const o of library.objects) {
-        if (o.kind === "random")
-          out.push(
-            brushOf(o.name, "Random group", { kind: "random", id: o.id }),
-          );
-        else if (o.kind === "shape")
-          out.push(brushOf(o.name, "Shape group", { kind: "shape", id: o.id }));
-        else if (o.kind === "prefab")
-          out.push(brushOf(o.name, "Prefab", { kind: "prefab", id: o.id }));
-      }
-      for (const b of builtins)
-        out.push(
-          brushOf(b.family, "Wall group", { kind: "shape", family: b.family }),
-        );
-      for (const a of Object.keys(index?.arches ?? {}))
-        out.push(brushOf(a, "Arch", { kind: "arch", arch: a }));
-      return out;
+  /** What the Ctrl+K palette's commands do (mapcommands.ts). */
+  const actions: MapActions = {
+    focusMap: () => canvasRef?.focusMap(),
+    jump: (to) => void jump(to),
+    find: () => void openFind(),
+    stepFound,
+    stepProblem,
+    stepExit,
+    stepChange,
+    toggleChanges: () => (viewSet.showChanges = !viewSet.showChanges),
+    copyDestination,
+    goToWayBack,
+    setExitToDestination,
+    linkBothWays,
+    openMap: (p) => onopen?.(p),
+    copySelection,
+    paste: pasteClip,
+    pasteTiled: pasteTiledClip,
+    reselect,
+    deleteSelection,
+    selectNothing: () => {
+      selection = null;
+      select(null);
     },
+    turnSelection: (t) =>
+      void command(t === "flipX" ? "H" : t === "flipY" ? "V" : "T"),
+    savePrefab: () => void command("P"),
+    saveExample: () => void command("E"),
+    setTool: (t) => (tool = t),
+    setEraseMode: (m) => {
+      eraseMode = m;
+      tool = "erase";
+    },
+    stepBrushSize,
+    undo: undoStep,
+    redo: redoStep,
+    fillFromKeys,
+    generate: () => void command("G"),
+    regenerate: () => void command("R"),
+    clearTypes: () => void command("C"),
+    toggleTypes: () => void command("S"),
+    chooseBrush,
+  };
+
+  useCommands(
+    () =>
+      active
+        ? mapCommands(
+            {
+              readonly,
+              hasOrigin: !!origin,
+              showChanges: viewSet.showChanges,
+              hasPath: !!path,
+              neighbours:
+                path && view
+                  ? SIDE_WORDS.flatMap(([side, word]) => {
+                      const to = tilePath(path, view, side);
+                      return to ? [[word, to] as [string, string]] : [];
+                    })
+                  : [],
+              hasSelection: !!selection,
+              hasClipboard: !!clipboard,
+              hasDestination: !!destination.value,
+              hasWayBack: !!destination.value?.back,
+              typesInUse,
+              objects: library.objects,
+              builtins,
+              arches: Object.keys(index?.arches ?? {}),
+            },
+            actions,
+          )
+        : [],
     (q) => {
       const t = typedTile(q);
       if (!active || !t || !view) return [];
@@ -3280,13 +3093,7 @@
             oncopy={copySelection}
             onpaste={pasteClip}
             onpastetiled={pasteTiledClip}
-            onreselect={(how) =>
-              changeSelection((r, w, h) =>
-                how === "invert"
-                  ? invertSelection(r, w, h)
-                  : r &&
-                    (how === "grow" ? growSelection : shrinkSelection)(r, w, h),
-              )}
+            onreselect={reselect}
             ondelete={deleteSelection}
             onturn={turnSelection}
             onsaveprefab={savePrefab}

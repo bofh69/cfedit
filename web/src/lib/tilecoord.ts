@@ -2,7 +2,7 @@
 // tile is: on this map, on another one, or nowhere to show.
 
 import type { ArchIndex, MapView, ObjectView } from "./api";
-import { EXIT, exitOf, objectType, TELEPORTER } from "./exits";
+import { EXIT, exitOf, objectType, TELEPORTER, type Exit } from "./exits";
 
 export interface Tile {
   x: number;
@@ -75,18 +75,7 @@ export function locateTile(
     ctx.map,
   );
   if (!exit) return hereOr(t);
-  if (exit.kind === "here") return hereOr({ x: exit.x, y: exit.y });
-  const open = ctx.open;
-  if (!open) return "Maps cannot be opened from here.";
-  if (exit.kind === "map") {
-    const at = exit.x !== undefined ? { x: exit.x, y: exit.y ?? 0 } : undefined;
-    return () => open(exit.path, at);
-  }
-  if (exit.kind === "random")
-    return exit.final
-      ? () => open(exit.final!)
-      : "It leads to a random map, made when a player goes there.";
-  return `It leads to ${exit.target}, which is not one of the maps here.`;
+  return followExit(exit, ctx);
 }
 
 /**
@@ -114,4 +103,31 @@ export function pickMap(
   if (exit.kind === "random")
     return "It leads to a random map, made when a player goes there.";
   return `It leads to ${exit.target}, which is not one of the maps here.`;
+}
+
+/**
+ * What following an exit does: selects its tile on this map, opens the map
+ * it leads to there (or a random map's last map), or why it cannot.
+ */
+export function followExit(
+  exit: Exit,
+  ctx: {
+    map: MapView;
+    here: (t: Tile) => void;
+    open?: (path: string, t?: Tile) => void;
+  },
+): Locate {
+  if (exit.kind === "here") {
+    const t = { x: exit.x, y: exit.y };
+    return onMap(t, ctx.map) ? () => ctx.here(t) : "It is off the map.";
+  }
+  if (exit.kind === "elsewhere")
+    return `It leads to ${exit.target}, which is not one of the maps here.`;
+  if (exit.kind === "random" && !exit.final)
+    return "It leads to a random map, made when a player goes there.";
+  const open = ctx.open;
+  if (!open) return "Maps cannot be opened from here.";
+  if (exit.kind === "random") return () => open(exit.final!);
+  const at = exit.x !== undefined ? { x: exit.x, y: exit.y ?? 0 } : undefined;
+  return () => open(exit.path, at);
 }
