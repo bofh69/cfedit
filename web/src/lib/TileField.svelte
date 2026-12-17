@@ -1,6 +1,7 @@
 <script lang="ts">
   // A tile coordinate as one field, `x, y`, with a button that shows the
-  // tile: selects it on the map, or opens the map it is on.
+  // tile: selects it on the map, or opens the map it is on. Another button
+  // can pick the tile by pointing at it on a map.
   import IconButton from "./IconButton.svelte";
   import {
     formatTile,
@@ -18,6 +19,7 @@
     range = INT16,
     placeholder = "x, y",
     locate,
+    pick,
     onset,
     onerror,
   }: {
@@ -31,6 +33,8 @@
     placeholder?: string;
     /** What the button does, or why it does nothing; no button without it. */
     locate?: Locate;
+    /** Picks the tile on a map, or why it cannot; no button without it. */
+    pick?: Locate;
     /** The typed tile, or null when the field was emptied. */
     onset: (t: Tile | null) => void;
     /** Why the typed text was refused. */
@@ -65,6 +69,17 @@
       tip="end"
       flat
       onclick={() => typeof locate === "function" && locate()}
+    />
+  {/if}
+  {#if pick !== undefined && !readonly}
+    <IconButton
+      icon="pick"
+      label={`Pick the ${name} on the map`}
+      hint={typeof pick === "string" ? pick : undefined}
+      disabled={typeof pick === "string"}
+      tip="end"
+      flat
+      onclick={() => typeof pick === "function" && pick()}
     />
   {/if}
 </span>

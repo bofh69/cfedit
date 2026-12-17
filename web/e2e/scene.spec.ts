@@ -37,12 +37,9 @@ test("a scene file is shown and edited as settings and commands", async ({
   await expect(dance.getByLabel("Command 2", { exact: true })).toHaveValue(
     "moveto",
   );
-  await expect(dance.getByLabel("x of row 2")).toHaveValue("2");
-  // The chest is in the hall, so the actor walks there.
-  await expect(dance.getByRole("link", { name: "tile" })).toHaveAttribute(
-    "href",
-    `#file=${encodeURIComponent("maps/test/hall")}&x=2&y=1`,
-  );
+  await expect(
+    dance.getByRole("textbox", { name: "Destination of row 2" }),
+  ).toHaveValue("2, 1");
   await expect(
     dance.getByText(
       "The server does not know the command “spin”: the scene ends here.",
@@ -51,6 +48,14 @@ test("a scene file is shown and edited as settings and commands", async ({
   await expect(
     page.getByRole("group", { name: "Timeline of Dance: 1 s" }),
   ).toBeVisible();
+
+  // The chest is in the hall, so the actor walks there.
+  await dance
+    .getByRole("button", { name: "Show the destination of row 2" })
+    .click();
+  await expect(page).toHaveURL(
+    new RegExp(`#file=${encodeURIComponent("maps/test/hall")}&x=2&y=1$`),
+  );
 
   // Edit a copy (as a new file, so reruns do not meet an old copy).
   const original = await (
@@ -81,6 +86,48 @@ test("a scene file is shown and edited as settings and commands", async ({
     page.getByRole("group", { name: "Timeline of Dance: 4 s" }),
   ).toBeVisible();
 
+  // Nothing starts this new file, so where its moveto walks is not known;
+  // a teleport names its map, where the tile is picked: by a click, then
+  // with the keys.
+  const pick = dance.getByRole("button", {
+    name: "Pick the destination of row 3 on the map",
+  });
+  await expect(pick).toBeDisabled();
+  await dance.getByLabel("Command 3", { exact: true }).selectOption("teleport");
+  await dance.getByLabel("Map of row 3").fill("/test/hall");
+  await dance.getByLabel("Map of row 3").press("Tab");
+  await dance
+    .getByRole("button", { name: "Pick the destination of row 3 on the map" })
+    .click();
+  const picker = page.getByRole("dialog", {
+    name: "Pick the destination of row 3 on maps/test/hall",
+  });
+  const map = picker.getByRole("application", {
+    name: /^Map maps\/test\/hall/,
+  });
+  await expect(map).toBeVisible();
+  const box = (await picker.locator(".scroll .area").boundingBox())!;
+  const size = box.width / 4;
+  await page.mouse.click(box.x + 3.5 * size, box.y + 2.5 * size);
+  await expect(picker).toBeHidden();
+  await expect(
+    dance.getByRole("textbox", { name: "Destination of row 3" }),
+  ).toHaveValue("3, 2");
+  await expect(
+    dance.getByRole("textbox", { name: "Destination of row 3" }),
+  ).toBeFocused();
+  await dance
+    .getByRole("button", { name: "Pick the destination of row 3 on the map" })
+    .click();
+  await expect(map).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(picker.getByText("Tile 3, 1", { exact: true })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(picker).toBeHidden();
+  await expect(
+    dance.getByRole("textbox", { name: "Destination of row 3" }),
+  ).toHaveValue("3, 1");
+
   await page.keyboard.press("Control+s");
   await expect(page.getByText("All changes saved")).toBeVisible();
   const saved = await (
@@ -91,7 +138,7 @@ test("a scene file is shown and edited as settings and commands", async ({
       .replace("animation= Dance\n", "animation= Dance\nparalyzed= no\n")
       .replace(
         "0 say Watch this!\n1 moveto 2 1\n1 spin\n",
-        "0 say Watch this!\n1 notice Clap along!\n3 moveto 2 1\n",
+        "0 say Watch this!\n1 notice Clap along!\n3 teleport 3 1 /test/hall\n",
       ),
   );
 });

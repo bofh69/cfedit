@@ -7,6 +7,9 @@
   import { tick } from "svelte";
   import { animRefs, type AnimRef, type ArchIndex } from "./api";
   import ScenePlayer from "./ScenePlayer.svelte";
+  import TileField from "./TileField.svelte";
+  import TilePicker from "./TilePicker.svelte";
+  import type { Tile } from "./tilecoord";
   import {
     AnimFile,
     animProblems,
@@ -94,6 +97,8 @@
       blocks[0] ??
       null,
   );
+
+  let picker: TilePicker | undefined = $state();
 
   // ── Playing a scene on its map ───────────────────────────────────
   let playDialog: HTMLDialogElement | undefined = $state();
@@ -279,10 +284,31 @@
         : { kind: "file", path: r.file },
     );
   }
-  const tileHref = (map: string, x: string, y: string) =>
-    /^\d+$/.test(x) && /^\d+$/.test(y)
-      ? formatRoute({ kind: "file", path: map, tile: { x: +x, y: +y } })
+  /** The tile of a `moveto` or `teleport`, when both numbers are there. */
+  const tileOf = (w: string[]): Tile | null =>
+    /^\d+$/.test(w[0]!) && /^\d+$/.test(w[1]!)
+      ? { x: +w[0]!, y: +w[1]! }
       : null;
+
+  /**
+   * The map a `moveto` (on the map of what starts the scene) or a
+   * `teleport` (to the map it names) goes to; or why it is not known.
+   */
+  function mapOf(
+    kind: ParamKind,
+    teleportTo: string | undefined,
+  ): { path: string } | string {
+    if (kind === "teleport") {
+      if (!teleportTo) return "Give the map first.";
+      if (!teleportTo.startsWith("/"))
+        return "The map must be a path from the top of the maps, such as /world/world_105_115.";
+      return { path: `maps${teleportTo}` };
+    }
+    if (actorMap) return { path: actorMap };
+    return starters.some((r) => r.kind === "map")
+      ? "Map events on more than one map start this scene, so which map it walks on is not known."
+      : "No map event starts this scene, so which map it walks on is not known.";
+  }
 
   const GROUP_COLOUR: Record<CommandInfo["group"], string> = {
     move: "#2e86c1",
@@ -695,23 +721,58 @@
                 />
               {:else if c.params === "xy" || c.params === "teleport"}
                 {@const w = words(r.params, c.params === "xy" ? 2 : 3)}
-                {#each ["x", "y"] as axis, j (axis)}
-                  <label class="field">
-                    <span class="label">{axis}</span>
-                    <input
-                      class="num"
-                      value={w[j]}
-                      inputmode="numeric"
-                      aria-label={`${axis} of row ${k + 1}`}
-                      {readonly}
-                      onchange={(e) => {
-                        const n = [...w];
-                        n[j] = e.currentTarget.value.trim();
-                        setRow(r.line, r.time, c.name, n.join(" "));
-                      }}
-                    />
-                  </label>
-                {/each}
+                {@const on = mapOf(c.params, w[2])}
+                <span class="tile">
+                  <TileField
+                    value={tileOf(w)}
+                    label={`Destination of row ${k + 1}`}
+                    about={c.params === "xy"
+                      ? `Where the actor walks to${actorMap ? `, on ${actorMap}` : ""}`
+                      : "Where the actor is teleported to, on the map after it"}
+                    placeholder="x, y"
+                    range={[0, 32767]}
+                    {readonly}
+                    locate={typeof on === "string"
+                      ? on
+                      : () => {
+                          location.hash = formatRoute({
+                            kind: "file",
+                            path: on.path,
+                            tile: tileOf(w) ?? undefined,
+                          });
+                        }}
+                    pick={typeof on === "string"
+                      ? on
+                      : () =>
+                          picker?.open({
+                            path: on.path,
+                            value: tileOf(w),
+                            label: `Destination of row ${k + 1}`,
+                            onpick: (t) => {
+                              setRow(
+                                r.line,
+                                r.time,
+                                c.name,
+                                [t.x, t.y, ...w.slice(2)].join(" "),
+                              );
+                              void refocus(`Destination of row ${k + 1}`);
+                            },
+                          })}
+                    onset={(t) => {
+                      if (!t) {
+                        error = `A ${c.name} needs a tile to go to.`;
+                        return;
+                      }
+                      setRow(
+                        r.line,
+                        r.time,
+                        c.name,
+                        [t.x, t.y, ...w.slice(2)].join(" "),
+                      );
+                    }}
+                    onerror={(m) => (error = m)}
+                  />
+                </span>
                 {#if c.params === "teleport"}
                   <input
                     class="grow"
@@ -727,15 +788,6 @@
                         `${w[0]} ${w[1]} ${e.currentTarget.value.trim()}`,
                       )}
                   />
-                  {#if w[2]?.startsWith("/")}
-                    {@const h = tileHref(`maps${w[2]}`, w[0]!, w[1]!)}
-                    {#if h}<a class="small" href={h}>go</a>{/if}
-                  {/if}
-                {:else if actorMap}
-                  {@const h = tileHref(actorMap, w[0]!, w[1]!)}
-                  {#if h}<a class="small" href={h} title={`On ${actorMap}`}>
-                      tile
-                    </a>{/if}
                 {/if}
               {:else if c.params === "bool"}
                 <select
@@ -858,6 +910,8 @@
     </p>
   {/if}
 </div>
+
+<TilePicker bind:this={picker} {index} />
 
 <dialog
   bind:this={playDialog}
@@ -1073,6 +1127,9 @@
   }
   input.num {
     width: 4em;
+  }
+  .tile {
+    width: 9em;
   }
   textarea.text {
     flex-basis: 100%;

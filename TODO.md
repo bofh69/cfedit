@@ -6,7 +6,7 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
 In this order, cheapest first:
 
-- [ ] In the CFAnim scene editor, pick a `moveto` or `teleport`
+- [x] In the CFAnim scene editor, pick a `moveto` or `teleport`
       destination by pointing at a tile on the map instead of typing
       x and y (for `teleport`, after choosing the map; for `moveto`, on
       the map that calls the scene, from the `/anim-refs` index).
