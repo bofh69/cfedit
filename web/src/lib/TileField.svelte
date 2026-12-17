@@ -76,7 +76,9 @@
     gap: 2px;
   }
   input {
+    /* No width of its own, so a table cell can be as narrow as it needs. */
     flex: 1;
-    min-width: 0;
+    width: 0;
+    min-width: 4em;
   }
 </style>

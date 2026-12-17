@@ -66,10 +66,15 @@
     x: Number(header(f.key)) || 0,
     y: Number(header(f.yKey!)) || 0,
   });
-  /** Fields of a group to show: all when editing, the set ones when not. */
+  /** Fields of a group to show: all when editing, the set ones when not
+   * (and the difficulty, which the suggestion under it is about). */
   const shownOf = (fields: HeaderField[]) =>
-    readonly ? fields.filter(hasField) : fields;
+    readonly
+      ? fields.filter((f) => hasField(f) || f.key === "difficulty")
+      : fields;
   const others = $derived(otherKeys(view.header));
+  const uid = $props.id();
+  const hintId = `diffhint-${uid}`;
   const isOn = (key: string) => has(key) && header(key).trim() !== "0";
 
   const errorFor = (o: MapObject, key: string) =>
@@ -118,6 +123,7 @@
                 value={header(f.key)}
                 {readonly}
                 aria-label={`Map ${f.key}`}
+                aria-describedby={f.key === "difficulty" ? hintId : undefined}
                 title={f.about}
                 inputmode={f.kind === "text" ? undefined : "decimal"}
                 onchange={(e) => onsetheader(f.key, e.currentTarget.value)}
@@ -125,13 +131,19 @@
             {/if}
           </td>
         </tr>
+        {#if f.key === "difficulty"}
+          <!-- The suggestion is about the field, so it stays under it. -->
+          <tr>
+            <td colspan="2">{@render diffhint()}</td>
+          </tr>
+        {/if}
       {/each}
     </tbody>
   </table>
 {/snippet}
 
 {#snippet diffhint()}
-  <p class="diffhint">
+  <p class="diffhint" id={hintId}>
     {#if hint.exp === 0}
       No monsters to suggest a difficulty from.
     {:else}
@@ -167,9 +179,6 @@
           {#if group.title !== "Map"}<h4>{group.title}</h4>{/if}
           {@render table(fields)}
         {/if}
-      {/if}
-      {#if group.title === "Map"}
-        {@render diffhint()}
       {/if}
     {/each}
     {#if others.length}

@@ -23,6 +23,17 @@ test("the editor sets any map property and refuses what cannot be kept", async (
   ).toBeVisible();
   await showPaneTab(page, "Map properties");
 
+  // The suggested difficulty is under the difficulty field, and describes it.
+  await expect(
+    page.getByRole("textbox", { name: "Map difficulty" }),
+  ).toHaveAccessibleDescription("No monsters to suggest a difficulty from.");
+  const rows = page.locator(".mapprops tr");
+  const at = async (text: RegExp) =>
+    (await rows.allInnerTexts()).findIndex((t) => text.test(t));
+  expect(await at(/No monsters to suggest/)).toBe(
+    (await at(/^Difficulty/)) + 1,
+  );
+
   const darkness = page.getByRole("textbox", { name: "Map darkness" });
   await darkness.fill("300");
   await darkness.press("Enter");
