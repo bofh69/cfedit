@@ -39,7 +39,7 @@ the object editor and map properties.
 
 ## Code quality
 
-- [ ] Split `MapEditor.svelte` further.
+- [x] Split `MapEditor.svelte` further.
 - [ ] Use `UndoHistory` (`history.svelte.ts`, so far only in the map
       editor) for the copy editor's form undo and the group dialog, which
       each keep their own undo and redo lists, and share their
