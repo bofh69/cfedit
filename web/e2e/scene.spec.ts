@@ -182,3 +182,45 @@ test("a scene plays on the map it runs on", async ({ page }) => {
   await dialog.getByRole("button", { name: "Close" }).click();
   await expect(dialog).toBeHidden();
 });
+
+test("the form's edits are undone and redone", async ({ page }, info) => {
+  const original = await (
+    await page.request.get("/api/v1/content/maps/test/dance.animation")
+  ).text();
+  const res = await page.request.post("/api/v1/copies", {
+    data: {
+      path: `maps/test/e2e-undo-${info.project.name}-${Date.now()}.animation`,
+      new: true,
+      content: original,
+    },
+  });
+  expect(res.status()).toBe(201);
+  const id = ((await res.json()) as { id: number }).id;
+  await page.goto(`/#copy=${id}`);
+  const dance = page.getByRole("region", { name: "Scene Dance" });
+  const delay = dance.getByLabel("Delay of row 2");
+  await expect(delay).toHaveValue("1");
+  await delay.fill("3");
+  await delay.press("Tab");
+  await expect(delay).toHaveValue("3");
+
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  const redo = page.getByRole("button", { name: "Redo", exact: true });
+  await expect(redo).toBeDisabled();
+  await undo.click();
+  await expect(delay).toHaveValue("1");
+  await expect(undo).toBeDisabled();
+  await redo.click();
+  await expect(delay).toHaveValue("3");
+  // The keys work outside the fields (in a field they undo its typing).
+  await page.getByRole("heading", { name: "Settings" }).click();
+  await page.keyboard.press("Control+z");
+  await expect(delay).toHaveValue("1");
+  await page.keyboard.press("Control+Shift+z");
+  await expect(delay).toHaveValue("3");
+  await page.keyboard.press("Control+z");
+  await page.keyboard.press("Control+y");
+  await expect(delay).toHaveValue("3");
+
+  await page.request.delete(`/api/v1/copies/${id}`);
+});

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { UndoHistory } from "../src/lib/history.svelte";
+import { UndoHistory, undoKey } from "../src/lib/history.svelte";
 
 describe("undo history", () => {
   it("undoes and redoes, swapping in the current state", () => {
@@ -49,5 +49,36 @@ describe("undo history", () => {
     h.record(step);
     h.undo((s) => s);
     expect(h.redo((s) => s)).toBe(step);
+  });
+});
+
+describe("undo keys", () => {
+  const press = (
+    key: string,
+    mods: { ctrl?: boolean; shift?: boolean; meta?: boolean } = {},
+  ) =>
+    undoKey({
+      key,
+      ctrlKey: !!mods.ctrl,
+      metaKey: !!mods.meta,
+      shiftKey: !!mods.shift,
+    });
+
+  it("reads Ctrl+Z as undo, and Ctrl+Y and Ctrl+Shift+Z as redo", () => {
+    expect(press("z", { ctrl: true })).toBe("undo");
+    expect(press("z", { meta: true })).toBe("undo");
+    expect(press("Z", { ctrl: true, shift: true })).toBe("redo");
+    expect(press("y", { ctrl: true })).toBe("redo");
+    expect(press("z")).toBeNull();
+    expect(press("x", { ctrl: true })).toBeNull();
+  });
+
+  it("forgets every step when cleared", () => {
+    const h = new UndoHistory<number>();
+    h.record(1);
+    h.undo(() => 2);
+    h.clear();
+    expect(h.canUndo).toBe(false);
+    expect(h.canRedo).toBe(false);
   });
 });

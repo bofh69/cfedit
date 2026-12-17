@@ -3,6 +3,7 @@
   // sharing of a prefab, palette or example, in a dialog.
   import type { ArchIndex } from "./api";
   import IconButton from "./IconButton.svelte";
+  import { UndoHistory, undoKey } from "./history.svelte";
   import { inField, keepFocus, settle, tableKeys } from "./keys";
   import { archThumb } from "./brush";
   import {
@@ -146,8 +147,7 @@
   // (typing a name) make one step.
   const snapshot = () =>
     JSON.stringify({ name, shared, random, shape, joinsText, content });
-  let past = $state.raw<string[]>([]);
-  let future = $state.raw<string[]>([]);
+  const history = new UndoHistory<string>();
   let current = "";
   let lastChange = 0;
   let restoring = false;
@@ -162,10 +162,9 @@
     if (restoring) restoring = false;
     else {
       const t = Date.now();
-      if (t - lastChange > 700 || past.length === 0)
-        past = [...past.slice(-199), current];
+      if (t - lastChange > 700 || !history.canUndo) history.record(current);
+      else history.dropRedo();
       lastChange = t;
-      future = [];
     }
     current = now;
   });
@@ -194,41 +193,24 @@
   /** Whether closing without saving may go ahead: no changes, or confirmed. */
   function mayDiscard(): boolean {
     return (
-      past.length === 0 ||
+      !history.canUndo ||
       confirm(`Discard your changes to “${editing.name || "this"}”?`)
     );
   }
 
-  function undoStep() {
-    const prev = past.at(-1);
-    if (prev === undefined) return;
-    future = [...future, current];
-    past = past.slice(0, -1);
-    apply(prev);
-  }
-
-  function redoStep() {
-    const next = future.at(-1);
-    if (next === undefined) return;
-    past = [...past, current];
-    future = future.slice(0, -1);
-    apply(next);
+  /** Undoes (or redoes) the last change in the dialog. */
+  function step(how: "undo" | "redo") {
+    const to = history[how](() => current);
+    if (to !== undefined) apply(to);
   }
 
   function onkeydown(e: KeyboardEvent) {
-    if (!(e.ctrlKey || e.metaKey)) return;
+    const how = undoKey(e);
     // Text fields keep their own undo while typing in them.
-    if (inField(e)) return;
-    const key = e.key.toLowerCase();
-    if (key === "z" && !e.shiftKey) {
-      e.preventDefault();
-      e.stopPropagation();
-      undoStep();
-    } else if ((key === "z" && e.shiftKey) || key === "y") {
-      e.preventDefault();
-      e.stopPropagation();
-      redoStep();
-    }
+    if (!how || inField(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    step(how);
   }
   let dialog: HTMLDialogElement | undefined = $state();
 
@@ -670,16 +652,16 @@
         label="Undo"
         shortcut="Ctrl+Z"
         hint="Undo the last change in this dialog"
-        disabled={past.length === 0}
-        onclick={undoStep}
+        disabled={!history.canUndo}
+        onclick={() => step("undo")}
       />
       <IconButton
         icon="redo"
         label="Redo"
         shortcut="Ctrl+Y"
         hint="Redo what was undone"
-        disabled={future.length === 0}
-        onclick={redoStep}
+        disabled={!history.canRedo}
+        onclick={() => step("redo")}
       />
       <span class="grow"></span>
       <button

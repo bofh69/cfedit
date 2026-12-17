@@ -47,6 +47,7 @@
   import { keepView } from "./mapview.svelte";
   import { isPng, pngSize } from "./newfile";
   import { inDialog, inField, listKeys, shownElement, tableKeys } from "./keys";
+  import { UndoHistory, undoKey } from "./history.svelte";
 
   let {
     id,
@@ -275,8 +276,7 @@
     }
     // Undo in the forms goes on across saves and restores of one copy.
     if (loadedId !== want) {
-      formUndo = [];
-      formRedo = [];
+      formHistory.clear();
     }
     loadedId = want;
     void refreshReport();
@@ -569,8 +569,7 @@
 
   // ── Undo for the arch and face forms ─────────────────────────────
   // Each change a form makes is a step; the map editor keeps its own.
-  let formUndo = $state.raw<string[]>([]);
-  let formRedo = $state.raw<string[]>([]);
+  const formHistory = new UndoHistory<string>();
   const formShown = $derived(
     formKind !== null &&
       !isMap &&
@@ -581,25 +580,14 @@
 
   function formChange(t: string) {
     if (t === text) return;
-    formUndo = [...formUndo.slice(-199), text];
-    formRedo = [];
+    formHistory.record(text);
     text = t;
   }
 
-  function formUndoStep() {
-    const prev = formUndo.at(-1);
-    if (prev === undefined) return;
-    formRedo = [...formRedo, text];
-    formUndo = formUndo.slice(0, -1);
-    text = prev;
-  }
-
-  function formRedoStep() {
-    const next = formRedo.at(-1);
-    if (next === undefined) return;
-    formUndo = [...formUndo, text];
-    formRedo = formRedo.slice(0, -1);
-    text = next;
+  /** Undoes (or redoes) the last change made in the form. */
+  function formStep(how: "undo" | "redo") {
+    const to = formHistory[how](() => text);
+    if (to !== undefined) text = to;
   }
 
   useShortcuts(() => [
@@ -705,13 +693,10 @@
     // Fields keep their own undo while typing in them.
     if (!formShown || !mod || e.defaultPrevented || inField(e) || inDialog(e))
       return;
-    const key = e.key.toLowerCase();
-    if (key === "z" && !e.shiftKey) {
+    const how = undoKey(e);
+    if (how) {
       e.preventDefault();
-      formUndoStep();
-    } else if ((key === "z" && e.shiftKey) || key === "y") {
-      e.preventDefault();
-      formRedoStep();
+      formStep(how);
     }
   }
 </script>
@@ -965,16 +950,16 @@
           label="Undo"
           shortcut="Ctrl+Z"
           hint="Undo the last change made in the form"
-          disabled={formUndo.length === 0}
-          onclick={formUndoStep}
+          disabled={!formHistory.canUndo}
+          onclick={() => formStep("undo")}
         />
         <IconButton
           icon="redo"
           label="Redo"
           shortcut="Ctrl+Y"
           hint="Redo what was undone"
-          disabled={formRedo.length === 0}
-          onclick={formRedoStep}
+          disabled={!formHistory.canRedo}
+          onclick={() => formStep("redo")}
         />
       {/if}
       {@render copyTools()}

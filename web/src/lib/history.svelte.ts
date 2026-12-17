@@ -1,6 +1,21 @@
 // Undo and redo lists for an editor. The editor decides what a step is
 // (usually the state to go back to); this keeps the two lists, bounded,
-// and reactive so the Undo and Redo buttons follow them.
+// and reactive so the Undo and Redo buttons follow them. `undoKey` reads
+// the keys every editor undoes and redoes with.
+
+/**
+ * Ctrl+Z undoes (Cmd+Z on a Mac); Ctrl+Y and Ctrl+Shift+Z redo. Null for
+ * any other key.
+ */
+export function undoKey(
+  e: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "shiftKey">,
+): "undo" | "redo" | null {
+  if (!(e.ctrlKey || e.metaKey)) return null;
+  const key = e.key.toLowerCase();
+  if (key === "z") return e.shiftKey ? "redo" : "undo";
+  if (key === "y") return "redo";
+  return null;
+}
 
 export class UndoHistory<T> {
   #undo = $state.raw<T[]>([]);
@@ -35,6 +50,12 @@ export class UndoHistory<T> {
   /** Records a step to undo after a new edit; what could be redone is gone. */
   record(step: T): void {
     this.#undo = [...this.#undo.slice(-(this.limit - 1)), step];
+    this.#redo = [];
+  }
+
+  /** Forgets every step, as when another file is loaded. */
+  clear(): void {
+    this.#undo = [];
     this.#redo = [];
   }
 

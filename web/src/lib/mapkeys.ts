@@ -2,6 +2,7 @@
 // apart from doing it, so the rules can be read (and tested) in one place.
 // The editor carries the actions out.
 
+import { undoKey } from "./history.svelte";
 import { TOOLS, type Tool } from "./maptools";
 import type { ShortcutGroup } from "./shortcuts.svelte";
 
@@ -97,8 +98,8 @@ export function mapKeyAction(e: KeyPress, c: KeyContext): MapKeyAction | null {
   if (e.defaultPrevented || c.inField || c.inDialog) return null;
 
   const key = e.key.toLowerCase();
-  if (mod && key === "z") return { kind: e.shiftKey ? "redo" : "undo" };
-  if (mod && key === "y") return { kind: "redo" };
+  const undo = undoKey(e);
+  if (undo) return { kind: undo };
   if (mod && (key === "c" || key === "x" || key === "v")) {
     // Copying works on an old version too, to bring objects back.
     if (c.readonly && key !== "c") return null;
