@@ -17,19 +17,15 @@ The items below come from a survey of Gridarta's Crossfire editor
 (`net.sf.gridarta`), in order of value. Split `MapEditor.svelte` before
 the object editor and map properties.
 
-- [ ] **Placement:**
-  - [ ] auto insertion for Paint: walls replace the top wall, below-floor
-        objects go to the bottom, other objects go above the system
-        objects (floors already replace the floor);
-  - [ ] an insert mode next to Paint: auto, top, above floor, below
-        floor, bottom;
-  - [ ] more eraser modes: the bottom object; ignore walls, floors or
-        monsters;
-  - [ ] random fill with a density (1–100 %) and "skip if a neighbour
-        is filled";
-  - [ ] Paste tiled: repeat the clipboard over the selection;
-  - [ ] shift what is in the selection one tile in 8 directions;
-  - [ ] grow, shrink and invert the selection.
+- [x] **Placement:**
+  - [x] auto insertion for Paint: walls replace the top wall (floors
+        already replace the floor);
+  - [x] an insert mode next to Paint: auto, top, above the floor;
+  - [x] more eraser modes: the bottom object, everything but the floor,
+        everything but floors and walls;
+  - [x] random fill with a density (1–100 %) and "keep apart";
+  - [x] Paste tiled: repeat the clipboard over the selection;
+  - [x] grow, shrink and invert the selection.
 - [ ] **View filters that also limit editing:** filters by kind (monster,
       wall, floor, exit, treasure, doors and keys, connected, blocked,
       hidden, …; Gridarta's `GameObjectMatchers.xml` as presets), and

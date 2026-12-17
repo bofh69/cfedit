@@ -1,6 +1,6 @@
 // The map editor's tools and their settings, as the toolbar offers them.
 
-import type { EraseMode } from "./editor";
+import type { EraseMode, InsertMode } from "./editor";
 import { LAYERS, LAYER_NAMES } from "./faces";
 
 export type Tool =
@@ -75,10 +75,20 @@ export const TOOLS: { id: Tool; label: string; key: string; hint: string }[] = [
 /** How many tiles across Paint and Erase can work on at once. */
 export const BRUSH_SIZES = [1, 2, 3, 4, 5, 7, 9];
 
+/** Where Paint puts an arch on a tile, with how the toolbar says it. */
+export const INSERT_MODES: [InsertMode, string][] = [
+  ["auto", "Auto: floors and walls replace their own kind"],
+  ["top", "On top"],
+  ["abovefloor", "Just above the floor"],
+];
+
 /** What Erase can remove from a tile, with how the toolbar says it. */
 export const ERASE_MODES: [EraseMode, string][] = [
   ["top", "The top object"],
+  ["bottom", "The bottom object"],
   ["tile", "Everything on the tile"],
+  ["notfloor", "Everything but the floor"],
+  ["notfloorwall", "Everything but floors and walls"],
   ...LAYERS.map((l): [EraseMode, string] => [l, `Only ${LAYER_NAMES[l]}`]),
 ];
 

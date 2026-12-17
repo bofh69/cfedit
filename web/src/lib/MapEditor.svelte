@@ -103,6 +103,7 @@
     sameRect,
     shiftRect,
     wandSelect,
+    type InsertMode,
     addInto,
     moveInto,
     moveOut,
@@ -185,6 +186,12 @@
     type Tool,
     type WandMode,
   } from "./maptools";
+  import {
+    growSelection,
+    invertSelection,
+    pasteTiled,
+    shrinkSelection,
+  } from "./selectops";
   import MapToolbar from "./MapToolbar.svelte";
   import { mapKeyAction, mapShortcuts, type MapKeyAction } from "./mapkeys";
   import { loadStringList, saveStringList } from "./storage";
@@ -248,6 +255,12 @@
    * floor layer and the wand only at what it matches.
    */
   let stopAtWalls = $state(true);
+  /** Where Paint puts an arch that is not a floor (see `InsertMode`). */
+  let insertMode = $state<InsertMode>("auto");
+  /** The share of a fill's tiles that are filled, 1 to 100. */
+  let fillDensity = $state(100);
+  /** Whether no two tiles of a fill are next to each other. */
+  let fillApart = $state(false);
   let brush = $state<Brush | null>(null);
   let wandMode = $state<WandMode>("arch");
   let wandContiguous = $state(true);
@@ -1515,11 +1528,11 @@
     if (b.kind === "content") {
       overlay.paint([{ x, y }], b.id);
     } else if (b.kind === "arch") {
-      doc = paint(doc, b.arch, x, y, index);
+      doc = paint(doc, b.arch, x, y, index, insertMode);
     } else if (b.kind === "random") {
       const g = randomOf(b);
       const a = g && pickRandom(g, strokeRandom);
-      if (a) doc = paint(doc, a, x, y, index);
+      if (a) doc = paint(doc, a, x, y, index, insertMode);
       else if (first) notice = "That random group has no arches.";
     } else if (b.kind === "shape") {
       const g = shapeOf(b);
@@ -1617,7 +1630,7 @@
                 const g = randomGroup(inside.random);
                 return g && pickRandom(g, strokeRandom);
               })();
-        if (a) doc = paint(doc, a, t.x, t.y, index);
+        if (a) doc = paint(doc, a, t.x, t.y, index, insertMode);
       }
     };
     if (!brush) {
@@ -1808,6 +1821,14 @@
     const floors = arches.filter((a) => index?.arches[a]?.is_floor).length;
     if (arches.length && floors === arches.length) fillLayer = "floor";
     else if (arches.length && floors === 0) fillLayer = "top";
+    // Density and keep apart pick only some of the area's tiles.
+    const density = Number.isFinite(fillDensity)
+      ? Math.min(100, Math.max(1, Math.round(fillDensity)))
+      : 100;
+    const scatter =
+      density < 100 || fillApart
+        ? { density: density / 100, apart: fillApart, random: rng(Date.now()) }
+        : undefined;
     const r = floodFill(
       doc,
       what,
@@ -1819,6 +1840,7 @@
       fillLayer,
       stopAtWalls,
       inside,
+      scatter,
     );
     // Filled under something that hides it, like the black `blocked`
     // squares round a map: say so, or it looks as if nothing happened.
@@ -2207,6 +2229,35 @@
         notice = `Pasted; ${r.skipped} object(s) fell outside the map and were left out.`;
       else flash(`Pasted ${clip.objects.length} object(s).`);
     }
+  }
+
+  /** Pastes the clipboard over the selection, again and again. */
+  function pasteTiledClip() {
+    if (!doc || !view || !clipboard || !selection) return;
+    const clip = clipboard;
+    const sel = selection;
+    const { width, height } = view;
+    let pasted = 0;
+    edit("Paste tiled", (d) => {
+      const r = pasteTiled(d, clip, sel, width, height, index);
+      pasted = r.pasted;
+      return r.doc;
+    });
+    flash(
+      pasted
+        ? `Pasted ${pasted} object(s).`
+        : "Nothing pasted: no copy lands on the selection.",
+    );
+  }
+
+  /** Changes the selection only (grow, shrink or invert); not the map. */
+  function changeSelection(
+    change: (r: Rect | null, width: number, height: number) => Rect | null,
+  ) {
+    if (!view) return;
+    selection = change(selection, view.width, view.height);
+    select(null);
+    if (!selection) flash("Nothing is selected now.");
   }
 
   function deleteSelection() {
@@ -2741,6 +2792,22 @@
       if (selection)
         out.push(c("Copy the selection", () => copySelection(false), "Ctrl+C"));
       if (readonly) return out;
+      if (selection)
+        out.push(
+          c("Grow the selection by a tile", () =>
+            changeSelection((r, w, h) => (r ? growSelection(r, w, h) : r)),
+          ),
+          c("Shrink the selection by a tile", () =>
+            changeSelection((r, w, h) => (r ? shrinkSelection(r, w, h) : r)),
+          ),
+        );
+      out.push(
+        c("Invert the selection", () =>
+          changeSelection((r, w, h) => invertSelection(r, w, h)),
+        ),
+      );
+      if (clipboard && selection)
+        out.push(c("Paste tiled over the selection", pasteTiledClip));
       out.push(
         c("Go to the brushes", () => jump("a"), "A"),
         ...TOOLS.map((t) =>
@@ -3059,6 +3126,9 @@
       bind:brushSize
       bind:eraseMode
       bind:fillLayer
+      bind:insertMode
+      bind:fillDensity
+      bind:fillApart
       {brush}
       {brushName}
       brushThumb={arch ? thumb(arch) : null}
@@ -3249,6 +3319,36 @@
               title="Ctrl+V: at the selection, or at the tile under the pointer when nothing is selected"
             >
               Paste
+            </button>
+            <button
+              onclick={pasteTiledClip}
+              disabled={!clipboard}
+              title="Paste the copy again and again to cover the selection"
+            >
+              Paste tiled
+            </button>
+            <button
+              onclick={() =>
+                changeSelection((r, w, h) => (r ? growSelection(r, w, h) : r))}
+              title="Add the tiles next to the selection"
+            >
+              Grow
+            </button>
+            <button
+              onclick={() =>
+                changeSelection((r, w, h) =>
+                  r ? shrinkSelection(r, w, h) : r,
+                )}
+              title="Drop the tiles at the edge of the selection"
+            >
+              Shrink
+            </button>
+            <button
+              onclick={() =>
+                changeSelection((r, w, h) => invertSelection(r, w, h))}
+              title="Select the tiles that are not selected now"
+            >
+              Invert
             </button>
             <button onclick={deleteSelection} title="Delete">Delete</button>
             <button

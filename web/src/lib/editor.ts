@@ -57,8 +57,17 @@ function floorsAt(
 }
 
 /**
- * Places `arch` on a tile. A floor replaces the tile's floor; anything else
- * goes on top, unless the same arch is already the top object.
+ * Where a paint puts a non-floor arch on its tile:
+ * - `auto`: a wall replaces the tile's topmost wall (in its place in the
+ *   file); anything else goes on top.
+ * - `top`: on top of everything.
+ * - `abovefloor`: just above the tile's floors, under everything else.
+ */
+export type InsertMode = "auto" | "top" | "abovefloor";
+
+/**
+ * Places `arch` on a tile. A floor always replaces the tile's floor; for
+ * anything else `mode` says where it goes (see `InsertMode`).
  */
 export function paint(
   doc: MapDocument,
@@ -66,6 +75,7 @@ export function paint(
   x: number,
   y: number,
   index: ArchIndex | null,
+  mode: InsertMode = "auto",
 ): MapDocument {
   const here = objectsAt(doc, x, y);
   if (archIsFloor(arch, index)) {
@@ -76,15 +86,73 @@ export function paint(
     const removed = doc.remove(new Set(here.map((o) => o.id)));
     return removed.add([MapObject.create(arch, x, y, doc.newline), ...others]);
   }
+  if (mode === "auto" && layerOf({ arch, x, y, attrs: [] }, index) === "wall") {
+    // The black `blocked` squares round a map are not walls to replace.
+    const walls = here.filter(
+      (o) => o.arch !== "blocked" && layerOf(o.view, index) === "wall",
+    );
+    const top = walls.at(-1);
+    if (top) {
+      if (top.arch === arch) return doc;
+      // The new wall takes the old one's place in the file, with its id.
+      const lines = MapObject.create(arch, x, y, doc.newline).lines;
+      return doc.replace(new MapObject(lines, top.id));
+    }
+  }
+  if (mode === "abovefloor") return insertAboveFloor(doc, arch, x, y, index);
   if (here.at(-1)?.arch === arch) return doc;
   return doc.add([MapObject.create(arch, x, y, doc.newline)]);
 }
 
 /**
- * What the eraser removes from a tile: the top object, everything on it,
- * or every object in one layer (see `layerOf`).
+ * Inserts `arch` on a tile just above its floors: right after the last
+ * floor in the file, or before the tile's first object when it has none.
+ * Does nothing when the object that would sit right above it is `arch`.
  */
-export type EraseMode = "top" | "tile" | Layer;
+function insertAboveFloor(
+  doc: MapDocument,
+  arch: string,
+  x: number,
+  y: number,
+  index: ArchIndex | null,
+): MapDocument {
+  const items = doc.items;
+  const header = doc.header();
+  // The file positions of the objects on this tile (not the header).
+  const onTile: { at: number; object: MapObject }[] = [];
+  items.forEach((item, at) => {
+    if (
+      typeof item !== "string" &&
+      item !== header &&
+      item.view.x === x &&
+      item.view.y === y
+    )
+      onTile.push({ at, object: item });
+  });
+  const floors = onTile.filter(
+    ({ object }) => index !== null && isFloor(object.view, index),
+  );
+  const last = floors.at(-1);
+  // Where the new object goes in the file, as an index into `items`.
+  const pos = last ? last.at + 1 : (onTile[0]?.at ?? null);
+  if (pos === null) return doc.add([MapObject.create(arch, x, y, doc.newline)]);
+  const above = onTile.find(({ at }) => at >= pos);
+  if (above?.object.arch === arch) return doc;
+  const created = MapObject.create(arch, x, y, doc.newline);
+  if (pos >= items.length) return doc.add([created]);
+  return new MapDocument(
+    [...items.slice(0, pos), created, ...items.slice(pos)],
+    doc.newline,
+  );
+}
+
+/**
+ * What the eraser removes from a tile: the top object, the bottom object,
+ * everything on it, everything but the floor, everything but floors and
+ * walls, or every object in one layer (see `layerOf`).
+ */
+export type EraseMode =
+  "top" | "bottom" | "tile" | "notfloor" | "notfloorwall" | Layer;
 
 /** Removes from a tile what `mode` says: by default the top object. */
 export function erase(
@@ -98,9 +166,18 @@ export function erase(
   const gone =
     mode === "top"
       ? here.slice(-1)
-      : mode === "tile"
-        ? here
-        : here.filter((o) => layerOf(o.view, index) === mode);
+      : mode === "bottom"
+        ? here.slice(0, 1)
+        : mode === "tile"
+          ? here
+          : mode === "notfloor"
+            ? here.filter((o) => layerOf(o.view, index) !== "floor")
+            : mode === "notfloorwall"
+              ? here.filter((o) => {
+                  const layer = layerOf(o.view, index);
+                  return layer !== "floor" && layer !== "wall";
+                })
+              : here.filter((o) => layerOf(o.view, index) === mode);
   if (gone.length === 0) return doc;
   return doc.remove(new Set(gone.map((o) => o.id)));
 }
@@ -224,6 +301,8 @@ export function floodFill(
    * every separate area in it is filled; (x, y) is then not used.
    */
   inside?: Rect,
+  /** Fill only some tiles of the area, see `scatterTiles`. */
+  scatter?: Scatter,
 ): { doc: MapDocument; tiles: number } {
   if (typeof arch === "string") {
     const floorArch = archIsFloor(arch, index);
@@ -270,9 +349,10 @@ export function floodFill(
     }
   } else if (!done(y * width + x))
     for (const a of connected(keyOf, x, y, width, height)) area.add(a);
-  if (area.size === 0) return { doc, tiles: 0 };
+  const kept = scatter ? scatterTiles(area, width, height, scatter) : area;
+  if (kept.size === 0) return { doc, tiles: 0 };
   const remove = new Set<number>();
-  for (const k of area) for (const id of replaced.get(k) ?? []) remove.add(id);
+  for (const k of kept) for (const id of replaced.get(k) ?? []) remove.add(id);
   const create = (k: number): MapObject[] => {
     const a = typeof arch === "string" ? arch : arch();
     return a
@@ -282,19 +362,60 @@ export function floodFill(
   if (layer === "top") {
     // The new objects go on top of what is left on each tile.
     return {
-      doc: doc.remove(remove).add([...area].flatMap(create)),
-      tiles: area.size,
+      doc: doc.remove(remove).add([...kept].flatMap(create)),
+      tiles: kept.size,
     };
   }
   // Floors go first in file order so they stay under existing objects.
   const others = doc
     .objects()
-    .filter((o) => !remove.has(o.id) && area.has(o.view.y * width + o.view.x));
+    .filter((o) => !remove.has(o.id) && kept.has(o.view.y * width + o.view.x));
   for (const o of others) remove.add(o.id);
   return {
-    doc: doc.remove(remove).add([...[...area].flatMap(create), ...others]),
-    tiles: area.size,
+    doc: doc.remove(remove).add([...[...kept].flatMap(create), ...others]),
+    tiles: kept.size,
   };
+}
+
+/** How a fill is scattered over its area (see `floodFill`). */
+export interface Scatter {
+  /** The chance a tile is filled, from 0 (none) to 1 (all). */
+  density: number;
+  /** Whether no two filled tiles may touch, not even diagonally. */
+  apart: boolean;
+  /** Gives numbers from 0 up to, not including, 1. */
+  random: () => number;
+}
+
+/**
+ * The tiles of a fill's area that are kept: in increasing order, each tile
+ * is kept with the chance `density`, and with `apart` only when none of its
+ * eight neighbours was kept already.
+ */
+function scatterTiles(
+  area: ReadonlySet<number>,
+  width: number,
+  height: number,
+  { density, apart, random }: Scatter,
+): Set<number> {
+  const kept = new Set<number>();
+  for (const k of [...area].sort((a, b) => a - b)) {
+    const roll = random();
+    if (roll >= density) continue;
+    const x = k % width;
+    const y = Math.floor(k / width);
+    let touching = false;
+    if (apart)
+      for (let dy = -1; dy <= 1 && !touching; dy++)
+        for (let dx = -1; dx <= 1 && !touching; dx++) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
+          if (kept.has(ny * width + nx)) touching = true;
+        }
+    if (!touching) kept.add(k);
+  }
+  return kept;
 }
 
 /**

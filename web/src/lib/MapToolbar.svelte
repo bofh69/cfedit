@@ -4,11 +4,12 @@
   // one line with the tile pointed at and how to use the tool.
   import type { Snippet } from "svelte";
   import type { Brush } from "./brush";
-  import type { EraseMode, FillLayer } from "./editor";
+  import type { EraseMode, FillLayer, InsertMode } from "./editor";
   import IconButton from "./IconButton.svelte";
   import {
     BRUSH_SIZES,
     ERASE_MODES,
+    INSERT_MODES,
     TOOLS,
     type Tool,
     type WandMode,
@@ -24,6 +25,9 @@
     brushSize = $bindable(),
     eraseMode = $bindable(),
     fillLayer = $bindable(),
+    insertMode = $bindable(),
+    fillDensity = $bindable(),
+    fillApart = $bindable(),
     brush,
     brushName,
     brushThumb,
@@ -50,6 +54,12 @@
     brushSize: number;
     eraseMode: EraseMode;
     fillLayer: FillLayer;
+    /** Where Paint, Line and Rect put an arch that is not a floor. */
+    insertMode: InsertMode;
+    /** The share of the tiles a fill fills, from 1 to 100. */
+    fillDensity: number;
+    /** Whether a fill keeps its filled tiles apart, not even diagonally. */
+    fillApart: boolean;
     brush: Brush | null;
     brushName: string | null;
     /** The picture of the brush's arch, when it is a single arch. */
@@ -162,6 +172,18 @@
       </select>
     </label>
   {/if}
+  {#if tool === "paint" || tool === "line" || tool === "rect"}
+    <label
+      title="Where an arch goes on its tile. A floor always replaces the floor; in Auto a wall replaces the wall on top, but never a black blocked square."
+    >
+      Insert
+      <select bind:value={insertMode}>
+        {#each INSERT_MODES as [m, label] (m)}
+          <option value={m}>{label}</option>
+        {/each}
+      </select>
+    </label>
+  {/if}
   {#if tool === "erase"}
     <label title="What the eraser takes off each tile; Shift takes everything">
       Removes
@@ -187,6 +209,22 @@
         <input type="checkbox" bind:checked={stopAtWalls} /> Stop at walls
       </label>
     {/if}
+    <label
+      title="The share of the area's tiles that are filled, picked at random: 100 fills them all"
+    >
+      Density
+      <input
+        type="number"
+        min="1"
+        max="100"
+        step="1"
+        class="density"
+        bind:value={fillDensity}
+      />%
+    </label>
+    <label title="No two filled tiles may touch, not even diagonally">
+      <input type="checkbox" bind:checked={fillApart} /> Keep apart
+    </label>
   {/if}
   <span class="sep"></span>
   <IconButton
@@ -293,6 +331,9 @@
     height: 24px;
     object-fit: contain;
     image-rendering: pixelated;
+  }
+  .density {
+    width: 4.5em;
   }
   .mini {
     padding: 0 6px;

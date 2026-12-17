@@ -29,6 +29,7 @@ import {
   moveInto,
   moveOut,
   reorderItem,
+  type Scatter,
 } from "../src/lib/editor";
 import { MapDocument, MapObject } from "../src/lib/mapdoc";
 
@@ -43,6 +44,7 @@ const index: ArchIndex = {
     tower: { bounds: [-1, -1, 0, 0] },
     blocked: { blocksview: true },
     bwall: { blocksview: true },
+    stonewall: { blocksview: true },
   },
   animations: {},
   smooth_faces: {},
@@ -107,6 +109,194 @@ describe("erase and pick", () => {
     ]);
     // Nothing in that layer: the same document.
     expect(erase(doc, 0, 0, "monster", index)).toBe(doc);
+  });
+});
+
+describe("insert modes", () => {
+  // A tile with a floor, a wall (bwall blocks the view) and a chest.
+  const tile = () => {
+    let doc = blank(1, 1);
+    for (const a of ["grass", "bwall", "chest"])
+      doc = doc.add([MapObject.create(a, 0, 0, doc.newline)]);
+    return doc;
+  };
+  // The arches in file order, with their tiles.
+  const listing = (doc: MapDocument) =>
+    doc.objects().map((o) => `${o.view.x},${o.view.y} ${o.arch}`);
+
+  it("auto replaces a wall in its place in the file, and skips the same wall", () => {
+    const doc = tile();
+    const r = paint(doc, "stonewall", 0, 0, index);
+    expect(archesAt(r, 0, 0)).toEqual(["grass", "stonewall", "chest"]);
+    expect(paint(r, "stonewall", 0, 0, index)).toBe(r);
+    // The new wall keeps the old one's place in the file.
+    expect(r.objects()[1]!.id).toBe(doc.objects()[1]!.id);
+  });
+
+  it("auto leaves the blocked squares round a map alone", () => {
+    let doc = blank(1, 1);
+    doc = doc.add([MapObject.create("blocked", 0, 0, doc.newline)]);
+    const r = paint(doc, "stonewall", 0, 0, index);
+    expect(archesAt(r, 0, 0)).toEqual(["blocked", "stonewall"]);
+  });
+
+  it("auto puts other objects on top", () => {
+    const r = paint(tile(), "tower", 0, 0, index);
+    expect(archesAt(r, 0, 0)).toEqual(["grass", "bwall", "chest", "tower"]);
+    // A wall with no wall to replace goes on top too.
+    const bare = paint(blank(1, 1), "grass", 0, 0, index);
+    expect(archesAt(paint(bare, "bwall", 0, 0, index), 0, 0)).toEqual([
+      "grass",
+      "bwall",
+    ]);
+  });
+
+  it("top always puts the arch on top", () => {
+    const r = paint(tile(), "blocked", 0, 0, index, "top");
+    expect(archesAt(r, 0, 0)).toEqual(["grass", "bwall", "chest", "blocked"]);
+    // Like every mode, the same arch already on top is not added again.
+    const t = tile();
+    expect(paint(t, "chest", 0, 0, index, "top")).toBe(t);
+  });
+
+  it("abovefloor goes right after the floor, under everything else", () => {
+    const r = paint(tile(), "stone", 0, 0, index, "abovefloor");
+    expect(archesAt(r, 0, 0)).toEqual(["stone", "bwall", "chest"]);
+    // A new wall goes under the wall already there, in file order.
+    const w = paint(tile(), "blocked", 0, 0, index, "abovefloor");
+    expect(archesAt(w, 0, 0)).toEqual(["grass", "blocked", "bwall", "chest"]);
+  });
+
+  it("abovefloor on a tile without floors goes first on the tile", () => {
+    let doc = blank(1, 1);
+    doc = doc.add([MapObject.create("chest", 0, 0, doc.newline)]);
+    expect(
+      archesAt(paint(doc, "bwall", 0, 0, index, "abovefloor"), 0, 0),
+    ).toEqual(["bwall", "chest"]);
+  });
+
+  it("abovefloor keeps other tiles' objects where they are in the file", () => {
+    let doc = blank(2, 1);
+    doc = doc.add([
+      MapObject.create("grass", 0, 0, doc.newline),
+      MapObject.create("chest", 1, 0, doc.newline),
+      MapObject.create("chest", 0, 0, doc.newline),
+    ]);
+    expect(listing(paint(doc, "bwall", 0, 0, index, "abovefloor"))).toEqual([
+      "0,0 grass",
+      "0,0 bwall",
+      "1,0 chest",
+      "0,0 chest",
+    ]);
+  });
+
+  it("abovefloor does nothing when the object right above the floor is the same arch", () => {
+    const doc = tile();
+    expect(paint(doc, "bwall", 0, 0, index, "abovefloor")).toBe(doc);
+  });
+
+  it("floors replace the floor in every mode", () => {
+    for (const mode of ["auto", "top", "abovefloor"] as const) {
+      const r = paint(tile(), "stone", 0, 0, index, mode);
+      expect(archesAt(r, 0, 0)).toEqual(["stone", "bwall", "chest"]);
+    }
+  });
+});
+
+describe("erase modes", () => {
+  // A tile with a floor, a wall and a chest, bottom first.
+  const tile = () => {
+    let doc = blank(1, 1);
+    for (const a of ["grass", "bwall", "chest"])
+      doc = doc.add([MapObject.create(a, 0, 0, doc.newline)]);
+    return doc;
+  };
+
+  it("removes the bottom object", () => {
+    expect(archesAt(erase(tile(), 0, 0, "bottom"), 0, 0)).toEqual([
+      "bwall",
+      "chest",
+    ]);
+  });
+
+  it("removes everything but the floor", () => {
+    expect(archesAt(erase(tile(), 0, 0, "notfloor", index), 0, 0)).toEqual([
+      "grass",
+    ]);
+  });
+
+  it("removes everything but floors and walls", () => {
+    expect(archesAt(erase(tile(), 0, 0, "notfloorwall", index), 0, 0)).toEqual([
+      "grass",
+      "bwall",
+    ]);
+    const bare = blank(1, 1);
+    expect(erase(bare, 0, 0, "notfloorwall", index)).toBe(bare);
+  });
+});
+
+describe("scatter", () => {
+  // A 4×1 floor of grass, filled from (0, 0) with a scatter.
+  const row = () => paint(blank(4, 1), "grass", 0, 0, index);
+  const fillRow = (doc: MapDocument, scatter?: Scatter) =>
+    floodFill(doc, "chest", 0, 0, 4, 1, index, "top", true, undefined, scatter);
+  const sequence = (values: number[]) => {
+    let i = 0;
+    return () => values[i++ % values.length]!;
+  };
+  const filled = (doc: MapDocument) =>
+    [0, 1, 2, 3].map((x) => archesAt(doc, x, 0).includes("chest"));
+
+  it("with density 0 changes nothing", () => {
+    const doc = row();
+    const r = fillRow(doc, { density: 0, apart: false, random: () => 0 });
+    expect(r.tiles).toBe(0);
+    expect(r.doc).toBe(doc);
+  });
+
+  it("with density 1 is the same as no scatter", () => {
+    const plain = fillRow(row());
+    const r = fillRow(row(), { density: 1, apart: false, random: () => 0.5 });
+    expect(r.tiles).toBe(plain.tiles);
+    expect(r.doc.toText()).toBe(plain.doc.toText());
+  });
+
+  it("keeps tiles with the chance given, in order", () => {
+    const r = fillRow(row(), {
+      density: 0.5,
+      apart: false,
+      random: sequence([0.9, 0.1, 0.9, 0.1]),
+    });
+    expect(r.tiles).toBe(2);
+    expect(filled(r.doc)).toEqual([false, true, false, true]);
+  });
+
+  it("with apart, no two kept tiles touch, not even diagonally", () => {
+    const r = floodFill(
+      blank(3, 3),
+      "chest",
+      0,
+      0,
+      3,
+      3,
+      index,
+      "top",
+      true,
+      undefined,
+      {
+        density: 1,
+        apart: true,
+        random: () => 0,
+      },
+    );
+    // Each corner is kept; the edges and the middle touch one of them.
+    expect(r.tiles).toBe(4);
+    expect(archesAt(r.doc, 0, 0)).toEqual(["chest"]);
+    expect(archesAt(r.doc, 2, 0)).toEqual(["chest"]);
+    expect(archesAt(r.doc, 0, 2)).toEqual(["chest"]);
+    expect(archesAt(r.doc, 2, 2)).toEqual(["chest"]);
+    expect(archesAt(r.doc, 1, 1)).toEqual([]);
+    expect(archesAt(r.doc, 1, 0)).toEqual([]);
   });
 });
 
@@ -231,7 +421,7 @@ describe("selections", () => {
       doc = paint(doc, x === 2 ? "stone" : "grass", x, 0, index);
       doc = paint(doc, "blocked", x, 0, index);
     }
-    doc = paint(doc, "bwall", 2, 0, index);
+    doc = paint(doc, "bwall", 2, 0, index, "top");
     const isBlocked = (o: { arch: string }) => o.arch === "blocked";
     const walls = wallsOn(doc, 4, 1, index);
     const r = wandSelect(doc, 0, 0, 4, 1, isBlocked, true, walls)!;
