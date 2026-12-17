@@ -11,6 +11,25 @@ export function objectsAt(doc: MapDocument, x: number, y: number): MapObject[] {
 }
 
 /**
+ * The objects on tile (x, y), bottom first, in the order they are drawn
+ * and the tile list shows them: floors first, then other objects, then
+ * multi-part objects (see `drawLayer`); within those, file order. A floor
+ * written after an object in the file is still under it.
+ */
+export function stackAt(
+  doc: MapDocument,
+  x: number,
+  y: number,
+  index: ArchIndex | null,
+): MapObject[] {
+  const here = objectsAt(doc, x, y);
+  if (!index) return here;
+  return here.sort(
+    (a, b) => drawLayer(a.view, index) - drawLayer(b.view, index),
+  );
+}
+
+/**
  * The objects that cover (x, y), bottom first: those whose head is there,
  * and multi-part objects (a big face) with a part on that tile, in the
  * order they are drawn: floors, other objects, then multi-part objects
@@ -182,7 +201,7 @@ export function erase(
   mode: EraseMode = "top",
   index: ArchIndex | null = null,
 ): MapDocument {
-  const here = objectsAt(doc, x, y);
+  const here = stackAt(doc, x, y, index);
   const gone =
     mode === "top"
       ? here.slice(-1)
@@ -223,13 +242,14 @@ export function brushTiles(
   return out;
 }
 
-/** The arch of the top object on a tile. */
+/** The arch of the top object on a tile, as it is drawn. */
 export function pick(
   doc: MapDocument,
   x: number,
   y: number,
+  index: ArchIndex | null = null,
 ): string | undefined {
-  return objectsAt(doc, x, y).at(-1)?.arch;
+  return stackAt(doc, x, y, index).at(-1)?.arch;
 }
 
 /** Which objects a fill replaces. */

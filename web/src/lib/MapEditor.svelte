@@ -88,6 +88,7 @@
     place,
     objectsAt,
     objectsCovering,
+    stackAt,
     emptyTiles,
     wallsOn,
     cropMap,
@@ -1398,7 +1399,7 @@
           : null,
       );
       if (picking && !readonly) {
-        const a = pick(doc!, x, y);
+        const a = pick(doc!, x, y, index);
         if (a) choose(a);
       }
     } else if (e.kind === "drag" && anchor && !picking) {
@@ -1726,7 +1727,7 @@
 
   function wand(x: number, y: number, op: "replace" | "add" | "subtract") {
     if (!doc || !view) return;
-    const target = objectsAt(doc, x, y).at(-1);
+    const target = stackAt(doc, x, y, index).at(-1);
     if (!target) {
       // An empty tile selects the empty tiles around it (or all of them).
       selection = combine(

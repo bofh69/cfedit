@@ -19,6 +19,7 @@ import {
   paint,
   pasteAt,
   pick,
+  stackAt,
   rectFrom,
   combine,
   inRect,
@@ -217,6 +218,22 @@ describe("erase modes", () => {
       "bwall",
       "chest",
     ]);
+  });
+
+  it("goes by the order the tile is drawn in, not the file's", () => {
+    // A marker written before the floor, as maps often have no_magic.
+    let doc = blank(1, 1);
+    for (const a of ["chest", "grass"])
+      doc = doc.add([MapObject.create(a, 0, 0, doc.newline)]);
+    expect(stackAt(doc, 0, 0, index).map((o) => o.arch)).toEqual([
+      "grass",
+      "chest",
+    ]);
+    expect(archesAt(erase(doc, 0, 0, "bottom", index), 0, 0)).toEqual([
+      "chest",
+    ]);
+    expect(archesAt(erase(doc, 0, 0, "top", index), 0, 0)).toEqual(["grass"]);
+    expect(pick(doc, 0, 0, index)).toBe("chest");
   });
 
   it("removes everything but the floor", () => {
