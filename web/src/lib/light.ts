@@ -2,7 +2,8 @@
 // the light its objects give off. Follows the Crossfire server
 // (common/los.cpp, expand_lighted_sight; ihypot in common/utils.cpp).
 
-import type { ArchIndex, MapView, ObjectView } from "./api";
+import type { ArchIndex, MapView } from "./api";
+import { intAttrOf } from "./attrs";
 
 /** The darkest a map gets (the server's MAX_DARKNESS). */
 const MAX_DARKNESS = 5;
@@ -20,13 +21,6 @@ function darknessOf(map: MapView): number {
   const value = map.header.find(([key]) => key === "darkness")?.[1];
   const n = parseInt(value ?? "", 10);
   return Number.isNaN(n) ? 0 : Math.min(Math.max(n, 0), MAX_DARKNESS);
-}
-
-/** An object's light: its own `glow_radius`, else its arch's; 0 for none. */
-function glowOf(o: ObjectView, index: ArchIndex | null): number {
-  const own = o.attrs.find(([key]) => key === "glow_radius")?.[1];
-  if (own !== undefined) return parseInt(own, 10) || 0;
-  return index?.arches[o.arch]?.glow_radius ?? 0;
 }
 
 /**
@@ -48,7 +42,7 @@ export function lightLevels(
   for (const o of map.objects) {
     if (o.x < 0 || o.y < 0 || o.x >= width || o.y >= height) continue;
     const i = o.y * width + o.x;
-    glow[i] = Math.max(glow[i] ?? 0, glowOf(o, index));
+    glow[i] = Math.max(glow[i] ?? 0, intAttrOf(o, "glow_radius", index) ?? 0);
   }
   for (let i = 0; i < glow.length; i++) {
     const r = glow[i] ?? 0;

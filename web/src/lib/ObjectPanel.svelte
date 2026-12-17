@@ -4,6 +4,7 @@
   // editor, as `children`) its inventory.
   import type { Snippet } from "svelte";
   import { archDetail, type ArchIndex } from "./api";
+  import { attrOf } from "./attrs";
   import AttrTable from "./AttrTable.svelte";
   import BlockEditor from "./BlockEditor.svelte";
   import type { Problem } from "./checks";
@@ -110,8 +111,7 @@
 
   /** An exit whose path is `/!` makes a random map from its message. */
   const randomMap = $derived.by(() => {
-    const own = target.view.attrs.find(([k]) => k === "slaying")?.[1];
-    const slaying = (own ?? index?.arches[target.arch]?.slaying ?? "").trim();
+    const slaying = attrOf(target.view, "slaying", index) ?? "";
     return objectType(target.view, index) === EXIT && slaying.startsWith("/!");
   });
   let randomDialog: RandomMapDialog | undefined = $state();

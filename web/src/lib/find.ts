@@ -4,6 +4,7 @@
 // attribute on all of them.
 
 import type { ArchIndex, ObjectView } from "./api";
+import { attrOf, ownAttr } from "./attrs";
 import { inRect, pasteAt, type Clip, type Rect } from "./editor";
 import { MapObject, type MapDocument } from "./mapdoc";
 
@@ -54,10 +55,6 @@ export function matcher(pattern: string): (value: string) => boolean {
   return (v) => re.test(v.toLowerCase());
 }
 
-function attr(o: ObjectView, key: string): string | undefined {
-  return o.attrs.find(([k]) => k === key)?.[1];
-}
-
 /** The values of an object that `query` looks at. */
 function valuesOf(
   o: ObjectView,
@@ -69,19 +66,20 @@ function valuesOf(
       return [o.arch];
     case "name":
       // A name of its own, else its arch's (which the arch is called).
-      return [attr(o, "name") ?? o.arch];
+      return [ownAttr(o, "name") ?? o.arch];
     case "msg":
       return o.msg !== undefined ? [o.msg] : [];
     case "face": {
-      const f = attr(o, "face") ?? index?.arches[o.arch]?.face;
+      const f = attrOf(o, "face", index);
       return f ? [f] : [];
     }
     case "slaying": {
-      const s = attr(o, "slaying");
+      // Its own, else its arch's (which an exit or a key uses then).
+      const s = attrOf(o, "slaying", index);
       return s !== undefined ? [s] : [];
     }
     case "attribute": {
-      const v = q.key ? attr(o, q.key.trim()) : undefined;
+      const v = q.key ? attrOf(o, q.key.trim(), index) : undefined;
       return v !== undefined ? [v] : [];
     }
     case "any":

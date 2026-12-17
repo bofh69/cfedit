@@ -5,6 +5,7 @@
 // server (`/exits-into`) and fixed in the user's copies of those maps.
 
 import type { ArchIndex, ExitInto } from "./api";
+import { attrOf, intAttrOf } from "./attrs";
 import { TELEPORTER, objectType, resolveMapPath } from "./exits";
 import { isExit } from "./exitlink";
 import type { MapDocument, MapObject } from "./mapdoc";
@@ -55,11 +56,6 @@ export interface ExitFix {
   clamped: boolean;
 }
 
-function intAttr(o: MapObject, key: string): number | undefined {
-  const v = o.view.attrs.find(([k]) => k === key)?.[1]?.trim();
-  return v === undefined || !/^-?\d+$/.test(v) ? undefined : Number(v);
-}
-
 /**
  * The exit's destination tile on map `target`, when it leads to one
  * there: not its entry point, nor another map.
@@ -71,10 +67,9 @@ function destinationOn(
   index: ArchIndex | null,
 ): { x: number; y: number } | null {
   if (!isExit(o, index)) return null;
-  const slaying = o.view.attrs.find(([k]) => k === "slaying")?.[1]?.trim();
-  const dest = index?.arches[o.arch]?.dest;
-  const hp = intAttr(o, "hp") ?? dest?.[0] ?? 0;
-  const sp = intAttr(o, "sp") ?? dest?.[1] ?? 0;
+  const slaying = attrOf(o.view, "slaying", index);
+  const hp = intAttrOf(o.view, "hp", index) ?? 0;
+  const sp = intAttrOf(o.view, "sp", index) ?? 0;
   if (!slaying) {
     // A teleporter without a path moves things on its own map.
     if (file !== target || objectType(o.view, index) !== TELEPORTER)

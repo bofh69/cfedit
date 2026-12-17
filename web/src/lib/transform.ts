@@ -4,6 +4,7 @@ import type { ArchIndex } from "./api";
 import type { Clip } from "./editor";
 import { E, N, S, W, type ShapeGroup } from "./groups";
 import { MapObject } from "./mapdoc";
+import { intAttrOf } from "./attrs";
 
 /** Mirror left-right, mirror top-bottom, or rotate 90° clockwise. */
 export type Turn = "flipX" | "flipY" | "rotate";
@@ -83,7 +84,8 @@ export function turnTiles(
  * Mirrors or rotates a clip. Each object moves to its turned tile; a
  * multi-part object keeps its image (arches cannot turn) and is placed so
  * its footprint starts where the turned footprint does. Wall pieces are
- * swapped for the turned piece, and an object's own `direction` turns.
+ * swapped for the turned piece, and an object's `direction` (its own or
+ * its arch's) turns.
  */
 export function turnClip(
   clip: Clip,
@@ -119,9 +121,10 @@ export function turnClip(
     const nl = (c.lines[0] ?? "\n").endsWith("\r\n") ? "\r\n" : "\n";
     const piece = remap(o.arch, turn);
     if (piece) o = o.withArch(piece, nl);
-    const dir = o.view.attrs.find(([k]) => k === "direction")?.[1];
-    if (dir !== undefined && /^\d+$/.test(dir.trim()))
-      o = o.withAttr("direction", String(turnDirection(Number(dir), turn)), nl);
+    // Its own direction, else its arch's, which it then sets itself.
+    const dir = intAttrOf(o.view, "direction", index);
+    if (dir !== undefined && dir >= 1 && dir <= 8)
+      o = o.withAttr("direction", String(turnDirection(dir, turn)), nl);
     return { dx, dy, lines: o.lines };
   });
   return { width, height, objects };

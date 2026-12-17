@@ -2,6 +2,7 @@
 // server does it (server/server.cpp enter_exit, types/teleporter).
 
 import type { ArchIndex, MapView, ObjectView } from "./api";
+import { attrOf, intAttrOf } from "./attrs";
 
 /** Object types that move whoever uses them. */
 export const EXIT = 66;
@@ -32,18 +33,9 @@ export function randomSettings(msg: string | undefined): [string, string][] {
     });
 }
 
-function attr(o: ObjectView, key: string): string | undefined {
-  return o.attrs.find(([k]) => k === key)?.[1]?.trim();
-}
-
-function intAttr(o: ObjectView, key: string): number | undefined {
-  const v = attr(o, key);
-  return v === undefined || !/^-?\d+$/.test(v) ? undefined : Number(v);
-}
-
 /** The object's type: its own `type` attribute, else its arch's. */
 export function objectType(o: ObjectView, index: ArchIndex | null): number {
-  return intAttr(o, "type") ?? index?.arches[o.arch]?.type ?? 0;
+  return intAttrOf(o, "type", index) ?? 0;
 }
 
 /**
@@ -80,11 +72,10 @@ export function exitOf(
   const type = objectType(o, index);
   if (type !== EXIT && type !== TELEPORTER) return null;
   // An object that sets no slaying has its arch's.
-  const slaying = attr(o, "slaying") ?? index?.arches[o.arch]?.slaying;
+  const slaying = attrOf(o, "slaying", index);
   // Unset coordinates come from the arch; most exit arches say -1 -1.
-  const dest = index?.arches[o.arch]?.dest;
-  const hp = intAttr(o, "hp") ?? dest?.[0];
-  const sp = intAttr(o, "sp") ?? dest?.[1];
+  const hp = intAttrOf(o, "hp", index);
+  const sp = intAttrOf(o, "sp", index);
   if (!slaying) {
     // A teleporter without a path moves things on its own map; an exit
     // without one is closed.

@@ -6,7 +6,8 @@
 // up in the experience table (server/lib/config/exp_table).
 
 import type { ArchIndex } from "./api";
-import type { MapDocument, MapObject } from "./mapdoc";
+import { attrOf, flagOf, intAttrOf } from "./attrs";
+import type { MapDocument } from "./mapdoc";
 
 /**
  * The experience needed for levels 1 to 24 (the server's `levels[1..24]`);
@@ -18,21 +19,6 @@ const LEVEL_EXP = [
   7500000, 8500000, 9500000, 10600000, 11800000,
 ];
 
-function value(o: MapObject, key: string): string | undefined {
-  return o.view.attrs.find(([k]) => k === key)?.[1]?.trim();
-}
-
-function int(v: string | undefined): number | undefined {
-  if (v === undefined) return undefined;
-  const n = parseInt(v, 10);
-  return Number.isNaN(n) ? 0 : n;
-}
-
-function flag(o: MapObject, key: string, arch: boolean | undefined): boolean {
-  const v = value(o, key);
-  return v === undefined ? !!arch : int(v) !== 0;
-}
-
 /** The difficulty the server gives map `doc`, from its monsters. */
 export function suggestedDifficulty(
   doc: MapDocument,
@@ -43,16 +29,16 @@ export function suggestedDifficulty(
   // Objects on the map, not in others' inventories; a big monster's
   // other parts do not count.
   for (const o of doc.objects()) {
-    const a = index?.arches[o.arch];
-    const own = int(value(o, "exp")) ?? a?.exp ?? 0;
-    if (flag(o, "monster", a?.monster)) exp += own;
-    if (flag(o, "generator", a?.generator)) {
+    const v = o.view;
+    const own = intAttrOf(v, "exp", index) ?? 0;
+    if (flagOf(v, "monster", index)) exp += own;
+    if (flagOf(v, "generator", index)) {
       exp += own;
-      const made = value(o, "other_arch") ?? a?.other_arch;
+      const made = attrOf(v, "other_arch", index);
       if (made) {
         const madeExp = index?.arches[made]?.exp ?? 0;
         // On average a generator makes half of its limit.
-        const limit = int(value(o, "generator_limit")) ?? 0;
+        const limit = intAttrOf(v, "generator_limit", index) ?? 0;
         exp +=
           !limit || limit >= 16 ? madeExp * 8 : madeExp * Math.trunc(limit / 2);
       }

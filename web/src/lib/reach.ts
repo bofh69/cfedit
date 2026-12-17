@@ -7,6 +7,7 @@
 // (checks.ts) to find areas no one can reach.
 
 import type { ArchIndex, MapView, ObjectView } from "./api";
+import { attrOf, flagOf } from "./attrs";
 import { EXIT, TELEPORTER, exitOf, objectType } from "./exits";
 import { blocksWalking, connectionRole, isAlive, isPickable } from "./checks";
 import { MOVES, parseMoves } from "./typeschema";
@@ -22,8 +23,7 @@ function moveBits(
   index: ArchIndex | null,
   key: "move_type" | "move_block" | "move_allow",
 ): number {
-  const own = o.attrs.find(([k]) => k === key)?.[1];
-  const names = parseMoves(own ?? index?.arches[o.arch]?.[key]);
+  const names = parseMoves(attrOf(o, key, index));
   return MOVES.reduce(
     (bits, m, i) => (names.has(m) ? bits | (1 << i) : bits),
     0,
@@ -52,9 +52,7 @@ const PASSABLE = new Set<number>([20, 23, 26, 45, 64, 91, EXIT, TELEPORTER]);
  */
 export function isWall(o: ObjectView, index: ArchIndex | null): boolean {
   if (!blocksWalking(o, index) || isAlive(o, index)) return false;
-  const roll = o.attrs.find(([k]) => k === "can_roll")?.[1]?.trim();
-  if (roll !== undefined ? roll === "1" : index?.arches[o.arch]?.rolls)
-    return false;
+  if (flagOf(o, "can_roll", index)) return false;
   return !PASSABLE.has(objectType(o, index));
 }
 

@@ -2,6 +2,7 @@
 // monsters and its locks and keys, each a list of objects to go to.
 
 import type { ArchIndex, MapView, ObjectView } from "./api";
+import { attrOf, intAttrOf, ownAttr } from "./attrs";
 import { T, connectionRole, isAlive } from "./checks";
 import { exitOf, type Exit } from "./exits";
 
@@ -24,9 +25,7 @@ export interface Connection {
   broken: boolean;
 }
 
-function attr(o: ObjectView, key: string): string | undefined {
-  return o.attrs.find(([k]) => k === key)?.[1]?.trim();
-}
+const attr = ownAttr;
 
 function labelOf(o: ObjectView): string {
   const name = attr(o, "name");
@@ -48,9 +47,7 @@ export function connections(
   map.objects.forEach((o, i) => {
     const c = attr(o, "connected");
     if (!c) return;
-    const role = connectionRole(
-      Number(attr(o, "type") ?? index?.arches[o.arch]?.type ?? 0),
-    );
+    const role = connectionRole(intAttrOf(o, "type", index) ?? 0);
     const list = by.get(c) ?? [];
     list.push({
       e: { object: i, x: o.x, y: o.y, label: labelOf(o), detail: ROLE[role] },
@@ -134,7 +131,7 @@ export function monsters(map: MapView, index: ArchIndex | null): Entry[] {
   const out: Entry[] = [];
   map.objects.forEach((o, i) => {
     if (!isAlive(o, index)) return;
-    const level = attr(o, "level");
+    const level = attrOf(o, "level", index);
     const items = o.inventory?.length ?? 0;
     out.push({
       object: i,
@@ -168,8 +165,7 @@ const LOCKS: Record<number, string> = {
  */
 export function locks(map: MapView, index: ArchIndex | null): Entry[] {
   const out: (Entry & { key: string })[] = [];
-  const typeOf = (o: ObjectView) =>
-    Number(attr(o, "type") ?? index?.arches[o.arch]?.type ?? 0);
+  const typeOf = (o: ObjectView) => intAttrOf(o, "type", index) ?? 0;
   const visit = (
     o: ObjectView,
     i: number,
@@ -179,7 +175,7 @@ export function locks(map: MapView, index: ArchIndex | null): Entry[] {
   ) => {
     const kind = LOCKS[typeOf(o)];
     // An object that sets no slaying has its arch's.
-    const key = attr(o, "slaying") ?? index?.arches[o.arch]?.slaying ?? "";
+    const key = attrOf(o, "slaying", index) ?? "";
     if (kind && (kind !== "container" || key))
       out.push({
         object: i,

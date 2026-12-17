@@ -18,6 +18,7 @@
 
 import type { ArchIndex, MapView, ObjectView } from "./api";
 import { blocksWalking, isAlive } from "./checks";
+import { flagOf, intAttrOf, ownAttr } from "./attrs";
 
 /** `attack_movement`'s patterns, in its upper four bits. */
 export const PETMOVE = 16;
@@ -81,28 +82,15 @@ export function patternStep(
 export type MoveKind = "still" | "pattern" | "random" | "waits";
 
 /** The value of `key` on the object itself, else undefined. */
-function own(o: ObjectView, key: string): string | undefined {
-  return o.attrs.find(([k]) => k === key)?.[1]?.trim();
-}
-
-function ownFlag(o: ObjectView, key: string, arch: boolean | undefined) {
-  const v = own(o, key);
-  return v !== undefined ? v === "1" : !!arch;
-}
+const own = ownAttr;
 
 /** The pattern (`attack_movement`'s upper bits) and the kind of moving. */
 export function movementOf(
   o: ObjectView,
   index: ArchIndex | null,
 ): { kind: MoveKind; pattern: number } {
-  const arch = index?.arches[o.arch];
-  if (ownFlag(o, "stand_still", arch?.stand_still))
-    return { kind: "still", pattern: 0 };
-  const v = own(o, "attack_movement");
-  const am =
-    v !== undefined && /^-?\d+$/.test(v)
-      ? Number(v)
-      : (arch?.attack_movement ?? 0);
+  if (flagOf(o, "stand_still", index)) return { kind: "still", pattern: 0 };
+  const am = intAttrOf(o, "attack_movement", index) ?? 0;
   const pattern = am & 0xf0;
   if (pattern === RANDO || pattern === RANDO2)
     return { kind: "random", pattern };
@@ -111,19 +99,19 @@ export function movementOf(
     const known = [CIRCLE1, CIRCLE2, PACEH, PACEH2, PACEV, PACEV2];
     return { kind: known.includes(pattern) ? "pattern" : "waits", pattern };
   }
-  if (ownFlag(o, "random_movement", arch?.random_movement))
+  if (flagOf(o, "random_movement", index))
     return { kind: "random", pattern: 0 };
   return { kind: "waits", pattern: 0 };
 }
 
 /** Whether `o` is a monster: `monster 1`, its own or its arch's. */
 export function isMonster(o: ObjectView, index: ArchIndex | null): boolean {
-  return ownFlag(o, "monster", index?.arches[o.arch]?.monster);
+  return flagOf(o, "monster", index);
 }
 
 /** Whether `o` makes monsters (`generator 1`). */
 export function isGenerator(o: ObjectView, index: ArchIndex | null): boolean {
-  return ownFlag(o, "generator", index?.arches[o.arch]?.generator);
+  return flagOf(o, "generator", index);
 }
 
 /** The tiles a big object covers, as offsets from its head. */

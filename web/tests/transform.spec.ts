@@ -69,6 +69,26 @@ describe("turning", () => {
     ]);
   });
 
+  it("turns a direction the object takes from its arch", () => {
+    const index: ArchIndex = {
+      commit: "c",
+      tile_size: 32,
+      arches: { arrow: { anim: { direction: 3 } } },
+      animations: {},
+      smooth_faces: {},
+    };
+    const clip = {
+      width: 1,
+      height: 1,
+      objects: [{ dx: 0, dy: 0, lines: obj("arch arrow\nend\n") }],
+    };
+    const t = turnClip(clip, "flipX", index);
+    expect(new MapObject(t.objects[0]!.lines).view.attrs).toContainEqual([
+      "direction",
+      "7",
+    ]);
+  });
+
   it("keeps multi-part footprints inside the area", () => {
     // A 2×1 object whose head is its left part.
     const index: ArchIndex = {

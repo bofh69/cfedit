@@ -1,11 +1,8 @@
 // Choosing the image for a map object, and caching loaded images.
 
 import { faceUrl, type ArchIndex, type ObjectView } from "./api";
+import { flagOf, intAttrOf, ownAttr as attr } from "./attrs";
 import { EXIT, TELEPORTER } from "./exits";
-
-function attr(o: ObjectView, key: string): string | undefined {
-  return o.attrs.find(([k]) => k === key)?.[1].trim();
-}
 
 /**
  * The face to draw for an object. An object's own `face` or `animation`
@@ -52,10 +49,7 @@ export function objectImages(
 }
 
 export function isFloor(o: ObjectView, index: ArchIndex): boolean {
-  const own = attr(o, "is_floor");
-  return own !== undefined
-    ? own === "1"
-    : index.arches[o.arch]?.is_floor === true;
+  return flagOf(o, "is_floor", index);
 }
 
 /**
@@ -64,12 +58,7 @@ export function isFloor(o: ObjectView, index: ArchIndex): boolean {
  * overrides its arch's.
  */
 export function isInvisible(o: ObjectView, index: ArchIndex | null): boolean {
-  const own = attr(o, "invisible");
-  if (own !== undefined) {
-    const n = parseInt(own.trim(), 10);
-    return Number.isFinite(n) && n !== 0;
-  }
-  return index?.arches[o.arch]?.invisible === true;
+  return flagOf(o, "invisible", index);
 }
 
 /** The layers of a map that can be shown or hidden, in the View menu's order. */
@@ -107,29 +96,25 @@ const DOORS = new Set([20, 23]);
  */
 export function layerOf(o: ObjectView, index: ArchIndex | null): Layer {
   const arch = index?.arches[o.arch];
-  const flag = (key: string, base: boolean | undefined) => {
-    const own = attr(o, key);
-    return own !== undefined ? own === "1" : base === true;
-  };
-  if (flag("is_floor", arch?.is_floor)) return "floor";
-  const type = Number(attr(o, "type") ?? arch?.type ?? 0);
+  const flag = (key: string) => flagOf(o, key, index);
+  if (flag("is_floor")) return "floor";
+  const type = intAttrOf(o, "type", index) ?? 0;
   // Buildings on the world maps are exits that may block the view.
   if (type === EXIT || type === TELEPORTER) return "exit";
-  const noPick = flag("no_pick", arch?.no_pick);
+  const noPick = flag("no_pick");
   // Breakable walls and doors are alive too: they are walls here.
   if (
     DOORS.has(type) ||
-    flag("blocksview", arch?.blocksview) ||
+    flag("blocksview") ||
     (noPick &&
-      !flag("alive", arch?.alive) &&
+      !flag("alive") &&
       (attr(o, "no_pass") === "1" || arch?.blocks === true))
   )
     return "wall";
-  if (flag("alive", arch?.alive)) {
+  if (flag("alive")) {
     // A generator that is not a monster itself (a mouse hole, a stalker
     // generator) is not one here; one that is (a mouse, which breeds) is.
-    if (flag("generator", arch?.generator) && !flag("monster", arch?.monster))
-      return "other";
+    if (flag("generator") && !flag("monster")) return "other";
     return "monster";
   }
   // Without the arch index nothing is known to stay put.
@@ -189,7 +174,5 @@ export class FaceCache {
 
 /** The object's floor smooth level (its own `smoothlevel` overrides the arch's). */
 export function smoothLevel(o: ObjectView, index: ArchIndex): number {
-  const own = attr(o, "smoothlevel");
-  if (own !== undefined) return Number.parseInt(own, 10) || 0;
-  return index.arches[o.arch]?.smoothlevel ?? 0;
+  return intAttrOf(o, "smoothlevel", index) ?? 0;
 }

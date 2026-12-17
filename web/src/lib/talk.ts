@@ -621,6 +621,7 @@ export type DialogueOf =
   | { kind: "json"; text: string }
   | { kind: "match"; text: string };
 
+// Own values only: an npc_dialog that sets no slaying runs its arch's script.
 const attrOf = (o: ObjectView, key: string) =>
   o.attrs.find(([k]) => k === key)?.[1];
 

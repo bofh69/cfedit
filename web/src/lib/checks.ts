@@ -3,6 +3,7 @@
 // save) by the map editor, which lists the problems and marks their tiles.
 
 import type { ArchIndex, FaceIndex, MapView, ObjectView } from "./api";
+import { archAttr, attrOf, flagOf, intAttrOf, ownAttr } from "./attrs";
 import {
   EXIT,
   TELEPORTER,
@@ -494,16 +495,9 @@ export function dialogueProblems(msg: string): string[] {
   return out;
 }
 
-function attr(o: ObjectView, key: string): string | undefined {
-  return o.attrs.find(([k]) => k === key)?.[1]?.trim();
-}
+const attr = ownAttr;
 
-function intAttr(o: ObjectView, key: string): number | undefined {
-  const v = attr(o, key);
-  return v !== undefined && /^-?\d+$/.test(v) ? Number(v) : undefined;
-}
-
-/** A flag: the object's own value, else its arch's. */
+/** A flag: the object's own value, else `fromArch` (worked out by the index). */
 function flag(o: ObjectView, key: string, fromArch: boolean | undefined) {
   const v = attr(o, key);
   return v !== undefined ? v === "1" : !!fromArch;
@@ -561,15 +555,13 @@ export function blocksWalking(o: ObjectView, index: ArchIndex | null): boolean {
 
 /** Whether something is alive: a monster, an NPC, a pet. */
 export function isAlive(o: ObjectView, index: ArchIndex | null): boolean {
-  return flag(o, "alive", index?.arches[o.arch]?.alive);
+  return flagOf(o, "alive", index);
 }
 
 /** Whether a player could pick it up: not `no_pick`, not weightless. */
 export function isPickable(o: ObjectView, index: ArchIndex | null): boolean {
-  const arch = index?.arches[o.arch];
-  if (flag(o, "no_pick", arch?.no_pick) || isAlive(o, index)) return false;
-  const w = Number(attr(o, "weight") ?? arch?.weight ?? 0);
-  return Number.isFinite(w) && w > 0;
+  if (flagOf(o, "no_pick", index) || isAlive(o, index)) return false;
+  return (intAttrOf(o, "weight", index) ?? 0) > 0;
 }
 
 /**
@@ -689,7 +681,7 @@ export function checkMap(
     // Its own slaying, or else its arch's.
     const own = attr(o, "slaying");
     const inherited =
-      own === undefined ? ctx.index?.arches[o.arch]?.slaying : undefined;
+      own === undefined ? archAttr(o.arch, "slaying", ctx.index) : undefined;
     const slaying = own ?? inherited;
 
     // Where it is: on the map, or inside another object.
@@ -702,7 +694,7 @@ export function checkMap(
     else if (where.item !== undefined && parentType !== CREATOR) {
       const what =
         ON_MAP_ONLY[type] ??
-        (ctx.index?.arches[o.arch]?.is_floor ? "a floor" : undefined);
+        (flagOf(o, "is_floor", ctx.index) ? "a floor" : undefined);
       if (what)
         say(
           "placement",
@@ -984,7 +976,7 @@ export function checkMap(
       const peaceful =
         flag(o, "friendly", arch?.peaceful) ||
         flag(o, "unaggressive", arch?.peaceful);
-      const own = intAttr(o, "level") ?? arch?.level ?? 0;
+      const own = intAttrOf(o, "level", ctx.index) ?? 0;
       if (isAlive(o, ctx.index) && !peaceful && farAboveDifficulty(own, level))
         note(
           o,
@@ -992,10 +984,10 @@ export function checkMap(
           `${o.arch} ${own}`,
           `${o.arch}: level ${own} is far above the map's difficulty of ${level}`,
         );
-      const made = attr(o, "other_arch") ?? arch?.other_arch;
+      const made = attrOf(o, "other_arch", ctx.index);
       const madeLevel = made ? (ctx.index?.arches[made]?.level ?? 0) : 0;
       if (
-        flag(o, "generator", arch?.generator) &&
+        flagOf(o, "generator", ctx.index) &&
         made &&
         !ctx.index?.arches[made]?.peaceful &&
         farAboveDifficulty(madeLevel, level)
