@@ -73,22 +73,15 @@
   } from "./mapdiff";
   import { viewSettings } from "./viewsettings.svelte";
   import {
-    buildProblem,
     byTile,
     cellOf,
-    DIRECTIONS,
-    libraryTokens,
-    tokenName,
-    learn,
-    placeTiles,
     region,
     snapshot,
     type ContentType,
-    type Example,
     type Overlay,
     type Types,
   } from "./contentfill";
-  import { solveInWorker } from "./solver";
+  import { generateContent } from "./generate";
   import {
     brushTiles,
     copyIn,
@@ -149,7 +142,6 @@
     type Turn,
     type TurnMatrix,
   } from "./transform";
-  import { lineTiles } from "./tiles";
   import { isFloor, objectFace } from "./faces";
   import {
     BRUSH_TYPE,
@@ -165,8 +157,6 @@
     rejoinAround,
     retile,
     rng,
-    shapeArches,
-    type RandomGroup,
     type ShapeGroup,
   } from "./groups";
   import {
@@ -209,6 +199,20 @@
     shrinkSelection,
   } from "./selectops";
   import MapToolbar from "./MapToolbar.svelte";
+  import SelectionBar from "./SelectionBar.svelte";
+  import ExitBar from "./ExitBar.svelte";
+  import {
+    allWallPieces,
+    groupArches,
+    inWall,
+    manyTiles,
+    randomOf,
+    rolls,
+    shapeOf,
+    shapeTiles,
+    wallLine,
+    type Groups,
+  } from "./brushgroups";
   import { mapKeyAction, mapShortcuts, type MapKeyAction } from "./mapkeys";
   import { loadStringList, saveStringList } from "./storage";
 
@@ -291,15 +295,11 @@
   void loadLibrary();
 
   const builtins = $derived(index ? builtinShapes(index) : []);
-  const randomOf = (b: Brush | null): RandomGroup | undefined =>
-    b?.kind === "random" ? randomGroup(b.id) : undefined;
-  function shapeOf(b: Brush | null): ShapeGroup | undefined {
-    if (b?.kind !== "shape") return undefined;
-    if ("family" in b)
-      return builtins.find((f) => f.family === b.family)?.group;
-    return library.objects.find((o) => o.id === b.id && o.kind === "shape")
-      ?.data as ShapeGroup | undefined;
-  }
+  const groups = $derived<Groups>({
+    builtins,
+    objects: library.objects,
+    randomGroup,
+  });
   /** The prefab brush's clip, mirrored and rotated as the user asked. */
   function prefabOf(b: Brush | null): Clip | undefined {
     if (b?.kind !== "prefab") return undefined;
@@ -421,16 +421,8 @@
     return library.objects.find((o) => o.id === id)?.name ?? "(deleted)";
   });
   /** The pieces of every shape group, to find walls to re-tile. */
-  const allWalls = $derived(
-    new Set([
-      ...builtins.flatMap((b) =>
-        b.group.slots.filter((p) => typeof p === "string"),
-      ),
-      ...library.objects
-        .filter((o) => o.kind === "shape")
-        .flatMap((o) => [...shapeArches(o.data as ShapeGroup, randomGroup)]),
-    ] as string[]),
-  );
+  const allWalls = $derived(allWallPieces(groups));
+
   /** Picks the arches of one stroke, so they can be told apart from the next. */
   let strokeRandom = rng(1);
   const shapeContext = (width: number, height: number) => ({
@@ -447,7 +439,7 @@
     const arches =
       b.kind === "arch"
         ? [b.arch]
-        : (randomOf(b)?.entries.map((e) => e.arch) ?? []);
+        : (randomOf(b, groups)?.entries.map((e) => e.arch) ?? []);
     if (arches.length === 0) return;
     const floors = arches.every((a) => index.arches[a]?.is_floor);
     fillLayer = floors ? "floor" : "top";
@@ -792,11 +784,6 @@
     overlay.paint(region(view.width, view.height, x, y, key), id);
   }
 
-  /** Arches in groups count as their group in examples. */
-  function tokens() {
-    return libraryTokens(library.objects, builtins, randomGroup);
-  }
-
   /**
    * Fills the painted tiles (those in the selection, if it has any) with
    * arches learned from the examples, as one undo step.
@@ -819,35 +806,17 @@
           : "Paint content types on the map first (Types tab), then Generate.";
       return;
     }
-    const tok = tokens();
-    const examples = library.objects
-      .filter((o) => o.kind === "example")
-      .map((o) => o.data as Example);
-    const rules = learn(examples, types, tok);
     const start = doc;
-    const tiles = byTile(start);
-    const { width, height } = view;
-    const built = buildProblem(
-      rules,
-      types,
-      cells,
-      (x, y) =>
-        x < 0 || y < 0 || x >= width || y >= height
-          ? null
-          : cellOf(tiles.get(`${x},${y}`) ?? [], index),
-      tok,
-      tokenName(library.objects),
-    );
-    if ("error" in built) {
-      notice = `${built.error} (tile ${built.x}, ${built.y})`;
-      overlay.failed = [{ x: built.x, y: built.y }];
-      return;
-    }
-    const seed = (Math.random() * 2 ** 32) >>> 0;
     generating = true;
-    let outcome;
+    let r;
     try {
-      outcome = await solveInWorker(built.problem, seed);
+      r = await generateContent(start, cells, {
+        groups,
+        types,
+        index,
+        width: view.width,
+        height: view.height,
+      });
     } catch (e) {
       notice = `Generating failed: ${(e as Error).message}`;
       return;
@@ -858,31 +827,14 @@
       notice = "The map changed while generating; try again.";
       return;
     }
-    if (!outcome.ok) {
-      const c = cells[outcome.cell]!;
-      const from = outcome.from >= 0 ? cells[outcome.from] : undefined;
-      overlay.failed = [c];
-      notice =
-        `Could not fill tile ${c.x}, ${c.y}` +
-        (from
-          ? `: no tile of its type fits ${DIRECTIONS[(outcome.dir + 2) % 4]} of tile ${from.x}, ${from.y}`
-          : "") +
-        ", even after backing up and trying other seeds. Add examples that show these tiles side by side, or paint fewer tiles.";
+    if (!r.ok) {
+      notice = r.message;
+      overlay.failed = r.failed;
       return;
     }
-    const before = doc;
-    doc = placeTiles(
-      doc,
-      cells,
-      outcome.tiles,
-      rules,
-      tok,
-      randomGroup,
-      rng(seed),
-      index,
-    );
+    doc = r.doc;
     commit(
-      before,
+      start,
       `Generate ${cells.length} tile${cells.length === 1 ? "" : "s"}`,
     );
     generated = doc;
@@ -1126,7 +1078,7 @@
     if (!b) return "Choose a brush first.";
     if (b.kind === "arch") return { kind: "arch", pick: () => b.arch };
     if (b.kind === "random") {
-      const g = randomOf(b);
+      const g = randomOf(b, groups);
       const r = rng(Date.now());
       return g
         ? { kind: "arch", pick: () => pickRandom(g, r) }
@@ -1527,11 +1479,11 @@
     const at = { x: e.x, y: e.y };
     if (e.kind === "down") {
       anchor = at;
-      ghost = shapeTilesRect(shape, anchor, anchor, e.shift);
+      ghost = shapeTiles(shape, anchor, anchor, e.shift);
       return;
     }
     if (!anchor) return;
-    const tiles = shapeTilesRect(shape, anchor, at, e.shift);
+    const tiles = shapeTiles(shape, anchor, at, e.shift);
     if (e.kind === "drag") {
       ghost = tiles;
       return;
@@ -1597,7 +1549,7 @@
       overlay.paint(tiles, CLEAR_TYPE);
     } else if (erasing) {
       const mode = e.shift ? "tile" : eraseMode;
-      const g = shapeOf(brush);
+      const g = shapeOf(brush, groups);
       let d = doc;
       for (const t of tiles) {
         d = erase(d, t.x, t.y, mode, index, drawn ?? undefined);
@@ -1630,12 +1582,12 @@
     } else if (b.kind === "arch") {
       doc = paint(doc, b.arch, x, y, index, insertMode);
     } else if (b.kind === "random") {
-      const g = randomOf(b);
+      const g = randomOf(b, groups);
       const a = g && pickRandom(g, strokeRandom);
       if (a) doc = paint(doc, a, x, y, index, insertMode);
       else if (first) notice = "That random group has no arches.";
     } else if (b.kind === "shape") {
-      const g = shapeOf(b);
+      const g = shapeOf(b, groups);
       if (g)
         doc = drawShape(
           doc,
@@ -1667,39 +1619,6 @@
     }
   }
 
-  /** Whether a brush picks at random, so that re-rolling makes sense. */
-  function rolls(b: Brush | null): boolean {
-    if (b?.kind === "random") return true;
-    const g = shapeOf(b);
-    return (
-      !!g?.slots.some((p) => p && typeof p === "object") ||
-      (!!g?.interior &&
-        typeof g.interior === "object" &&
-        "random" in g.interior)
-    );
-  }
-
-  /** The tiles of a line or rectangle, as a shaped selection. */
-  function shapeTilesRect(
-    kind: "line" | "rect",
-    a: { x: number; y: number },
-    b: { x: number; y: number },
-    filled: boolean,
-  ): Rect {
-    const tiles = new Set<string>();
-    if (kind === "line") {
-      tiles.add(`${a.x},${a.y}`);
-      for (const t of lineTiles(a, b)) tiles.add(`${t.x},${t.y}`);
-    } else {
-      const r = rectFrom(a, b);
-      for (let y = r.y0; y <= r.y1; y++)
-        for (let x = r.x0; x <= r.x1; x++)
-          if (filled || x === r.x0 || x === r.x1 || y === r.y0 || y === r.y1)
-            tiles.add(`${x},${y}`);
-    }
-    return { ...rectFrom(a, b), tiles };
-  }
-
   /** Draws the brush on each tile of a line or rectangle. */
   function drawTiles(r: Rect) {
     if (brush?.kind === "prefab") {
@@ -1710,7 +1629,7 @@
     // A shape group with an interior draws walls on the edge of a filled
     // area and the interior inside: the tiles whose four neighbours are in
     // the area too.
-    const inside = shapeOf(brush)?.interior;
+    const inside = shapeOf(brush, groups)?.interior;
     const inner: { x: number; y: number }[] = [];
     const edge: { x: number; y: number }[] = [];
     for (const t of all) {
@@ -1745,7 +1664,7 @@
       return;
     }
     run();
-    if (rolls(brush)) pendingRoll = run;
+    if (rolls(brush, groups)) pendingRoll = run;
   }
 
   function reroll() {
@@ -1758,69 +1677,6 @@
     pendingRoll = null;
     history.dropRedo();
     emit();
-  }
-
-  /**
-   * For a wall piece, the pieces a wall may continue with: its own group's
-   * and every other wall style's (not benches or tables, which are shape
-   * groups too). `null` when the arch is no wall piece.
-   */
-  function wallLine(arch: string): Set<string> | null {
-    const own = wallArches(arch);
-    if (!own) return null;
-    const out = new Set<string>(own);
-    for (const b of builtins)
-      if (/wall/i.test(b.family))
-        for (const p of b.group.slots) if (typeof p === "string") out.add(p);
-    for (const o of library.objects)
-      if (o.kind === "shape" && /wall/i.test(o.name))
-        for (const a of shapeArches(o.data as ShapeGroup, randomGroup))
-          out.add(a);
-    return out;
-  }
-
-  /** The pieces of the shape group (a wall) an arch is part of. */
-  function wallArches(arch: string): Set<string> | null {
-    for (const b of builtins) {
-      const s = shapeArches(b.group, randomGroup);
-      if (s.has(arch)) return s;
-    }
-    for (const o of library.objects) {
-      if (o.kind !== "shape") continue;
-      const s = shapeArches(o.data as ShapeGroup, randomGroup);
-      if (s.has(arch)) return s;
-    }
-    return null;
-  }
-
-  /** Doors, gates and windows: what sits in a wall's line. */
-  function inWall(o: MapObject): boolean {
-    const t = objectType(o.view, index);
-    return (
-      t === 20 || // locked door
-      t === 23 || // door
-      t === 26 || // timed gate
-      t === 91 || // gate
-      /window|door|gate|portcullis/i.test(o.arch)
-    );
-  }
-
-  /** The groups an arch belongs to: its arches, for the wand. */
-  function groupArches(arch: string): Set<string> | null {
-    for (const b of builtins) {
-      const s = shapeArches(b.group, randomGroup);
-      if (s.has(arch)) return s;
-    }
-    for (const o of library.objects) {
-      if (o.kind === "shape") {
-        const s = shapeArches(o.data as ShapeGroup, randomGroup);
-        if (s.has(arch)) return s;
-      } else if (o.kind === "random") {
-        const s = new Set((o.data as RandomGroup).entries.map((e) => e.arch));
-        if (s.has(arch)) return s;
-      }
-    }
-    return null;
   }
 
   function wand(x: number, y: number, op: "replace" | "add" | "subtract") {
@@ -1839,10 +1695,10 @@
     let match: WandMatch = (o) => o.arch === target.arch;
     // A wall piece selects the whole wall: round its corners and T pieces,
     // across wall styles, and through the doors and windows set in it.
-    const wall = wandMode === "arch" ? wallLine(target.arch) : null;
-    if (wall) match = (o) => wall.has(o.arch) || inWall(o);
+    const wall = wandMode === "arch" ? wallLine(target.arch, groups) : null;
+    if (wall) match = (o) => wall.has(o.arch) || inWall(o, index);
     else if (wandMode === "group") {
-      const arches = groupArches(target.arch);
+      const arches = groupArches(target.arch, groups);
       if (arches) match = (o) => arches.has(o.arch);
       else notice = `${target.arch} is in no group; selecting by arch.`;
     } else if (wandMode === "type") {
@@ -1868,11 +1724,6 @@
     select(null);
   }
 
-  /** Whether a selection has more than one tile. */
-  function manyTiles(r: Rect): boolean {
-    return r.tiles ? r.tiles.size > 1 : r.x0 !== r.x1 || r.y0 !== r.y1;
-  }
-
   /**
    * Flood fills from (x, y), or, with `inside`, every area of that
    * selection (from each of its tiles, staying inside it).
@@ -1880,7 +1731,7 @@
   function fillWithBrush(x: number, y: number, inside?: Rect) {
     if (!doc || !view) return;
     const b = brush;
-    if (rolls(b)) pendingRoll = () => fillWithBrush(x, y, inside);
+    if (rolls(b, groups)) pendingRoll = () => fillWithBrush(x, y, inside);
     if (!b) {
       notice = "Choose an arch or a group in the panel first.";
       return;
@@ -1890,7 +1741,7 @@
       return;
     }
     if (b.kind === "shape") {
-      const g = shapeOf(b);
+      const g = shapeOf(b, groups);
       if (!g) return;
       if (!selection) {
         notice =
@@ -1916,7 +1767,7 @@
           : "Presets are drawn with Paint, Line or Rect, not filled.";
       return;
     }
-    const g = randomOf(b);
+    const g = randomOf(b, groups);
     const what =
       b.kind === "arch"
         ? b.arch
@@ -2254,7 +2105,9 @@
     if (b?.kind === "arch") return MapObject.create(b.arch, 0, 0, nl);
     if (b?.kind === "object") return presetObject(b);
     if (b?.kind === "random") {
-      const a = randomOf(b) && pickRandom(randomOf(b)!, rng(Date.now()));
+      const a =
+        randomOf(b, groups) &&
+        pickRandom(randomOf(b, groups)!, rng(Date.now()));
       return a ? MapObject.create(a, 0, 0, nl) : null;
     }
     return null;
@@ -3422,85 +3275,23 @@
           {:else}Tile{/if}
         </h3>
         {#if selection && !readonly}
-          <div class="selbar">
-            <button onclick={() => copySelection(false)} title="Ctrl+C">
-              Copy
-            </button>
-            <button onclick={() => copySelection(true)} title="Ctrl+X">
-              Cut
-            </button>
-            <button
-              onclick={pasteClip}
-              disabled={!clipboard}
-              title="Ctrl+V: at the selection, or at the tile under the pointer when nothing is selected"
-            >
-              Paste
-            </button>
-            <button
-              onclick={pasteTiledClip}
-              disabled={!clipboard}
-              title="Paste the copy again and again to cover the selection"
-            >
-              Paste tiled
-            </button>
-            <button
-              onclick={() =>
-                changeSelection((r, w, h) => (r ? growSelection(r, w, h) : r))}
-              title="Add the tiles next to the selection"
-            >
-              Grow
-            </button>
-            <button
-              onclick={() =>
-                changeSelection((r, w, h) =>
-                  r ? shrinkSelection(r, w, h) : r,
-                )}
-              title="Drop the tiles at the edge of the selection"
-            >
-              Shrink
-            </button>
-            <button
-              onclick={() =>
-                changeSelection((r, w, h) => invertSelection(r, w, h))}
-              title="Select the tiles that are not selected now"
-            >
-              Invert
-            </button>
-            <button onclick={deleteSelection} title="Delete">Delete</button>
-            <button
-              onclick={() => turnSelection("flipX")}
-              title="Mirror left to right (Shift+H)"
-              aria-label="Mirror the selection left to right"
-            >
-              ↔
-            </button>
-            <button
-              onclick={() => turnSelection("flipY")}
-              title="Mirror top to bottom (Shift+V)"
-              aria-label="Mirror the selection top to bottom"
-            >
-              ↕
-            </button>
-            <button
-              onclick={() => turnSelection("rotate")}
-              title="Rotate a quarter turn clockwise (Shift+T)"
-              aria-label="Rotate the selection clockwise"
-            >
-              ↻
-            </button>
-            <button
-              onclick={savePrefab}
-              title="Save what is in the selection as a prefab you can stamp elsewhere (Shift+P)"
-            >
-              Save as prefab
-            </button>
-            <button
-              onclick={saveExample}
-              title="Save the selection, with the content types painted on it, as an example to learn from (Shift+E)"
-            >
-              Save as example
-            </button>
-          </div>
+          <SelectionBar
+            canPaste={!!clipboard}
+            oncopy={copySelection}
+            onpaste={pasteClip}
+            onpastetiled={pasteTiledClip}
+            onreselect={(how) =>
+              changeSelection((r, w, h) =>
+                how === "invert"
+                  ? invertSelection(r, w, h)
+                  : r &&
+                    (how === "grow" ? growSelection : shrinkSelection)(r, w, h),
+              )}
+            ondelete={deleteSelection}
+            onturn={turnSelection}
+            onsaveprefab={savePrefab}
+            onsaveexample={saveExample}
+          />
         {/if}
         {#if !selection}
           <p class="muted">
@@ -3523,45 +3314,14 @@
           />
         {/if}
         {#if tile && path}
-          <div class="exitbar">
-            <button
-              onclick={copyDestination}
-              title="Copy this tile as the destination of exits, here or on another map (Shift+D)"
-            >
-              Copy as destination
-            </button>
-            {#if destination.value && !readonly}
-              <button
-                onclick={setExitToDestination}
-                title="The exit on this tile (a new one if it has none) leads to the destination (Shift+W)"
-              >
-                Set exit
-              </button>
-              <button
-                onclick={linkBothWays}
-                title="The exit on this tile leads to the destination, and the one there back here; exits are made where there are none (Shift+L)"
-              >
-                Link both ways
-              </button>
-            {/if}
-          </div>
-          {#if destination.value}
-            {@const d = destination.value}
-            <p class="muted small destination">
-              {#if d.back}
-                Way back to {d.back.path === path ? "" : `${d.back.path} `}{d
-                  .back.x}, {d.back.y}: leads to {destinationLabel(d)}.
-                <button class="minor" onclick={goToWayBack}>Go there</button>
-              {:else}
-                Destination: {destinationLabel(d)}{d.arch
-                  ? ` (${d.arch})`
-                  : ""}.
-              {/if}
-              <button class="minor" onclick={() => holdDestination(null)}>
-                Forget it
-              </button>
-            </p>
-          {/if}
+          <ExitBar
+            {path}
+            {readonly}
+            oncopy={copyDestination}
+            onsetexit={setExitToDestination}
+            onlink={linkBothWays}
+            onwayback={goToWayBack}
+          />
         {/if}
       </section>
       {#if selectedObject && target}
@@ -3764,29 +3524,6 @@
   h3 {
     margin: 0 0 6px;
     font-size: 13px;
-  }
-  .selbar,
-  .exitbar {
-    display: flex;
-    gap: 4px;
-    flex-wrap: wrap;
-    margin-bottom: 6px;
-  }
-  .exitbar {
-    margin: 6px 0 2px;
-  }
-  .destination {
-    margin: 0;
-  }
-  .selbar button,
-  .exitbar button {
-    border: 1px solid var(--border);
-    background: var(--panel);
-    border-radius: 6px;
-    padding: 2px 8px;
-  }
-  .small {
-    font-size: 12px;
   }
   .muted {
     color: var(--muted);
