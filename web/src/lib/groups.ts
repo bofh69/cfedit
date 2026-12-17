@@ -227,7 +227,9 @@ const around = (k: number, width: number, height: number): number[] => {
 
 /**
  * Draws a shape-group piece on tile (x, y), unless one is there, and
- * re-joins it and its four neighbours.
+ * re-joins it and its four neighbours. With `replaces`, the topmost
+ * object on the tile it matches (another wall) is replaced by the piece,
+ * in its place in the file; otherwise the piece goes on top.
  */
 export function drawShape(
   doc: MapDocument,
@@ -235,18 +237,21 @@ export function drawShape(
   x: number,
   y: number,
   ctx: ShapeContext,
+  replaces?: (o: MapObject) => boolean,
 ): MapDocument {
   const pieces = shapeArches(g, ctx.lookup);
   const joins = joinArches(g, ctx.lookup);
   if (pieces.size === 0) return doc;
   const k = y * ctx.width + x;
-  const here = doc
-    .objects()
-    .some((o) => o.view.x === x && o.view.y === y && pieces.has(o.arch));
-  if (!here) {
+  const onTile = doc.objects().filter((o) => o.view.x === x && o.view.y === y);
+  if (!onTile.some((o) => pieces.has(o.arch))) {
     const arch = choose(pieceFor(g, 0), ctx);
     if (!arch) return doc;
-    doc = doc.add([MapObject.create(arch, x, y, doc.newline)]);
+    const old = replaces ? onTile.filter(replaces).at(-1) : undefined;
+    const piece = MapObject.create(arch, x, y, doc.newline);
+    doc = old
+      ? doc.replace(new MapObject(piece.lines, old.id))
+      : doc.add([piece]);
   }
   return rejoin(
     doc,

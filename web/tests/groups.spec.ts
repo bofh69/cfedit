@@ -14,7 +14,7 @@ import {
   SUFFIX_SLOTS,
   type ShapeGroup,
 } from "../src/lib/groups";
-import { MapDocument } from "../src/lib/mapdoc";
+import { MapDocument, MapObject } from "../src/lib/mapdoc";
 
 const blank = (w: number, h: number) =>
   MapDocument.parse(`arch map\nwidth ${w}\nheight ${h}\nend\n`);
@@ -99,6 +99,33 @@ describe("shape groups", () => {
     // One object per tile; drawing again changes nothing.
     expect(doc.objects()).toHaveLength(8);
     expect(drawShape(doc, wall, 1, 0, c).toText()).toBe(doc.toText());
+  });
+
+  it("replaces another wall in its place when asked to", () => {
+    // Another wall family: s_0, s_1_2, ...
+    const other: ShapeGroup = { slots: Array(16).fill(null) };
+    for (const [suffix, slot] of Object.entries(SUFFIX_SLOTS))
+      other.slots[slot] = `s_${suffix}`;
+    const c = ctx(2, 1);
+    const isWall = (o: { arch: string }) => /^[sw]_/.test(o.arch);
+    let doc = blank(2, 1);
+    doc = drawShape(doc, other, 0, 0, c);
+    doc = doc.add([MapObject.create("chest", 0, 0, doc.newline)]);
+    const old = objectsAt(doc, 0, 0)[0]!;
+    doc = drawShape(doc, wall, 0, 0, c, isWall);
+    // The new wall takes the old one's place, under the chest.
+    expect(objectsAt(doc, 0, 0).map((o) => o.arch)).toEqual(["w_0", "chest"]);
+    expect(objectsAt(doc, 0, 0)[0]!.id).toBe(old.id);
+    // And back again, still one wall.
+    doc = drawShape(doc, other, 0, 0, c, isWall);
+    expect(objectsAt(doc, 0, 0).map((o) => o.arch)).toEqual(["s_0", "chest"]);
+    // Without it, the piece goes on top as before.
+    doc = drawShape(doc, wall, 0, 0, c);
+    expect(objectsAt(doc, 0, 0).map((o) => o.arch)).toEqual([
+      "s_0",
+      "chest",
+      "w_0",
+    ]);
   });
 
   it("re-joins the neighbours after an erase and keeps attributes", () => {

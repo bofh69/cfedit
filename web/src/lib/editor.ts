@@ -66,6 +66,17 @@ function floorsAt(
 export type InsertMode = "auto" | "top" | "abovefloor";
 
 /**
+ * Whether Paint's auto mode replaces `o` with a new wall: it is a wall or
+ * a door, but not one of the black `blocked` squares round a map.
+ */
+export function replaceableWall(
+  o: MapObject,
+  index: ArchIndex | null,
+): boolean {
+  return o.arch !== "blocked" && layerOf(o.view, index) === "wall";
+}
+
+/**
  * Places `arch` on a tile. A floor always replaces the tile's floor; for
  * anything else `mode` says where it goes (see `InsertMode`).
  */
@@ -87,10 +98,7 @@ export function paint(
     return removed.add([MapObject.create(arch, x, y, doc.newline), ...others]);
   }
   if (mode === "auto" && layerOf({ arch, x, y, attrs: [] }, index) === "wall") {
-    // The black `blocked` squares round a map are not walls to replace.
-    const walls = here.filter(
-      (o) => o.arch !== "blocked" && layerOf(o.view, index) === "wall",
-    );
+    const walls = here.filter((o) => replaceableWall(o, index));
     const top = walls.at(-1);
     if (top) {
       if (top.arch === arch) return doc;

@@ -104,6 +104,7 @@
     shiftRect,
     wandSelect,
     type InsertMode,
+    replaceableWall,
     addInto,
     moveInto,
     moveOut,
@@ -1537,7 +1538,14 @@
     } else if (b.kind === "shape") {
       const g = shapeOf(b);
       if (g)
-        doc = drawShape(doc, g, x, y, shapeContext(view.width, view.height));
+        doc = drawShape(
+          doc,
+          g,
+          x,
+          y,
+          shapeContext(view.width, view.height),
+          insertMode === "auto" ? (o) => replaceableWall(o, index) : undefined,
+        );
     } else if (b.kind === "object") {
       // A preset: this object, with its attributes, on top (a floor
       // replaces the floor), unless the same object is already on top.
