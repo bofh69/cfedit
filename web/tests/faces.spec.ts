@@ -98,6 +98,9 @@ describe("layerOf", () => {
       button: { type: 30, no_pick: true },
       weak_wall: { alive: true, blocksview: true, no_pick: true },
       golem: { alive: true, blocks: true, no_pick: true },
+      // A generator that is not a monster, and a monster that breeds.
+      stalker_gen: { alive: true, generator: true, no_pick: true },
+      mouse: { alive: true, generator: true, monster: true, no_pick: true },
     },
   };
   it("sorts objects by their arch", () => {
@@ -113,6 +116,8 @@ describe("layerOf", () => {
       "other",
       "wall",
       "monster",
+      "other",
+      "monster",
     ]);
   });
   it("lets the object's own flags win", () => {
@@ -120,6 +125,8 @@ describe("layerOf", () => {
     expect(layerOf(obj("button", [["is_floor", "1"]]), ix)).toBe("floor");
     expect(layerOf(obj("sword", [["type", "41"]]), ix)).toBe("exit");
     expect(layerOf(obj("orc", [["alive", "0"]]), ix)).toBe("item");
+    expect(layerOf(obj("orc", [["generator", "1"]]), ix)).toBe("other");
+    expect(layerOf(obj("stalker_gen", [["monster", "1"]]), ix)).toBe("monster");
   });
   it("puts unknown arches and maps without an index in everything else", () => {
     expect(layerOf(obj("nothing"), ix)).toBe("other");

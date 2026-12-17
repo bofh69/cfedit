@@ -98,9 +98,11 @@ const DOORS = new Set([20, 23]);
 /**
  * The layer an object is in: a floor; a wall or door (it blocks the
  * view, or blocks walking and cannot be picked up, breakable ones
- * included); a monster (or another living thing, generators included);
+ * included); a monster (or another living thing, but not a generator
+ * that is not a monster itself);
  * an exit or teleporter; an item (it can be picked up);
- * or everything else (buttons, spawn points, scenery that is not a wall).
+ * or everything else (buttons, spawn points, generators, scenery that is
+ * not a wall).
  * An object's own flags override its arch's.
  */
 export function layerOf(o: ObjectView, index: ArchIndex | null): Layer {
@@ -123,7 +125,13 @@ export function layerOf(o: ObjectView, index: ArchIndex | null): Layer {
       (attr(o, "no_pass") === "1" || arch?.blocks === true))
   )
     return "wall";
-  if (flag("alive", arch?.alive)) return "monster";
+  if (flag("alive", arch?.alive)) {
+    // A generator that is not a monster itself (a mouse hole, a stalker
+    // generator) is not one here; one that is (a mouse, which breeds) is.
+    if (flag("generator", arch?.generator) && !flag("monster", arch?.monster))
+      return "other";
+    return "monster";
+  }
   // Without the arch index nothing is known to stay put.
   if (!noPick && arch) return "item";
   return "other";
