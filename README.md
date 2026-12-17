@@ -2,6 +2,8 @@
 
 A web app for viewing and editing Crossfire's maps, arches and other server files. Git is the source of truth: you edit a private copy, send it for review, and an approved change is committed and pushed.
 
+[A short tour](https://bofh69.github.io/cfedit/) shows each editor, the map editor's tabs and the review process, with screenshots.
+
 ## Features
 
 - **Map editor**: maps drawn with the real arch images; paint, fill, select, move, mirror and rotate; random and shape groups, prefabs and palettes; content generated from examples; and checks that find broken exits, unreachable areas and other problems as you edit.
