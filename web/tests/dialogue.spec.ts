@@ -202,6 +202,22 @@ describe("dialogue checks", () => {
     ]);
   });
 
+  it("names a reply with no text, which stops the game's script", () => {
+    const rules = [
+      {
+        match: ["*"],
+        msg: ["Will you help?"],
+        replies: [["no"], ["yes", "Yes."]],
+      },
+      { match: ["no"], msg: ["Pity."] },
+      { match: ["yes"], msg: ["Good."] },
+    ];
+    expect(check(JSON.stringify({ rules }))).toEqual([
+      '0 error: The reply ["no"] has no text: write [word, text], the text being what the player is shown saying. In the game the NPC says its message, then the script stops at this reply, so the rule\'s effects do not happen.',
+      "0 warning: This rule answers everything with no conditions, so the 2 rules after it are never used.",
+    ]);
+  });
+
   it("matches words as the server does", () => {
     expect(answers("Hello there", ["hello"])).toBe(true);
     expect(answers("HELLO", ["hello"])).toBe(true);

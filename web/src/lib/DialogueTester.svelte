@@ -206,10 +206,29 @@
   </fieldset>
 {/snippet}
 
+{#snippet ruleLink(rule: { file: string | null; index: number })}
+  {#if rule.file !== null}
+    <a href={formatRoute({ kind: "file", path: rule.file })}>
+      rule {rule.index + 1} of {rule.file}
+    </a>
+  {:else if onrule && source.kind === "json"}
+    <button class="link" onclick={() => onrule?.(rule.index)}>
+      rule {rule.index + 1}
+    </button>
+  {:else}
+    {source.kind === "match" ? "@match" : "rule"}
+    {rule.index + 1}
+  {/if}
+{/snippet}
+
 <section class="talk pane-fill" aria-label="Talk to the NPC">
   <ol class="log pane-scroll" bind:this={logEl} aria-label="Conversation">
     {#each log as e, i (i)}
-      <li class={e.kind} class:problem={e.kind === "effect" && e.problem}>
+      <li
+        class={e.kind}
+        class:problem={(e.kind === "effect" && e.problem) ||
+          (e.kind === "note" && e.rule !== undefined)}
+      >
         {#if e.kind === "player"}
           <span class="who">You {VERBS[e.type] ?? "say"}:</span>
           {e.text}
@@ -218,20 +237,7 @@
           <span class="said">{e.text}</span>
           {#if e.rule || e.choice}
             <span class="from muted small">
-              {#if e.rule}
-                {#if e.rule.file !== null}
-                  <a href={formatRoute({ kind: "file", path: e.rule.file })}>
-                    rule {e.rule.index + 1} of {e.rule.file}
-                  </a>
-                {:else if onrule && source.kind === "json"}
-                  <button class="link" onclick={() => onrule?.(e.rule!.index)}>
-                    rule {e.rule.index + 1}
-                  </button>
-                {:else}
-                  {source.kind === "match" ? "@match" : "rule"}
-                  {e.rule.index + 1}
-                {/if}
-              {/if}
+              {#if e.rule}{@render ruleLink(e.rule)}{/if}
               {#if e.choice}
                 · message {e.choice.index + 1} of {e.choice.of}, at random
               {/if}
@@ -239,6 +245,9 @@
           {/if}
         {:else}
           {e.text}
+          {#if e.kind === "note" && e.rule}
+            <span class="from muted small">{@render ruleLink(e.rule)}</span>
+          {/if}
         {/if}
       </li>
     {:else}
@@ -393,7 +402,8 @@
     font-style: italic;
     color: var(--muted);
   }
-  .effect.problem {
+  .effect.problem,
+  .note.problem {
     color: var(--warning);
   }
   .replies {

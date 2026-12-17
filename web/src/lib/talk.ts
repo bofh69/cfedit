@@ -18,7 +18,9 @@ import {
   asRule,
   DialogueFile,
   includePath,
+  ruleShapeProblem,
   type Rule,
+  type Step,
 } from "./dialogue";
 
 /** The player the NPC talks to: what conditions read and effects change. */
@@ -75,7 +77,12 @@ export type TalkEvent =
       choice?: { index: number; of: number };
     }
   | { kind: "effect"; text: string; problem?: boolean }
-  | { kind: "note"; text: string };
+  | {
+      kind: "note";
+      text: string;
+      /** The rule the note is about, as for `npc`. */
+      rule?: { file: string | null; index: number };
+    };
 
 export interface Offer {
   word: string;
@@ -296,10 +303,32 @@ export interface Source {
 /** Reads a file a dialogue includes. */
 export type Loader = (path: string) => Promise<string>;
 
-interface Placed {
-  rule: Rule;
-  file: string | null;
-  index: number;
+type Placed = { file: string | null; index: number } & (
+  | { rule: Rule }
+  /** A rule the tester cannot read, with its words and conditions
+   * (`null`: they cannot be read either), and why. */
+  | { broken: string; match: string[]; pre: Step[] | null }
+);
+
+const isWords = (v: unknown): v is string[] =>
+  Array.isArray(v) && v.every((x) => typeof x === "string");
+
+/** A rule the tester cannot read, when its words can be: the game may
+ * still pick it, so it keeps its place. */
+function brokenRule(
+  value: unknown,
+): { broken: string; match: string[]; pre: Step[] | null } | null {
+  const broken = ruleShapeProblem(value);
+  if (broken === null || !value || typeof value !== "object") return null;
+  const o = value as Record<string, unknown>;
+  if (o.include !== undefined || !isWords(o.match)) return null;
+  const pre =
+    o.pre === undefined
+      ? []
+      : Array.isArray(o.pre) && o.pre.every(isWords)
+        ? o.pre
+        : null;
+  return { broken, match: o.match, pre };
 }
 
 /** The rules, with included files' rules in their place when their
@@ -317,7 +346,11 @@ async function rulesOf(
   const d = new DialogueFile(src.text);
   for (const [index, { value }] of d.rules().entries()) {
     const rule = asRule(value);
-    if (!rule) continue;
+    if (!rule) {
+      const b = brokenRule(value);
+      if (b) out.push({ ...b, file, index });
+      continue;
+    }
     if (!rule.include) {
       out.push({ rule, file, index });
       continue;
@@ -395,7 +428,21 @@ export async function sayToDialogue(
   const events: TalkEvent[] = [];
   const rules = await rulesOf(src, p, load, unknowns, events);
   events.unshift(playerLine(said, state));
-  for (const { rule, file, index } of rules) {
+  for (const placed of rules) {
+    const { file, index } = placed;
+    if ("broken" in placed) {
+      if (!answers(said, placed.match)) continue;
+      if (placed.pre && !holds(p, placed.pre, unknowns)) continue;
+      // The game would pick this rule: what it does with it is not the
+      // tester's to guess, so the turn stops here.
+      events.push({
+        kind: "note",
+        text: `The tester cannot read the rule that answers this: ${placed.broken}`,
+        rule: { file, index },
+      });
+      return { events, offered: [], unknowns };
+    }
+    const { rule } = placed;
     if (!answers(said, rule.match) || !holds(p, rule.pre, unknowns)) continue;
     const n = rule.msg.length;
     const i = n > 1 ? (opts.pick ?? random)(n) : 0;

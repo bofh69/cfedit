@@ -158,6 +158,48 @@ The gate is closed.
 @match *
 Eh?`;
 
+describe("talking to a dialogue with a rule the tester cannot read", () => {
+  const text = JSON.stringify({
+    rules: [
+      { match: ["job"], msg: ["I sell bread."] },
+      {
+        match: ["*"],
+        pre: [["token", "met", "1"]],
+        msg: ["Back again?"],
+        replies: [["no"]],
+      },
+      { match: ["*"], msg: ["Hello."] },
+    ],
+  });
+  const say = (said: string, p = newPlayer()) =>
+    sayToDialogue({ text }, said, p, { offered: [] }, load, npc);
+
+  it("answers with the rules before it", async () => {
+    expect((await say("any job?")).events[1]).toMatchObject({
+      text: "I sell bread.",
+    });
+  });
+
+  it("passes over it when its conditions do not hold", async () => {
+    expect((await say("hi")).events[1]).toMatchObject({ text: "Hello." });
+  });
+
+  it("stops at it, saying why, when it would answer", async () => {
+    const p = newPlayer();
+    p.tokens.met = "1";
+    const t = await say("hi", p);
+    expect(t.events).toHaveLength(2);
+    expect(t.events[1]).toMatchObject({
+      kind: "note",
+      rule: { file: null, index: 1 },
+    });
+    expect((t.events[1] as { text: string }).text).toMatch(
+      /^The tester cannot read the rule that answers this: The reply \["no"\] has no text/,
+    );
+    expect(t.offered).toEqual([]);
+  });
+});
+
 describe("talking to an @match message", () => {
   it("reads the blocks as the server does", () => {
     const b = matchBlocks(old);

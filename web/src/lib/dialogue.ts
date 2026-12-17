@@ -272,33 +272,65 @@ export const RULE_KEYS = [
 const isStrings = (v: unknown): v is string[] =>
   Array.isArray(v) && v.every((x) => typeof x === "string");
 
-/** A rule's fields, or `null` when its shape is not one the form shows. */
-export function asRule(v: unknown): Rule | null {
-  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+/**
+ * What is wrong with a rule's `replies`, naming the first bad reply, or
+ * `null` when each is `[word, text]` or `[word, text, type]`.
+ */
+export function repliesProblem(replies: unknown): string | null {
+  if (!Array.isArray(replies))
+    return '"replies" must be a list of replies: [["word", "text"], …].';
+  for (const r of replies) {
+    const shown = JSON.stringify(r);
+    if (
+      !Array.isArray(r) ||
+      !r.every((x) => typeof x === "string" || typeof x === "number")
+    )
+      return `The reply ${shown} must be [word, text] or [word, text, type].`;
+    if (r.length < 2)
+      // CFDialog.py adds each reply as reply[0], reply[1] after the NPC
+      // has spoken, and stops there.
+      return `The reply ${shown} has no text: write [word, text], the text being what the player is shown saying. In the game the NPC says its message, then the script stops at this reply, so the rule's effects do not happen.`;
+    if (r.length > 3)
+      return `The reply ${shown} has more than [word, text, type].`;
+  }
+  return null;
+}
+
+/**
+ * Why a rule's shape is not one the form shows (and the tester cannot
+ * read), or `null` when it is.
+ */
+export function ruleShapeProblem(v: unknown): string | null {
+  if (!v || typeof v !== "object" || Array.isArray(v))
+    return "A rule must be a JSON object.";
   const o = v as Record<string, unknown>;
   const steps = (x: unknown) =>
     x === undefined || (Array.isArray(x) && x.every(isStrings));
-  if (o.comment !== undefined && typeof o.comment !== "string") return null;
-  if (!steps(o.pre) || !steps(o.post)) return null;
+  if (o.comment !== undefined && typeof o.comment !== "string")
+    return "The comment must be a string.";
+  for (const key of ["pre", "post"] as const)
+    if (!steps(o[key]))
+      return `"${key}" must be a list of ${key === "pre" ? "conditions" : "effects"}, each a list of words.`;
   if (o.include !== undefined) {
-    if (!isStrings(o.include)) return null;
-  } else if (!isStrings(o.match) || !isStrings(o.msg)) return null;
-  if (o.match !== undefined && !isStrings(o.match)) return null;
-  if (o.msg !== undefined && !isStrings(o.msg)) return null;
-  if (
-    o.replies !== undefined &&
-    !(
-      Array.isArray(o.replies) &&
-      o.replies.every(
-        (r) =>
-          Array.isArray(r) &&
-          r.length >= 2 &&
-          r.length <= 3 &&
-          r.every((x) => typeof x === "string" || typeof x === "number"),
-      )
-    )
-  )
-    return null;
+    if (!isStrings(o.include))
+      return '"include" must be a list of dialogue files.';
+  } else {
+    if (!isStrings(o.match))
+      return 'A rule needs "match": the words it answers.';
+    if (!isStrings(o.msg)) return 'A rule needs "msg": what the NPC says.';
+  }
+  if (o.match !== undefined && !isStrings(o.match))
+    return '"match" must be a list of words.';
+  if (o.msg !== undefined && !isStrings(o.msg))
+    return '"msg" must be a list of messages.';
+  if (o.replies !== undefined) return repliesProblem(o.replies);
+  return null;
+}
+
+/** A rule's fields, or `null` when its shape is not one the form shows. */
+export function asRule(v: unknown): Rule | null {
+  if (ruleShapeProblem(v) !== null) return null;
+  const o = v as Record<string, unknown>;
   return {
     comment: o.comment as string | undefined,
     match: (o.match as string[] | undefined) ?? [],
@@ -858,13 +890,9 @@ export function dialogueProblems(
           );
       });
     if (o.replies !== undefined) {
-      if (!shapes[i]?.replies)
-        add(
-          i,
-          "error",
-          "Each reply must be [word, text] or [word, text, type].",
-        );
-      else
+      const bad = repliesProblem(o.replies);
+      if (bad) add(i, "error", bad);
+      else if (shapes[i]?.replies)
         for (const r of shapes[i]!.replies!) {
           if (r[2] !== undefined && !["0", "1", "2"].includes(r[2]))
             add(
