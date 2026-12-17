@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cfedit: a tour</title>
+<meta name="description" content="A short tour of cfedit, a web app for editing Crossfire's maps, arches and other server files, with a review step before anything reaches git.">
+<style>
+  :root {
+    --bg: #f6f5f2;
+    --panel: #ecebe6;
+    --text: #1d1d1b;
+    --muted: #6b6a65;
+    --line: #d9d7d0;
+    --accent: #2f6fbf;
+    --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1c1a;
+      --panel: #252523;
+      --text: #e8e6e0;
+      --muted: #a09e97;
+      --line: #3a3a36;
+      --accent: #7aa9e6;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    overflow: hidden;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.6rem 1.25rem;
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+  }
+  header .name { font-weight: 700; font-size: 1.05rem; }
+  header a { color: var(--accent); text-decoration: none; }
+  header a:hover { text-decoration: underline; }
+  nav.sections { display: flex; gap: 0.25rem; flex-wrap: wrap; flex: 1; }
+  nav.sections button {
+    font: inherit;
+    font-size: 0.85rem;
+    border: 1px solid transparent;
+    background: none;
+    color: var(--muted);
+    padding: 0.2rem 0.65rem;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+  nav.sections button:hover { color: var(--text); border-color: var(--line); }
+  nav.sections button[aria-current="true"] {
+    color: #fff;
+    background: var(--accent);
+  }
+  main { position: relative; min-height: 0; }
+  section.slide {
+    position: absolute;
+    inset: 0;
+    display: none;
+    grid-template-rows: auto 1fr;
+    gap: 0.75rem;
+    padding: 1rem 1.5rem 0.75rem;
+  }
+  section.slide.shown { display: grid; }
+  .slide h2 { margin: 0; font-size: 1.45rem; font-weight: 650; }
+  .slide .kicker {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--accent);
+    font-weight: 600;
+    margin-bottom: 0.15rem;
+  }
+  .slide .kicker code { text-transform: none; letter-spacing: 0; font-size: 1.1em; }
+  .slide p { margin: 0.35rem 0 0; color: var(--muted); max-width: 70rem; line-height: 1.45; }
+  .slide p code { font-family: var(--mono); font-size: 0.9em; }
+  .shot { min-height: 0; display: flex; justify-content: center; align-items: flex-start; }
+  .shot img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    box-shadow: 0 6px 24px rgb(0 0 0 / 0.12);
+    background: #fff;
+    cursor: zoom-in;
+  }
+  /* The title and closing slides */
+  section.slide.text { grid-template-rows: 1fr; align-items: center; justify-items: center; }
+  .text .inner { max-width: 48rem; }
+  .text h1 { font-size: 3rem; margin: 0 0 0.5rem; }
+  .text .lead { font-size: 1.25rem; color: var(--text); line-height: 1.5; }
+  .text ul { color: var(--muted); line-height: 1.7; padding-left: 1.2rem; }
+  .text a { color: var(--accent); }
+  .text .hint { font-size: 0.9rem; margin-top: 1.5rem; }
+  kbd {
+    font-family: var(--mono);
+    font-size: 0.85em;
+    border: 1px solid var(--line);
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    padding: 0 0.3em;
+    background: var(--panel);
+  }
+  footer {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.5rem 1.25rem;
+    border-top: 1px solid var(--line);
+    background: var(--panel);
+    font-size: 0.9rem;
+    color: var(--muted);
+  }
+  footer button {
+    font: inherit;
+    border: 1px solid var(--line);
+    background: var(--bg);
+    color: var(--text);
+    border-radius: 6px;
+    padding: 0.25rem 0.8rem;
+    cursor: pointer;
+  }
+  footer button:disabled { opacity: 0.4; cursor: default; }
+  .progress { flex: 1; height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
+  .progress > div { height: 100%; background: var(--accent); transition: width 0.2s; }
+  /* Full-size view of a screenshot */
+  dialog.zoom {
+    border: none;
+    padding: 0;
+    background: transparent;
+    max-width: 100vw;
+    max-height: 100vh;
+  }
+  dialog.zoom::backdrop { background: rgb(0 0 0 / 0.75); }
+  dialog.zoom img { display: block; max-width: 98vw; max-height: 96vh; cursor: zoom-out; }
+  @media (max-width: 760px) {
+    header { flex-wrap: wrap; }
+    .text h1 { font-size: 2.2rem; }
+    section.slide { padding: 0.75rem; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <span class="name">cfedit</span>
+  <nav class="sections" aria-label="Parts"></nav>
+  <a href="https://github.com/bofh69/cfedit">GitHub</a>
+</header>
+
+<main>
+  <section class="slide text" data-section="Start">
+    <div class="inner">
+      <h1>cfedit</h1>
+      <p class="lead">A web app for viewing and editing Crossfire's maps, arches and other server files. Git is the source of truth: you edit a private copy, send it for review, and an approved change is committed.</p>
+      <ul>
+        <li>a page from each editor</li>
+        <li>the tabs of the map editor</li>
+        <li>a change going through review, from paint to commit</li>
+      </ul>
+      <p>Every screenshot is of the real crossfire-maps and crossfire-arch repositories, mostly of Scorn.</p>
+      <p class="hint">Use <kbd>←</kbd> <kbd>→</kbd> or <kbd>Space</kbd> to move, click a screenshot to see it full size.</p>
+    </div>
+  </section>
+
+  <section class="slide" data-section="Start">
+    <div>
+      <div class="kicker">Signing in</div>
+      <h2>Passwords, passkeys, GitLab and GitHub</h2>
+      <p>Accounts sign in with a password or a passkey, or through any OpenID Connect provider (GitLab here) or GitHub. On your own machine cfedit can instead run in single-user mode, with no sign-in at all.</p>
+    </div>
+    <div class="shot"><img src="img/01-signin.png" alt="The sign-in screen with a user name and password, and buttons to sign in with a passkey, GitLab and GitHub"></div>
+  </section>
+
+  <section class="slide" data-section="Start">
+    <div>
+      <div class="kicker">Browsing</div>
+      <h2>Every file in git, drawn as the game would</h2>
+      <p>The file panel holds both repositories. A map opens in the viewer with the real arch images; here Goth's Tavern in Scorn. “Edit” starts a private copy.</p>
+    </div>
+    <div class="shot"><img src="img/02-viewer.png" alt="Goth's Tavern in the map viewer, with the file tree on the left"></div>
+  </section>
+
+  <!-- The map editor -->
+  <section class="slide" data-section="Map editor">
+    <div>
+      <div class="kicker">Map editor · Tile</div>
+      <h2>Inspect a tile and edit its objects</h2>
+      <p>The toolbar has select, magic wand, move, paint, line, rectangle, erase, fill and pick. Clicking the bartender shows the tile's objects and a form built from the object type schema: what is set on this object, and what it gets from its arch.</p>
+    </div>
+    <div class="shot"><img src="img/10-map-tile.png" alt="The map editor with the bartender's tile chosen and its attributes in a form"></div>
+  </section>
+
+  <section class="slide" data-section="Map editor">
+    <div>
+      <div class="kicker">Map editor · Brushes · Arches</div>
+      <h2>Every arch in crossfire-arch, by folder or by search</h2>
+      <p>The Brushes tab holds what you paint with: arches, groups, prefabs, palettes and content types.</p>
+    </div>
+    <div class="shot"><img src="img/11-map-arches.png" alt="The Brushes tab listing arch folders such as armour, connect, door, floor and monster"></div>
+  </section>
+
+  <section class="slide" data-section="Map editor">
+    <div>
+      <div class="kicker">Map editor · Brushes · Groups</div>
+      <h2>Walls that join up as you draw</h2>
+      <p>A shape group has a piece for each way of joining its neighbours, so drawing gives corners, T pieces and crossings. The wall families in crossfire-arch are built in; random groups pick an arch by weight.</p>
+    </div>
+    <div class="shot"><img src="img/12-map-groups.png" alt="The Groups tab with the built-in shape groups awall, bench, bwall, counter, dirtroad and more"></div>
+  </section>
+
+  <section class="slide" data-section="Map editor">
+    <div>
+      <div class="kicker">Map editor · Brushes · Palettes</div>
+      <h2>The pickmaps, as palettes</h2>
+      <p>The pickmaps in crossfire-maps are built-in palettes. Your own palettes collect arches, presets, groups and prefabs.</p>
+    </div>
+    <div class="shot"><img src="img/13-map-palettes.png" alt="The Palettes tab showing the armour pickmap as a grid of item images"></div>
+  </section>
+
+  <section class="slide" data-section="Map editor">
+    <div>
+      <div class="kicker">Map editor · Find</div>
+      <h2>Find, replace and set</h2>
+      <p>Find by arch, name or any attribute, with <code>*</code> and <code>?</code>. Step through what is found, replace it all with the brush, or set an attribute on every one.</p>
+    </div>
+    <div class="shot"><img src="img/15-map-find.png" alt="The Find tab listing 103 chairs found on the map"></div>
+  </section>
+
+  <section class="slide" data-section="Map editor">
+    <div>
+      <div class="kicker">Map editor · Problems</div>
+      <h2>Checks while you edit</h2>
+      <p>Broken exits, unreachable areas, connections nothing sets off, dialogue mistakes, monsters far above the map's difficulty and more, each linked to its tile.</p>
+    </div>
+    <div class="shot"><img src="img/16-map-problems.png" alt="The Problems tab with warnings about dialogues, exits and a connection nothing sets off"></div>
+  </section>
+
+  <section class="slide" data-section="Map editor">
+    <div>
+      <div class="kicker">Map editor · Overview</div>
+      <h2>How the map hangs together</h2>
+      <p>Connections (what sets each one off and what it works), exits, monsters, and locks and keys, each with a link to its tile.</p>
+    </div>
+    <div class="shot"><img src="img/17-map-overview.png" alt="The Overview tab listing the map's connections with the buttons and gates on each"></div>
+  </section>
+
+  <section class="slide" data-section="Map editor">
+    <div>
+      <div class="kicker">Map editor · Map properties</div>
+      <h2>The map's header</h2>
+      <p>Name, size, region and difficulty (with the difficulty the game would work out from the monsters), shifting or growing the map, notes and map lore.</p>
+    </div>
+    <div class="shot"><img src="img/18-map-properties.png" alt="The Map properties tab for Goth's Tavern"></div>
+  </section>
+
+  <section class="slide" data-section="Map editor">
+    <div>
+      <div class="kicker">Map editor · History</div>
+      <h2>Every edit, by what it did</h2>
+      <p>Three barrels, a table and a chair painted by the west wall. Choosing an entry undoes or redoes everything up to it in one go.</p>
+    </div>
+    <div class="shot"><img src="img/19-map-history.png" alt="The History tab listing Paint barrel three times, Paint table and Paint chair"></div>
+  </section>
+
+  <!-- The other editors -->
+  <section class="slide" data-section="Editors">
+    <div>
+      <div class="kicker">Arch editor · <code>arch/shop/bank_scorn.arc</code></div>
+      <h2>Arches as forms</h2>
+      <p>The Scorn bank: its face and parts, and its attributes in a form, with a Raw view. Each label says what the attribute does, taken from crossfire-server.</p>
+    </div>
+    <div class="shot"><img src="img/20-arch.png" alt="The arch editor showing bank_scorn, its four parts and its attributes"></div>
+  </section>
+
+  <section class="slide" data-section="Editors">
+    <div>
+      <div class="kicker">Face editor · <code>arch/shop/bank_scorn.face</code></div>
+      <h2>Faces and animations</h2>
+      <p>Each face with its image, magic map colour, visibility, floor flag and smoothing face; animations with their frames, played in place.</p>
+    </div>
+    <div class="shot"><img src="img/21-face.png" alt="The face editor showing the bank_scorn face"></div>
+  </section>
+
+  <section class="slide" data-section="Editors">
+    <div>
+      <div class="kicker">Treasure list editor · <code>arch/treasures.trs</code></div>
+      <h2>Treasure lists as trees</h2>
+      <p>Each list's entries with their chance (and share of a <code>treasureone</code> list), magic and number, <em>if made</em> and <em>if not made</em> branches, and the arches that use the list.</p>
+    </div>
+    <div class="shot"><img src="img/22-treasure.png" alt="The treasure list editor showing random_wealth, a treasureone list of gold coins"></div>
+  </section>
+
+  <section class="slide" data-section="Editors">
+    <div>
+      <div class="kicker">Dialogue editor · <code>maps/scorn/taverns/fran.msg</code></div>
+      <h2>NPC dialogues, and a way to try them</h2>
+      <p>Rules as cards, in the order they are tried: words, conditions, messages, effects and replies. The Talk tab plays the dialogue as the game would; here Fran in Scorn answers and links to the rule that did.</p>
+    </div>
+    <div class="shot"><img src="img/23-dialogue.png" alt="Fran's dialogue rules, and a conversation with Fran in the Talk tab"></div>
+  </section>
+
+  <section class="slide" data-section="Editors">
+    <div>
+      <div class="kicker">Quest editor · <code>maps/scorn/aristocracy.quests</code></div>
+      <h2>Quests and their steps</h2>
+      <p>The Scorn Nobility: its title, face, description and steps, and everything else that refers to it (scripts, dialogue rules, map objects and other quests), linked.</p>
+    </div>
+    <div class="shot"><img src="img/24-quest.png" alt="The quest editor showing The Scorn Nobility and its related quests"></div>
+  </section>
+
+  <section class="slide" data-section="Editors">
+    <div>
+      <div class="kicker">Scene editor · <code>maps/animations/maps/navar_city/university-dorlf.animation</code></div>
+      <h2>CFAnim scenes on a timeline</h2>
+      <p>Scorn has no scenes, so this one is from Navar City: the settings, what starts it (Professor Dorlf on the university map), and each scene's commands on a timeline coloured by kind. “Play on the map…” plays it where it runs.</p>
+    </div>
+    <div class="shot"><img src="img/25-scene.png" alt="The scene editor showing the Lorkas scene with its moveto, say and message commands"></div>
+  </section>
+
+  <section class="slide" data-section="Editors">
+    <div>
+      <div class="kicker">Licence editor · <code>quest_scorn_aristocracy.base.LICENSE</code></div>
+      <h2>Image licences</h2>
+      <p>The images a licence covers beside its fields: source, author, licence and licence URL, with links to open them. Unknown or non-free licences are marked.</p>
+    </div>
+    <div class="shot"><img src="img/26-licence.png" alt="The licence editor for the Scorn aristocracy quest image"></div>
+  </section>
+
+  <section class="slide" data-section="Editors">
+    <div>
+      <div class="kicker">Text editor</div>
+      <h2>Any file as text</h2>
+      <p>Every editor has a Text view, and any other file opens in it: colours for Crossfire's files, Python and JSON, completion of attributes, arches, faces and treasure lists, and markers on lines with problems.</p>
+    </div>
+    <div class="shot"><img src="img/29-text.png" alt="Goth's Tavern as text, with highlighted map attributes"></div>
+  </section>
+
+  <!-- Review -->
+  <section class="slide" data-section="Review">
+    <div>
+      <div class="kicker">Review · 1 of 7</div>
+      <h2>Send a copy for review</h2>
+      <p>The barrels, table and chair are saved as version 2 of the copy, then submitted with a title and a description. Other copies can go along, to be committed together.</p>
+    </div>
+    <div class="shot"><img src="img/30-review-submit.png" alt="The Review tab of the copy with a title and a description filled in"></div>
+  </section>
+
+  <section class="slide" data-section="Review">
+    <div>
+      <div class="kicker">Review · 2 of 7</div>
+      <h2>The reviewer sees what changed</h2>
+      <p>The request shows where the copy started and the map after, before or side by side, with the changed tiles outlined, and the changes tile by tile.</p>
+    </div>
+    <div class="shot"><img src="img/31-review-side.png" alt="The request with the map before and after side by side and the changed tiles outlined in red"></div>
+  </section>
+
+  <section class="slide" data-section="Review">
+    <div>
+      <div class="kicker">Review · 3 of 7</div>
+      <h2>Comment on a tile, or one object on it</h2>
+      <p>Comments go on the whole request, a tile, one object on a tile, or a line of a text file.</p>
+    </div>
+    <div class="shot"><img src="img/32-review-comment.png" alt="A comment on the barrel on tile 7, 10"></div>
+  </section>
+
+  <section class="slide" data-section="Review">
+    <div>
+      <div class="kicker">Review · 4 of 7</div>
+      <h2>The author is told</h2>
+      <p>Notifications for comments, reviews and commits; they can also be sent by e-mail.</p>
+    </div>
+    <div class="shot"><img src="img/33-review-notified.png" alt="The notifications dialog with the reviewer's comment"></div>
+  </section>
+
+  <section class="slide" data-section="Review">
+    <div>
+      <div class="kicker">Review · 5 of 7</div>
+      <h2>…and answers</h2>
+      <p>Threads can be answered and marked resolved. Asking for changes sends the request back to the author, who can save a new version and resubmit.</p>
+    </div>
+    <div class="shot"><img src="img/34-review-reply.png" alt="The author's reply under the reviewer's comment"></div>
+  </section>
+
+  <section class="slide" data-section="Review">
+    <div>
+      <div class="kicker">Review · 6 of 7</div>
+      <h2>Approve, ask for changes or reject</h2>
+      <p>Only users with the review right on every file can decide, and never on their own request. Approval needs the checks to pass and no newer commits to the file in git.</p>
+    </div>
+    <div class="shot"><img src="img/35-review-approve.png" alt="The Review tab with Approve, Ask for changes and Reject"></div>
+  </section>
+
+  <section class="slide" data-section="Review">
+    <div>
+      <div class="kicker">Review · 7 of 7</div>
+      <h2>Committed to git</h2>
+      <p>Approving commits the change, with the author, the reviewer and a link to the request in the commit message, and pushes it when the server is set to.</p>
+    </div>
+    <div class="shot"><img src="img/36-review-committed.png" alt="The request marked committed, with the commit hash"></div>
+  </section>
+
+  <section class="slide text" data-section="Review">
+    <div class="inner">
+      <h1>Try it</h1>
+      <p class="lead">With Rust, Node.js 22, git, and clones of crossfire-maps and crossfire-arch next to it, <code>scripts/run-local.sh</code> starts cfedit on your own machine.</p>
+      <ul>
+        <li><a href="https://github.com/bofh69/cfedit">The source on GitHub</a></li>
+        <li><a href="https://github.com/bofh69/cfedit/blob/main/docs/features.md">Everything cfedit does</a></li>
+        <li><a href="https://github.com/bofh69/cfedit/blob/main/docs/running.md">Running cfedit</a> and <a href="https://github.com/bofh69/cfedit/blob/main/docs/install.md">installing it on a server</a></li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <button type="button" id="prev" aria-label="Previous slide">←</button>
+  <span id="count" aria-live="polite"></span>
+  <div class="progress"><div id="bar"></div></div>
+  <button type="button" id="next" aria-label="Next slide">→</button>
+</footer>
+
+<dialog class="zoom" id="zoom"><img alt=""></dialog>
+
+<script>
+  const slides = [...document.querySelectorAll("section.slide")];
+  const nav = document.querySelector("nav.sections");
+  const sections = [...new Set(slides.map((s) => s.dataset.section))];
+  const buttons = sections.map((name) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = name;
+    b.onclick = () => show(slides.findIndex((s) => s.dataset.section === name));
+    nav.append(b);
+    return b;
+  });
+  let at = 0;
+  function show(i) {
+    at = Math.max(0, Math.min(slides.length - 1, i));
+    slides.forEach((s, j) => s.classList.toggle("shown", j === at));
+    const section = slides[at].dataset.section;
+    buttons.forEach((b) => b.setAttribute("aria-current", String(b.textContent === section)));
+    document.getElementById("count").textContent = `${at + 1} / ${slides.length}`;
+    document.getElementById("bar").style.width = `${((at + 1) / slides.length) * 100}%`;
+    document.getElementById("prev").disabled = at === 0;
+    document.getElementById("next").disabled = at === slides.length - 1;
+    if (location.hash !== `#${at + 1}`) history.replaceState(null, "", `#${at + 1}`);
+    // Load the next screenshot ahead of time.
+    const next = slides[at + 1]?.querySelector("img");
+    if (next) new Image().src = next.src;
+  }
+  document.getElementById("prev").onclick = () => show(at - 1);
+  document.getElementById("next").onclick = () => show(at + 1);
+  const zoom = document.getElementById("zoom");
+  document.addEventListener("keydown", (e) => {
+    if (zoom.open || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (["ArrowRight", "PageDown", " "].includes(e.key)) { e.preventDefault(); show(at + 1); }
+    else if (["ArrowLeft", "PageUp"].includes(e.key)) { e.preventDefault(); show(at - 1); }
+    else if (e.key === "Home") show(0);
+    else if (e.key === "End") show(slides.length - 1);
+  });
+  let touchX = null;
+  document.addEventListener("touchstart", (e) => { touchX = e.touches[0].clientX; }, { passive: true });
+  document.addEventListener("touchend", (e) => {
+    if (touchX === null) return;
+    const dx = e.changedTouches[0].clientX - touchX;
+    if (Math.abs(dx) > 50) show(at + (dx < 0 ? 1 : -1));
+    touchX = null;
+  });
+  document.querySelectorAll(".shot img").forEach((img) => {
+    img.onclick = () => {
+      zoom.querySelector("img").src = img.src;
+      zoom.querySelector("img").alt = img.alt;
+      zoom.showModal();
+    };
+  });
+  zoom.onclick = () => zoom.close();
+  window.addEventListener("hashchange", () => show(parseInt(location.hash.slice(1), 10) - 1 || 0));
+  show(parseInt(location.hash.slice(1), 10) - 1 || 0);
+</script>
+</body>
+</html>
