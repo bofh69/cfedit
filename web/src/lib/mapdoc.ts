@@ -307,7 +307,9 @@ export class MapObject {
       const at = key === "y" && xLine ? xLine.index + 1 : 1;
       lines.splice(at, 0, `${key} ${value}${newline}`);
     } else {
-      lines.splice(lines.length - 1, 0, `${key} ${value}${newline}`);
+      // After the other attributes, before the inventory.
+      const at = childRanges(lines)[0]?.[0] ?? lines.length - 1;
+      lines.splice(at, 0, `${key} ${value}${newline}`);
     }
     return new MapObject(lines, this.id);
   }

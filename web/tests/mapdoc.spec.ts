@@ -64,7 +64,9 @@ describe("MapDocument", () => {
     const named = doc.replace(chest.withAttr("name", "crate", "\n"));
     expect(named.toText()).toContain("name crate\narch sword");
     const extra = doc.replace(chest.withAttr("weight", "5", "\n"));
-    expect(extra.toText()).toContain("arch sword\nend\nweight 5\nend\n");
+    expect(extra.toText()).toContain(
+      "name box\nweight 5\narch sword\nend\nend\n",
+    );
     const header = doc.withHeaderAttr("width", "10");
     expect(header.view().width).toBe(10);
     expect(header.toText()).toContain("width 10\nheight 2");
@@ -168,6 +170,14 @@ describe("inventories", () => {
     const gone = c.withItem([0], null);
     expect(gone.items().map((i) => i.arch)).toEqual(["bag"]);
     expect(gone.view.msg).toBe("arch not_an_item");
+  });
+
+  it("puts a new attribute before the inventory", () => {
+    const c = chest().withAttr("type", "15", "\n");
+    expect(c.lines.join("")).toContain(
+      "endmsg\ntype 15\narch sword\nname Biter\nend\n",
+    );
+    expect(c.items().map((i) => i.arch)).toEqual(["sword", "bag"]);
   });
 
   it("adds items at the end or before an index, with the file's newline", () => {

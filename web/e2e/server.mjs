@@ -111,6 +111,11 @@ const arches = {
     "Object tower\nface tower.111\ntype 66\nno_pick 1\nend\nMore\nObject tower_2\nface tower.111\ntype 66\nx 1\nend\nMore\nObject tower_3\nface tower.111\ntype 66\ny 1\nend\nMore\nObject tower_4\nface tower.111\ntype 66\nx 1\ny 1\nend\n",
   "misc/cart.arc":
     "Object cart\nface cart.111\nno_pick 1\nend\nMore\nObject cart_2\nface cart.111\nx 1\nend\n", // Treasure lists: one picked from three, and one that uses it.
+  // Event connectors, for the inspector's events (e2e/objecteditor.spec.ts).
+  "system/event_say.arc":
+    "Object event_say\ntype 116\nsubtype 6\ninvisible 1\nno_drop 1\nend\n",
+  "system/event_apply.arc":
+    "Object event_apply\ntype 116\nsubtype 1\ninvisible 1\nno_drop 1\nend\n",
   "misc/chest.trs":
     "##\ntreasureone chest_loot\n\tarch chest\n\t\tchance 3\nmore\n\tarch wall\n\t\tchance 1\n\t\tnrof 2\nmore\n\tlist NONE\n\t\tchance 4\nend\n\n##\ntreasure chest_extra\n\tlist chest_loot\n\t\tchance 50\n\tno\n\t\tarch grass\n\tend\nend\n",
 };
