@@ -13,6 +13,8 @@
   } from "./api";
   import { objectType } from "./exits";
   import type { MapObject } from "./mapdoc";
+  import TileField from "./TileField.svelte";
+  import { formatTile, type Locate, type Tile } from "./tilecoord";
   import {
     bitsOf,
     formatMoves,
@@ -33,6 +35,8 @@
     definition = false,
     dir,
     onset,
+    onsetmany,
+    locate,
   }: {
     object: MapObject;
     index: ArchIndex | null;
@@ -49,6 +53,14 @@
     dir?: string;
     /** Sets an attribute on the object, or removes it with `null`. */
     onset: (key: string, value: string | null) => void;
+    /** Sets several attributes in one edit; else `onset` sets each. */
+    onsetmany?: (pairs: [string, string | null][]) => void;
+    /**
+     * What the button of a tile field (keys `x` and `y`, such as an exit's
+     * `hp` and `sp`) does for tile `t`, or why it does nothing; no button
+     * without it.
+     */
+    locate?: (keys: [string, string], t: Tile) => Locate;
   } = $props();
 
   let schema = $state.raw<TypeSchema | null>(null);
@@ -162,8 +174,35 @@
     text: string;
     flags: Row[];
   }
-  type Item = Row | Flags;
+  /** Two attributes that are a tile's x and y, as one row. */
+  interface Pair {
+    key: string;
+    label: string;
+    text: string;
+    pair: [Row, Row];
+  }
+  type Item = Row | Flags | Pair;
   const isFlags = (i: Item): i is Flags => "flags" in i;
+  const isPair = (i: Item): i is Pair => "pair" in i;
+  /**
+   * The type's coordinate pairs, labelled "… X" and "… Y" (an exit's
+   * destination), by the y key, with the x key.
+   */
+  const partners = $derived.by(() => {
+    const out = new Map<string, string>();
+    if (!def) return out;
+    const xs = new Map<string, string>();
+    for (const [k, label] of def.attrs) {
+      const m = /^(.*) X$/.exec(label);
+      if (m) xs.set(m[1]!, k.toLowerCase());
+    }
+    for (const [k, label] of def.attrs) {
+      const m = /^(.*) Y$/.exec(label);
+      const x = m && xs.get(m[1]!);
+      if (x) out.set(k.toLowerCase(), x);
+    }
+    return out;
+  });
   /** What the flags that are set are called, without their "can ". */
   const flagNames = (f: Flags) =>
     f.flags
@@ -204,9 +243,14 @@
     return placed.groups;
   });
   function groupOf(key: string): Group {
+    // The y of a tile goes where its x does.
+    key = partners.get(key) ?? key;
     let g = groups.get(key);
     if (!g) {
-      g = own.has(key) ? "here" : inherited.has(key) ? "arch" : "other";
+      const y = [...partners].find(([, x]) => x === key)?.[0];
+      const has = (m: Map<string, string>) =>
+        m.has(key) || (y !== undefined && m.has(y));
+      g = has(own) ? "here" : has(inherited) ? "arch" : "other";
       groups.set(key, g);
     }
     return g;
@@ -218,12 +262,25 @@
   function gather(list: Row[]): Item[] {
     const can = (r: Row) => r.field.kind === "bool" && /^can /i.test(r.label);
     const flags = list.filter(can);
-    if (flags.length < 2) return list;
     const out: Item[] = [];
-    for (const r of list)
-      if (!can(r)) out.push(r);
+    for (const r of list) {
+      const ofX = list.find((y) => partners.get(y.key) === r.key);
+      if (ofX)
+        out.push({
+          key: r.key,
+          label: r.label.replace(/ X$/, ""),
+          text: r.text,
+          pair: [r, ofX],
+        });
+      else if (
+        partners.has(r.key) &&
+        list.some((x) => x.key === partners.get(r.key))
+      )
+        continue;
+      else if (!can(r) || flags.length < 2) out.push(r);
       else if (r === flags[0])
         out.push({ key: "can", label: "can", text: "", flags });
+    }
     return out;
   }
   /** Set on this object, set by the arch, and the rest. */
@@ -271,6 +328,27 @@
     onset(spelling.get(key) ?? key, v);
   }
 
+  /** Sets both attributes of a tile row in one edit. */
+  function setPair(p: Pair, t: Tile | null) {
+    error = null;
+    const pairs: [string, string | null][] = [];
+    p.pair.forEach((r, i) => {
+      let v: string | null = t ? String(i ? t.y : t.x) : null;
+      if (v !== null && inherited.get(r.key) === v) v = null;
+      if (v === null && !own.has(r.key)) return;
+      pairs.push([spelling.get(r.key) ?? r.key, v]);
+    });
+    if (!pairs.length) return;
+    if (onsetmany) onsetmany(pairs);
+    else for (const [k, v] of pairs) onset(k, v);
+  }
+  /** A tile row's value: its own, else the arch's, as numbers. */
+  function tileOf(p: Pair, from: (k: string) => string | undefined) {
+    const [x, y] = p.pair.map((r) => from(r.key));
+    if (x === undefined && y === undefined) return null;
+    return { x: Number(x) || 0, y: Number(y) || 0 };
+  }
+
   function setText(r: Row, raw: string) {
     const v = raw.trim();
     if (v === "") return set(r.key, null);
@@ -300,7 +378,47 @@
 </script>
 
 {#snippet item(i: Item)}
-  {#if isFlags(i)}{@render flagsRow(i)}{:else}{@render row(i)}{/if}
+  {#if isFlags(i)}{@render flagsRow(i)}{:else if isPair(i)}{@render pairRow(
+      i,
+    )}{:else}{@render row(i)}{/if}
+{/snippet}
+
+{#snippet pairRow(p: Pair)}
+  {@const mine = p.pair.some((r) => own.has(r.key))}
+  {@const shown = tileOf(p, (k) => own.get(k) ?? inherited.get(k))}
+  {@const keys = p.pair.map((r) => r.key) as [string, string]}
+  <tr class:mine>
+    <th title={p.text}>{p.label}</th>
+    <td>
+      <TileField
+        value={mine ? tileOf(p, value) : null}
+        label={p.label}
+        about={p.text}
+        range={p.pair[0].field.range}
+        placeholder={formatTile(tileOf(p, (k) => inherited.get(k))) || "x, y"}
+        {readonly}
+        locate={locate && shown ? locate(keys, shown) : undefined}
+        onset={(t) => setPair(p, t)}
+        onerror={(m) => (error = m)}
+      />
+    </td>
+    <td>
+      {#if mine && !readonly}
+        <button
+          class="glyph"
+          title={p.pair.some((r) => inherited.has(r.key))
+            ? `Use the arch's value (${formatTile(tileOf(p, (k) => inherited.get(k)))})`
+            : "Remove"}
+          aria-label={p.pair.some((r) => inherited.has(r.key))
+            ? `Use the arch's ${p.label}`
+            : `Remove ${p.label}`}
+          onclick={() => setPair(p, null)}
+        >
+          ✕
+        </button>
+      {/if}
+    </td>
+  </tr>
 {/snippet}
 
 {#snippet flagsRow(f: Flags)}

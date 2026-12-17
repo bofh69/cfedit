@@ -19,7 +19,8 @@
   import FindPanel, { type ReplaceWith } from "./FindPanel.svelte";
   import ObjectPanel from "./ObjectPanel.svelte";
   import InventoryBox from "./InventoryBox.svelte";
-  import { headerValueProblem } from "./mapheader";
+  import { headerValueProblem, type HeaderField } from "./mapheader";
+  import { locateTile, type Tile } from "./tilecoord";
   import MapProperties from "./MapProperties.svelte";
   import ContentTypeBar from "./ContentTypeBar.svelte";
   import ProblemList from "./ProblemList.svelte";
@@ -1843,6 +1844,30 @@
     });
   }
 
+  /** Sets several attributes of `o` in one edit, such as a tile's x and y. */
+  function setAttrs(o: MapObject, pairs: [string, string | null][]) {
+    const apply = (t: MapObject) =>
+      pairs.reduce((a, [k, v]) => a.withAttr(k, v, doc!.newline), t);
+    if (o === target) updateTarget(apply);
+    else
+      edit(`Set ${pairs.map(([k]) => k).join(" and ")}`, (d) =>
+        d.replace(apply(o)),
+      );
+  }
+
+  /** What a tile field's button does: select the tile here, or open the
+   * map an exit leads to. */
+  function locate(o: MapObject, keys: [string, string], t: Tile) {
+    if (!view) return "The map is not loaded.";
+    return locateTile(o.view, keys, t, {
+      index,
+      path,
+      map: view,
+      here: (t) => showProblem(t),
+      open: onopen,
+    });
+  }
+
   function setAttr(o: MapObject, key: string, value: string | null) {
     if (o === target) updateTarget((t) => t.withAttr(key, value, doc!.newline));
     else
@@ -2246,6 +2271,15 @@
     }
     edit(`Set the map's ${key}`, (d) =>
       d.withHeaderAttr(key, v === "" ? null : v),
+    );
+  }
+
+  /** Sets both keys of a tile field, such as the entry point, in one edit. */
+  function setTile(f: HeaderField, t: Tile | null) {
+    edit(`Set the map's ${f.label.toLowerCase()}`, (d) =>
+      d
+        .withHeaderAttr(f.key, t ? String(t.x) : null)
+        .withHeaderAttr(f.yKey!, t ? String(t.y) : null),
     );
   }
 
@@ -3226,6 +3260,8 @@
           {blockError}
           onselect={(p) => select(selectedId, p)}
           onsetattr={setAttr}
+          onsetattrs={setAttrs}
+          {locate}
           onaddattr={addAttr}
           onsetblock={setBlock}
           ondelete={deleteTarget}
@@ -3297,6 +3333,9 @@
         refresh={headerKey}
         {blockError}
         onsetheader={setHeader}
+        onsettile={setTile}
+        onerror={(m) => (notice = m)}
+        onshowtile={(t) => showProblem(t)}
         onreshape={reshape}
         onsetblock={setBlock}
       />

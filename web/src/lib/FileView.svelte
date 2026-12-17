@@ -613,6 +613,9 @@
             refresh={0}
             blockError={null}
             onsetheader={() => {}}
+            onsettile={() => {}}
+            onerror={() => {}}
+            onshowtile={(t) => viewer?.inspect(t)}
             onreshape={() => {}}
             onsetblock={() => {}}
           />

@@ -15,6 +15,8 @@
     type HeaderField,
   } from "./mapheader";
   import MapShape from "./MapShape.svelte";
+  import TileField from "./TileField.svelte";
+  import { onMap, type Tile } from "./tilecoord";
 
   let {
     doc,
@@ -26,6 +28,9 @@
     onsetheader,
     onreshape,
     onsetblock,
+    onsettile,
+    onshowtile,
+    onerror,
   }: {
     doc: MapDocument;
     view: MapView;
@@ -39,6 +44,12 @@
     /** Moves the map's tiles (crop, shift or grow). */
     onreshape: (move: TileMove, what: string) => void;
     onsetblock: (o: MapObject, key: string, text: string) => void;
+    /** Sets (or with null removes) both keys of a tile field. */
+    onsettile: (field: HeaderField, tile: Tile | null) => void;
+    /** Selects (or, in the viewer, inspects) a tile on the map. */
+    onshowtile?: (tile: Tile) => void;
+    /** Says why a typed value was refused. */
+    onerror: (message: string) => void;
   } = $props();
 
   /** Bumped after the suggested difficulty is used. */
@@ -50,9 +61,14 @@
   const given = $derived(Number(header("difficulty")) || 0);
   const head = $derived(doc.header());
   const has = (key: string) => header(key).trim() !== "";
+  const hasField = (f: HeaderField) => has(f.key) || (!!f.yKey && has(f.yKey));
+  const tileOf = (f: HeaderField) => ({
+    x: Number(header(f.key)) || 0,
+    y: Number(header(f.yKey!)) || 0,
+  });
   /** Fields of a group to show: all when editing, the set ones when not. */
   const shownOf = (fields: HeaderField[]) =>
-    readonly ? fields.filter((f) => has(f.key)) : fields;
+    readonly ? fields.filter(hasField) : fields;
   const others = $derived(otherKeys(view.header));
   const isOn = (key: string) => has(key) && header(key).trim() !== "0";
 
@@ -69,7 +85,7 @@
         <tr>
           <th title={f.about}>
             {f.label}
-            <code>{f.key}</code>
+            <code>{f.yKey ? `${f.key}, ${f.yKey}` : f.key}</code>
           </th>
           <td>
             {#if f.kind === "flag"}
@@ -81,6 +97,21 @@
                 title={f.about}
                 onchange={(e) =>
                   onsetheader(f.key, e.currentTarget.checked ? "1" : "")}
+              />
+            {:else if f.kind === "tile"}
+              <TileField
+                value={hasField(f) ? tileOf(f) : null}
+                label={`Map ${f.label.toLowerCase()}`}
+                about={f.about}
+                range={f.range}
+                {readonly}
+                locate={!onshowtile || !hasField(f)
+                  ? undefined
+                  : onMap(tileOf(f), view)
+                    ? () => onshowtile(tileOf(f))
+                    : "It is off the map."}
+                onset={(t) => onsettile(f, t)}
+                {onerror}
               />
             {:else}
               <input
@@ -128,7 +159,7 @@
       {@const fields = shownOf(group.fields)}
       {#if fields.length}
         {#if group.foldable}
-          <details open={group.fields.some((f) => has(f.key))}>
+          <details open={group.fields.some(hasField)}>
             <summary>{group.title}</summary>
             {@render table(fields)}
           </details>

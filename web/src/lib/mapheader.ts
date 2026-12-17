@@ -2,15 +2,17 @@
 // common/map.cpp), grouped as the map properties pane shows them, with the
 // range its field in `mapstruct` can keep.
 
-export type HeaderKind = "text" | "int" | "number" | "flag";
+export type HeaderKind = "text" | "int" | "number" | "flag" | "tile";
 
 export interface HeaderField {
   key: string;
   label: string;
   kind: HeaderKind;
   about: string;
-  /** For `int`: the smallest and largest value the field keeps. */
+  /** For `int` and `tile`: the smallest and largest value the field keeps. */
   range?: [number, number];
+  /** For `tile`: the key of the y coordinate; `key` is the x one. */
+  yKey?: string;
 }
 
 export interface HeaderGroup {
@@ -62,18 +64,11 @@ export const HEADER_GROUPS: HeaderGroup[] = [
       },
       {
         key: "enter_x",
-        label: "Entry x",
-        kind: "int",
+        yKey: "enter_y",
+        label: "Entry point",
+        kind: "tile",
         about:
-          "Where players arrive when an exit to the map gives no place of its own.",
-        range: [-32768, 32767],
-      },
-      {
-        key: "enter_y",
-        label: "Entry y",
-        kind: "int",
-        about:
-          "Where players arrive when an exit to the map gives no place of its own.",
+          "The tile where players arrive when an exit to the map gives no place of its own, as x, y.",
         range: [-32768, 32767],
       },
     ],
@@ -204,8 +199,15 @@ export const OLD_KEYS: Record<string, string> = {
 };
 
 const BY_KEY = new Map(
-  HEADER_GROUPS.flatMap((g) => g.fields).map((f) => [f.key, f]),
-);
+  HEADER_GROUPS.flatMap((g) => g.fields).flatMap((f) =>
+    f.yKey
+      ? [
+          [f.key, f],
+          [f.yKey, f],
+        ]
+      : [[f.key, f]],
+  ),
+) as Map<string, HeaderField>;
 
 export function headerField(key: string): HeaderField | undefined {
   return BY_KEY.get(key);
@@ -224,7 +226,7 @@ export function headerValueProblem(key: string, value: string): string | null {
     return `${f.label} must be 0 or 1.`;
   if (f.kind === "number" && !/^-?(\d+\.?\d*|\.\d+)$/.test(value))
     return `${f.label} must be a number.`;
-  if (f.kind === "int") {
+  if (f.kind === "int" || f.kind === "tile") {
     if (!/^-?\d+$/.test(value)) return `${f.label} must be a whole number.`;
     const [lo, hi] = f.range!;
     const n = Number(value);

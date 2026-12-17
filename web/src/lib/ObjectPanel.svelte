@@ -9,6 +9,7 @@
   import { listKeys } from "./keys";
   import type { MapObject } from "./mapdoc";
   import ObjectForm from "./ObjectForm.svelte";
+  import type { Locate, Tile } from "./tilecoord";
   import { loadString, saveString } from "./storage";
   import { dialogueOf, speakerName } from "./talk";
   import TalkDialog from "./TalkDialog.svelte";
@@ -26,6 +27,8 @@
     onaddattr,
     onsetblock,
     ondelete,
+    onsetattrs,
+    locate,
     children,
   }: {
     /** The selected map object. */
@@ -47,6 +50,10 @@
     onaddattr: (o: MapObject, key: string, value: string) => boolean;
     onsetblock: (o: MapObject, key: string, text: string) => void;
     ondelete: () => void;
+    /** Sets several attributes in one edit. */
+    onsetattrs?: (o: MapObject, pairs: [string, string | null][]) => void;
+    /** What a tile field's button does for object `o`, or why it cannot. */
+    locate?: (o: MapObject, keys: [string, string], t: Tile) => Locate;
     /** The inventory, shown under the text blocks. */
     children?: Snippet;
   } = $props();
@@ -110,6 +117,8 @@
       {index}
       {readonly}
       onset={(k, v) => onsetattr(target, k, v)}
+      onsetmany={onsetattrs && ((pairs) => onsetattrs(target, pairs))}
+      locate={locate && ((keys, t) => locate(target, keys, t))}
     />
   {:else}
     <AttrTable

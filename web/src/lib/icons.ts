@@ -18,6 +18,8 @@ export const ICONS = {
   save: "M5 3h11l3 3v15H5zM8 3v5h7V3M8 21v-7h8v7",
   search: "M17 10.5a6.5 6.5 0 11-13 0 6.5 6.5 0 0113 0zM15.5 15.5L20 20",
   tile: "M4 4h16v16H4zM4 12h16M12 4v16",
+  locate:
+    "M12 2v4M12 18v4M2 12h4M18 12h4M12 7a5 5 0 100 10 5 5 0 000-10zM12 11.5v1",
   problems: "M12 3L2 20h20zM12 9v5M12 17v.5",
   overview: "M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1",
   map: "M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2zM9 4v14M15 6v14",

@@ -122,12 +122,20 @@ test.describe("map viewer", () => {
     await expect(tower).toHaveAttribute("aria-pressed", "true");
     await expect(grass).toHaveAttribute("aria-pressed", "false");
     // Its values, as the editor shows them, but read-only.
-    const x = inspector(page).getByLabel("destination X");
-    await expect(x).toHaveValue("3");
+    const x = inspector(page).getByRole("textbox", {
+      name: "destination",
+      exact: true,
+    });
+    await expect(x).toHaveValue("3, 3");
     await expect(x).not.toBeEditable();
     await grass.click();
     await expect(grass).toHaveAttribute("aria-pressed", "true");
-    await expect(inspector(page).getByLabel("destination X")).toHaveCount(0);
+    await expect(
+      inspector(page).getByRole("textbox", {
+        name: "destination",
+        exact: true,
+      }),
+    ).toHaveCount(0);
     await expect(
       inspector(page).getByRole("heading", { name: "grass", exact: true }),
     ).toBeVisible();

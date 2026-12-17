@@ -1,0 +1,90 @@
+// Tile coordinates typed as one field, `x, y`, and where such a field's
+// tile is: on this map, on another one, or nowhere to show.
+
+import type { ArchIndex, MapView, ObjectView } from "./api";
+import { EXIT, exitOf, objectType, TELEPORTER } from "./exits";
+
+export interface Tile {
+  x: number;
+  y: number;
+}
+
+/** What a server field of 16 bits keeps. */
+export const INT16: [number, number] = [-32768, 32767];
+
+/** A tile typed as `x, y` (or `x y`); null for an empty text; a message for
+ * anything else. */
+export function parseTile(
+  text: string,
+  label: string,
+  range: [number, number] = INT16,
+): Tile | null | string {
+  const t = text.trim();
+  if (t === "") return null;
+  const m = /^(-?\d+)\s*[,\s]\s*(-?\d+)$/.exec(t);
+  if (!m) return `${label} must be two whole numbers, x and y, such as 3, 7.`;
+  const [lo, hi] = range;
+  const x = Number(m[1]);
+  const y = Number(m[2]);
+  if (x < lo || x > hi || y < lo || y > hi)
+    return `${label} must be from ${lo} to ${hi}: the server cannot keep more in it.`;
+  return { x, y };
+}
+
+export const formatTile = (t: Tile | null) => (t ? `${t.x}, ${t.y}` : "");
+
+export const onMap = (t: Tile, map: { width: number; height: number }) =>
+  t.x >= 0 && t.y >= 0 && t.x < map.width && t.y < map.height;
+
+/** What a tile field's button does: an action, or why it can do nothing. */
+export type Locate = (() => void) | string;
+
+/**
+ * Where object `o`'s coordinate field (keys `xKey`, `yKey`) set to `t`
+ * points. Exits and teleporters lead where their path says (another map,
+ * or this map's entry point for -1, -1); other objects' coordinates are on
+ * this map.
+ */
+export function locateTile(
+  o: ObjectView,
+  keys: [string, string],
+  t: Tile,
+  ctx: {
+    index: ArchIndex | null;
+    path: string | undefined;
+    map: MapView;
+    /** Selects or inspects a tile on this map. */
+    here: (t: Tile) => void;
+    /** Opens another map, at a tile or its entry point. */
+    open?: (path: string, t?: Tile) => void;
+  },
+): Locate {
+  const hereOr = (t: Tile): Locate =>
+    onMap(t, ctx.map) ? () => ctx.here(t) : "It is off the map.";
+  const type = objectType(o, ctx.index);
+  if (type !== EXIT && type !== TELEPORTER) return hereOr(t);
+  const [xk, yk] = keys;
+  const attrs = o.attrs.filter(([k]) => k !== xk && k !== yk);
+  const exit = exitOf(
+    {
+      ...o,
+      attrs: [...attrs, [xk, String(t.x)], [yk, String(t.y)]],
+    },
+    ctx.index,
+    ctx.path,
+    ctx.map,
+  );
+  if (!exit) return hereOr(t);
+  if (exit.kind === "here") return hereOr({ x: exit.x, y: exit.y });
+  const open = ctx.open;
+  if (!open) return "Maps cannot be opened from here.";
+  if (exit.kind === "map") {
+    const at = exit.x !== undefined ? { x: exit.x, y: exit.y ?? 0 } : undefined;
+    return () => open(exit.path, at);
+  }
+  if (exit.kind === "random")
+    return exit.final
+      ? () => open(exit.final!)
+      : "It leads to a random map, made when a player goes there.";
+  return `It leads to ${exit.target}, which is not one of the maps here.`;
+}

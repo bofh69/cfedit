@@ -29,6 +29,7 @@
   import ViewMenu from "./ViewMenu.svelte";
   import PaneTab from "./PaneTab.svelte";
   import ObjectPanel from "./ObjectPanel.svelte";
+  import { locateTile } from "./tilecoord";
   import InventoryBox from "./InventoryBox.svelte";
   import { objectOfView, type MapObject } from "./mapdoc";
   import { useCommands } from "./commands.svelte";
@@ -2008,6 +2009,16 @@
               onaddattr={() => false}
               onsetblock={nothing}
               ondelete={nothing}
+              locate={(o, keys, t) =>
+                locateTile(o.view, keys, t, {
+                  index,
+                  path,
+                  map,
+                  here: inspect,
+                  open:
+                    onfollow &&
+                    ((p, at) => onfollow({ kind: "map", path: p, ...at })),
+                })}
             >
               <InventoryBox
                 object={chosen}
