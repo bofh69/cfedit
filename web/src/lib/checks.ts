@@ -269,7 +269,7 @@ export function farAboveDifficulty(level: number, difficulty: number) {
 }
 
 /** The random map settings the server reads, and what kind each is. */
-const RANDOM_SETTINGS: Record<
+export const RANDOM_SETTINGS: Record<
   string,
   "int" | "float" | "text" | "map" | "style"
 > = {
@@ -314,7 +314,7 @@ const RANDOM_SETTINGS: Record<
 };
 
 /** Where each style setting's styles are, under `maps/styles`. */
-const STYLE_DIRS: Record<string, string[]> = {
+export const STYLE_DIRS: Record<string, string[]> = {
   floorstyle: ["floorstyles"],
   doorstyle: ["doorstyles", "doorstyles/hdoors", "doorstyles/vdoors"],
   decorstyle: ["decorstyles"],

@@ -20,7 +20,13 @@
   import ObjectPanel from "./ObjectPanel.svelte";
   import InventoryBox from "./InventoryBox.svelte";
   import { headerValueProblem, type HeaderField } from "./mapheader";
-  import { locateTile, pickMap, type Locate, type Tile } from "./tilecoord";
+  import {
+    locateTile,
+    onMap,
+    pickMap,
+    type Locate,
+    type Tile,
+  } from "./tilecoord";
   import TilePicker from "./TilePicker.svelte";
   import MapProperties from "./MapProperties.svelte";
   import ContentTypeBar from "./ContentTypeBar.svelte";
@@ -105,7 +111,8 @@
     type Rect,
     type WandMatch,
   } from "./editor";
-  import { objectType } from "./exits";
+  import { exitOf, objectType } from "./exits";
+  import { go } from "./route";
   import {
     PLAIN_EXIT,
     counterpart,
@@ -155,7 +162,13 @@
   import { ATTR_NAME, MapDocument, MapObject } from "./mapdoc";
   import type { TileEvent } from "./tiles";
   import type { Problem } from "./checks";
-  import { marksOf, summaryOf, toneOf, useChecks } from "./checks.svelte";
+  import {
+    marksOf,
+    randomStyles,
+    summaryOf,
+    toneOf,
+    useChecks,
+  } from "./checks.svelte";
   import { tabContext } from "./tabs.svelte";
   import { UndoHistory } from "./history.svelte";
   import {
@@ -1094,6 +1107,36 @@
       : [],
   );
 
+  /** The problems of the target: those of its object and item, no others. */
+  const targetProblems = $derived(
+    problems.filter(
+      (p) =>
+        p.object === selectedIndex &&
+        (p.item ?? []).join(",") === itemPath.join(","),
+    ),
+  );
+
+  /** Where the target exit leads, for its "Go there" button, or why not. */
+  const follow = $derived.by((): Locate | undefined => {
+    const m = view;
+    if (!target || !m) return undefined;
+    const exit = exitOf(target.view, index, path, m);
+    if (!exit) return undefined;
+    if (exit.kind === "here") {
+      const t = { x: exit.x, y: exit.y };
+      return onMap(t, m) ? () => showProblem(t) : "It is off the map.";
+    }
+    if (exit.kind === "elsewhere")
+      return `It leads to ${exit.target}, which is not one of the maps here.`;
+    if (exit.kind === "random" && !exit.final)
+      return "It leads to a random map, made when a player goes there.";
+    const open = onopen;
+    if (!open) return "Maps cannot be opened from here.";
+    if (exit.kind === "random") return () => open(exit.final!);
+    const at = exit.x !== undefined ? { x: exit.x, y: exit.y ?? 0 } : undefined;
+    return () => open(exit.path, at);
+  });
+
   // Parse when the text changes from outside (loading, the text tab, a
   // restored version), but not for the text this editor just produced.
   $effect(() => {
@@ -1901,6 +1944,33 @@
       edit(value === null ? `Remove ${key}` : `Set ${key}`, (d) =>
         d.replace(o.withAttr(key, value, d.newline)),
       );
+  }
+
+  /** Sets an attribute of an item in the target's inventory, such as an event. */
+  function setItemAttr(path: number[], key: string, value: string | null) {
+    updateTarget((t) => {
+      const item = t.at(path);
+      return item
+        ? t.withItem(path, item.withAttr(key, value, doc!.newline))
+        : t;
+    });
+  }
+
+  /** Adds an item to the end of the target's inventory. */
+  function addItemTo(item: MapObject) {
+    if (selectedId === null) return;
+    const into = { id: selectedId, path: itemPath };
+    edit("Add an event", (d) => addInto(d, into, item));
+  }
+
+  /** Removes the item at `path` from the target's inventory. */
+  function removeItem(path: number[]) {
+    updateTarget((t) => t.withItem(path, null));
+  }
+
+  /** Opens a file of the repository. */
+  function openFile(path: string) {
+    go({ kind: "file", path });
   }
 
   function select(id: number | null, p: number[] = []) {
@@ -3295,6 +3365,13 @@
           onaddattr={addAttr}
           onsetblock={setBlock}
           ondelete={deleteTarget}
+          problems={targetProblems}
+          {follow}
+          styles={randomStyles()}
+          onsetitem={setItemAttr}
+          onadditem={addItemTo}
+          onremoveitem={removeItem}
+          onopenfile={openFile}
         >
           <InventoryBox
             object={selectedObject}

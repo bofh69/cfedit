@@ -3,12 +3,16 @@
   // as a form or as they are in the file, its text blocks and (from the
   // editor, as `children`) its inventory.
   import type { Snippet } from "svelte";
-  import type { ArchIndex } from "./api";
+  import { archDetail, type ArchIndex } from "./api";
   import AttrTable from "./AttrTable.svelte";
   import BlockEditor from "./BlockEditor.svelte";
+  import type { Problem } from "./checks";
+  import EventsBox from "./EventsBox.svelte";
   import { listKeys } from "./keys";
+  import { EXIT, objectType } from "./exits";
   import type { MapObject } from "./mapdoc";
   import ObjectForm from "./ObjectForm.svelte";
+  import RandomMapDialog from "./RandomMapDialog.svelte";
   import type { Locate, Tile } from "./tilecoord";
   import { loadString, saveString } from "./storage";
   import { dialogueOf, speakerName } from "./talk";
@@ -22,6 +26,9 @@
     mapPath,
     readonly = false,
     blockError,
+    problems = [],
+    follow,
+    styles = null,
     onselect,
     onsetattr,
     onaddattr,
@@ -30,6 +37,10 @@
     onsetattrs,
     locate,
     pick,
+    onsetitem,
+    onadditem,
+    onremoveitem,
+    onopenfile,
     children,
   }: {
     /** The selected map object. */
@@ -44,6 +55,12 @@
     readonly?: boolean;
     /** The last block text that could not be saved, and why. */
     blockError: { id: number; key: string; message: string } | null;
+    /** The problems of the target, shown above its attributes. */
+    problems?: Problem[];
+    /** What the "Go there" button of an exit's `slaying` does, or why not. */
+    follow?: Locate;
+    /** The random map styles under maps/styles, when known. */
+    styles?: ReadonlySet<string> | null;
     /** Chooses the item at `path` in the object (empty: the object). */
     onselect: (path: number[]) => void;
     onsetattr: (o: MapObject, key: string, value: string | null) => void;
@@ -62,6 +79,16 @@
       value: Tile | null,
       set: (t: Tile) => void,
     ) => Locate;
+    /**
+     * Events in the target's inventory: sets an attribute of the item at
+     * `path` (relative to the target), adds an item, or removes one. The
+     * events box is shown only when all three are given.
+     */
+    onsetitem?: (path: number[], key: string, value: string | null) => void;
+    onadditem?: (item: MapObject) => void;
+    onremoveitem?: (path: number[]) => void;
+    /** Opens a file of the repository, such as a script or a list. */
+    onopenfile?: (path: string) => void;
     /** The inventory, shown under the text blocks. */
     children?: Snippet;
   } = $props();
@@ -80,6 +107,29 @@
     blockError?.id === target.id && blockError.key === key
       ? blockError.message
       : null;
+
+  /** An exit whose path is `/!` makes a random map from its message. */
+  const randomMap = $derived.by(() => {
+    const own = target.view.attrs.find(([k]) => k === "slaying")?.[1];
+    const slaying = (own ?? index?.arches[target.arch]?.slaying ?? "").trim();
+    return objectType(target.view, index) === EXIT && slaying.startsWith("/!");
+  });
+  let randomDialog: RandomMapDialog | undefined = $state();
+
+  // The arch's attributes, which the Raw view can list for the object.
+  // Fetched once per arch, the same way ObjectForm does.
+  let archAttrs = $state.raw<[string, string][] | undefined>(undefined);
+  $effect(() => {
+    const name = target.arch;
+    archAttrs = undefined;
+    let live = true;
+    void archDetail(name).then((d) => {
+      if (live && d) archAttrs = d.attrs;
+    });
+    return () => {
+      live = false;
+    };
+  });
 </script>
 
 <section class="object">
@@ -119,6 +169,16 @@
       </button>
     </div>
   </div>
+  {#if problems.length}
+    <ul class="problems" aria-label="Problems with this object">
+      {#each problems as p, i (i)}
+        <li class={p.level}>
+          <strong>{p.level === "error" ? "Error" : "Warning"}:</strong>
+          {p.message}
+        </li>
+      {/each}
+    </ul>
+  {/if}
   {#if attrView === "form"}
     <ObjectForm
       object={target}
@@ -128,26 +188,53 @@
       onsetmany={onsetattrs && ((pairs) => onsetattrs(target, pairs))}
       locate={locate && ((keys, t) => locate(target, keys, t))}
       pick={pick && ((...a) => pick(target, ...a))}
+      {follow}
+      {onopenfile}
     />
   {:else}
     <AttrTable
       object={target}
       {readonly}
+      inherited={archAttrs}
       onset={(k, v) => onsetattr(target, k, v)}
       onadd={(k, v) => onaddattr(target, k, v)}
     />
   {/if}
-  {#if dialogue}
+  {#if dialogue || randomMap}
     <p class="talkrow">
-      <button
-        class="minor"
-        onclick={() => talk?.open()}
-        title="Say things to it, as a player would, and see what it answers"
-      >
-        Talk to it…
-      </button>
+      {#if dialogue}
+        <button
+          class="minor"
+          onclick={() => talk?.open()}
+          title="Say things to it, as a player would, and see what it answers"
+        >
+          Talk to it…
+        </button>
+      {/if}
+      {#if randomMap}
+        <button
+          class="minor"
+          onclick={() => randomDialog?.open()}
+          title="Choose the settings of the random map this exit makes"
+        >
+          Random map settings…
+        </button>
+      {/if}
     </p>
+  {/if}
+  {#if dialogue}
     <TalkDialog bind:this={talk} {dialogue} npc={speakerName(target.view)} />
+  {/if}
+  {#if randomMap}
+    <RandomMapDialog
+      bind:this={randomDialog}
+      msg={target.block("msg")}
+      {styles}
+      {readonly}
+      path={mapPath}
+      {index}
+      onsave={(text) => onsetblock(target, "msg", text)}
+    />
   {/if}
   <BlockEditor
     object={target}
@@ -167,6 +254,18 @@
     error={errorFor("lore")}
     onset={onsetblock}
   />
+  {#if onsetitem && onadditem && onremoveitem}
+    <EventsBox
+      object={target}
+      {index}
+      {mapPath}
+      {readonly}
+      onset={onsetitem}
+      onadd={onadditem}
+      onremove={onremoveitem}
+      {onopenfile}
+    />
+  {/if}
   {@render children?.()}
   {#if !readonly}
     <button class="danger" onclick={ondelete}>
@@ -178,6 +277,22 @@
 <style>
   .talkrow {
     margin: 6px 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .problems {
+    list-style: none;
+    margin: 0 0 6px;
+    padding: 0;
+    font-size: 12px;
+  }
+  .problems li {
+    border-left: 3px solid #ff9f0a;
+    padding: 2px 6px;
+  }
+  .problems li.error {
+    border-left-color: #ff3b30;
   }
   section {
     border: 1px solid var(--border);

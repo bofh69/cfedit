@@ -7,6 +7,7 @@
   import ObjectForm from "./ObjectForm.svelte";
   import { faceIndex, type ArchIndex, type FaceIndex } from "./api";
   import { ATTR_NAME, MapDocument, type MapObject } from "./mapdoc";
+  import { go } from "./route";
 
   let {
     text,
@@ -283,6 +284,7 @@
             {readonly}
             definition
             onset={(k, v) => set(object, k, v)}
+            onopenfile={(p) => go({ kind: "file", path: p })}
           />
         {:else}
           <table use:tableKeys class="raw">

@@ -11,7 +11,7 @@
     type ArchIndex,
     type FaceIndex,
   } from "./api";
-  import { objectType } from "./exits";
+  import { EXIT, objectType, TELEPORTER } from "./exits";
   import type { MapObject } from "./mapdoc";
   import TileField from "./TileField.svelte";
   import { formatTile, type Locate, type Tile } from "./tilecoord";
@@ -38,6 +38,8 @@
     onsetmany,
     locate,
     pick,
+    follow,
+    onopenfile,
   }: {
     object: MapObject;
     index: ArchIndex | null;
@@ -70,6 +72,13 @@
       value: Tile | null,
       set: (t: Tile) => void,
     ) => Locate;
+    /**
+     * What the "Go there" button of an exit's or teleporter's `slaying`
+     * (the map it leads to) does, or why it cannot; no button without it.
+     */
+    follow?: Locate;
+    /** Opens a file of the arch repository, such as a treasure list. */
+    onopenfile?: (path: string) => void;
   } = $props();
 
   let schema = $state.raw<TypeSchema | null>(null);
@@ -90,18 +99,22 @@
   /** The folder whose faces and animations are offered. */
   const folder = $derived(dir ?? (arch ? dirOf(arch.source) : undefined));
 
-  /** Attributes that name a face, an animation or an arch. */
-  const CHOICES: Record<string, "face" | "animation" | "arch"> = {
+  /** Attributes that name a face, an animation, an arch or a treasure list. */
+  const CHOICES: Record<string, "face" | "animation" | "arch" | "treasure"> = {
     face: "face",
     animation: "animation",
     other_arch: "arch",
     race_arch: "arch",
+    randomitems: "treasure",
   };
   const faceNames = $derived(faces ? new Set(Object.keys(faces.faces)) : null);
   const animationNames = $derived(
     faces ? new Set(Object.keys(faces.animations)) : null,
   );
   const archNames = $derived(index ? new Set(Object.keys(index.arches)) : null);
+  const treasureNames = $derived(
+    index?.treasures ? new Set(Object.keys(index.treasures)) : null,
+  );
   const nearFaces = $derived(
     faces && folder !== undefined
       ? Object.entries(faces.faces)
@@ -118,11 +131,18 @@
           .sort()
       : [],
   );
-  function choiceFor(kind: "face" | "animation" | "arch") {
+  function choiceFor(kind: "face" | "animation" | "arch" | "treasure") {
     if (kind === "face") return { near: nearFaces, all: faceNames };
     if (kind === "animation")
       return { near: nearAnimations, all: animationNames };
+    if (kind === "treasure")
+      return { near: [] as string[], all: treasureNames };
     return { near: [] as string[], all: archNames };
+  }
+  /** The arch repository's file that defines a treasure list, if known. */
+  function treasureFile(name: string | undefined): string | null {
+    const t = name ? index?.treasures?.[name] : undefined;
+    return t ? `arch/${t.file}` : null;
   }
   /** The face to show beside a choice field. */
   function faceOf(kind: string, v: string | undefined): string | undefined {
@@ -168,6 +188,12 @@
   });
   const def = $derived(
     schema ? typeFor(schema, typeNumber, (k) => isSet(value(k))) : undefined,
+  );
+  /** Every page of the type schema, by name, for the type picker. */
+  const typePages = $derived(
+    schema
+      ? [...schema.types].sort((a, b) => a.name.localeCompare(b.name))
+      : [],
   );
 
   interface Row {
@@ -329,12 +355,33 @@
       });
   });
 
+  /**
+   * The attribute to write for `key` (as the object spells it) and its
+   * value, or nothing when the write changes nothing. The arch's own value
+   * removes the override instead.
+   */
+  function pairFor(
+    key: string,
+    v: string | null,
+  ): [string, string | null] | null {
+    key = key.toLowerCase();
+    if (v !== null && inherited.get(key) === v) v = null;
+    if (v === null && !own.has(key)) return null;
+    return [spelling.get(key) ?? key, v];
+  }
+
   /** Sets a value; the arch's own value removes the override instead. */
   function set(key: string, v: string | null) {
     error = null;
-    if (v !== null && inherited.get(key) === v) v = null;
-    if (v === null && !own.has(key)) return;
-    onset(spelling.get(key) ?? key, v);
+    const pair = pairFor(key, v);
+    if (pair) onset(pair[0], pair[1]);
+  }
+
+  /** Writes several attributes in one edit; else `onset` writes each. */
+  function apply(pairs: [string, string | null][]) {
+    if (!pairs.length) return;
+    if (onsetmany) onsetmany(pairs);
+    else for (const [k, v] of pairs) onset(k, v);
   }
 
   /** Sets both attributes of a tile row in one edit. */
@@ -342,14 +389,32 @@
     error = null;
     const pairs: [string, string | null][] = [];
     p.pair.forEach((r, i) => {
-      let v: string | null = t ? String(i ? t.y : t.x) : null;
-      if (v !== null && inherited.get(r.key) === v) v = null;
-      if (v === null && !own.has(r.key)) return;
-      pairs.push([spelling.get(r.key) ?? r.key, v]);
+      const pair = pairFor(r.key, t ? String(i ? t.y : t.x) : null);
+      if (pair) pairs.push(pair);
     });
-    if (!pairs.length) return;
-    if (onsetmany) onsetmany(pairs);
-    else for (const [k, v] of pairs) onset(k, v);
+    apply(pairs);
+  }
+
+  /**
+   * Changes the object's type to another page: the type is set, the page's
+   * flags are set, and the flags the old page used but this one does not
+   * are removed, all in one edit.
+   */
+  function setType(page: string) {
+    const next = schema?.types.find((t) => String(t.page) === page);
+    if (!next || !def) return;
+    error = null;
+    const wanted = new Set((next.when ?? []).map(([k]) => k.toLowerCase()));
+    const pairs: [string, string | null][] = [];
+    const add = (key: string, v: string | null) => {
+      const pair = pairFor(key, v);
+      if (pair) pairs.push(pair);
+    };
+    add("type", String(next.type));
+    for (const [k, want] of next.when ?? []) add(k, want ? "1" : "0");
+    for (const [k] of def.when ?? [])
+      if (!wanted.has(k.toLowerCase())) add(k, null);
+    apply(pairs);
   }
   /** A tile row's value: its own, else the arch's, as numbers. */
   function tileOf(p: Pair, from: (k: string) => string | undefined) {
@@ -556,6 +621,7 @@
       {:else if CHOICES[r.key]}
         {@const kind = CHOICES[r.key]!}
         {@const c = choiceFor(kind)}
+        {@const list = kind === "treasure" ? treasureFile(v) : null}
         <ChoiceField
           id={`f-${r.key}`}
           value={own.get(r.key)}
@@ -568,6 +634,16 @@
           {readonly}
           onchange={(nv) => set(r.key, nv)}
         />
+        {#if list && onopenfile}
+          <button
+            type="button"
+            class="minor"
+            title="Open the treasure list's file"
+            onclick={() => onopenfile?.(list)}
+          >
+            Open list
+          </button>
+        {/if}
       {:else}
         <input
           id={`f-${r.key}`}
@@ -577,6 +653,21 @@
           {readonly}
           onchange={(e) => setText(r, e.currentTarget.value)}
         />
+        {#if r.key === "slaying" && follow !== undefined && (typeNumber === EXIT || typeNumber === TELEPORTER)}
+          <button
+            type="button"
+            class="minor"
+            disabled={typeof follow === "string"}
+            title={typeof follow === "string"
+              ? follow
+              : "Show where this leads"}
+            onclick={() => {
+              if (typeof follow === "function") follow();
+            }}
+          >
+            Go there
+          </button>
+        {/if}
       {/if}
     </td>
     <td>
@@ -614,6 +705,19 @@
       <p class="small">{def.desc}</p>
       {#if arch}<p class="muted small">Arch defined in {arch.source}.</p>{/if}
     </details>
+    <div class="type-pick">
+      <label for="f-type-page">Type</label>
+      <select
+        id="f-type-page"
+        value={String(def.page)}
+        disabled={readonly}
+        onchange={(e) => setType(e.currentTarget.value)}
+      >
+        {#each typePages as p (p.page)}
+          <option value={String(p.page)}>{p.name} (type {p.type})</option>
+        {/each}
+      </select>
+    </div>
     <input
       type="search"
       class="filter"
@@ -681,6 +785,17 @@
     gap: 6px;
     align-items: baseline;
     flex-wrap: wrap;
+  }
+  .type-pick {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    margin: 4px 0;
+    font-size: 12px;
+  }
+  .type-pick select {
+    flex: 1;
+    min-width: 0;
   }
   .filter {
     width: 100%;

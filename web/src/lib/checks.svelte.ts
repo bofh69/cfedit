@@ -23,6 +23,11 @@ let schema = $state.raw<TypeSchema | null>(null);
 /** The random map styles under maps/styles, files and folders. */
 let styles = $state.raw<ReadonlySet<string> | null>(null);
 
+/** The random map styles the checks use, or null until they are read. */
+export function randomStyles(): ReadonlySet<string> | null {
+  return styles;
+}
+
 const STYLES = "maps/styles/";
 
 /** Every file under maps/styles and the folders they are in. */

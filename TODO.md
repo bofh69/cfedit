@@ -35,21 +35,16 @@ the object editor and map properties.
       hidden, …; Gridarta's `GameObjectMatchers.xml` as presets), and
       hidden layers and kinds left out of copy, delete and fill; a
       lit-tiles overlay; a grid toggle.
-- [ ] **Object editor:**
-  - [ ] tabs from the type schema's sections (General, Special,
-        resistance, stats, …), and a tab for each text attribute;
-  - [ ] a type picker that rebuilds the form;
-  - [ ] a summary of the values that differ from the arch;
-  - [ ] show inherited and own values, and errors, in both the form and
+- [x] **Object editor:**
+  - [x] a type picker that rebuilds the form;
+  - [x] show inherited and own values, and errors, in both the form and
         the raw view;
-  - [ ] pickers: treasure lists (with the `.trs` editor), faces and
-        animations as trees, map paths with "go there";
-  - [ ] an Events tab for Python event scripts: add, edit, remove, open
-        the `.py` file;
-  - [ ] a help popup per type;
-  - [ ] a dialog for the random map settings of exits to random maps
-        (`slaying /!`: layout, style, size, monsters, treasure,
-        `final_map`, …), instead of editing their `msg` by hand.
+  - [x] pickers: treasure lists (with the `.trs` editor), map paths with
+        "go there";
+  - [x] Events for Python event scripts: add, edit, remove, open the
+        `.py` file;
+  - [x] a dialog for the random map settings of exits to random maps
+        (`slaying /!`), instead of editing their `msg` by hand.
 - [ ] **Map properties and tiling:**
   - [x] the whole header: unique, outdoor, fixed reset, nosmooth, enter
         x and y, darkness, reset time, reset group, music and the shop
