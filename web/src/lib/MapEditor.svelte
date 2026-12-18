@@ -1888,6 +1888,19 @@
     stackAnchor = anchor;
   }
 
+  let brushPanel = $state<BrushPanel>();
+
+  /** Adds the chosen objects to the palette open in the Brushes tab. */
+  function addChosenToPalette() {
+    const brushes = stack
+      .filter((o) => chosen.has(o.id))
+      .map((o) => brushOf(o));
+    if (brushes.length === 0) return flash("Choose an object first");
+    if (!brushPanel) return flash("Open the Brushes tab first");
+    const why = brushPanel.addToPalette(brushes);
+    if (why) flash(why);
+  }
+
   function chooseSet(ids: Set<number>) {
     if (ids.size <= 1) return select(ids.values().next().value ?? null);
     select(null);
@@ -3047,6 +3060,7 @@
       {#if !readonly}
         <section class="brushes pane-fill">
           <BrushPanel
+            bind:this={brushPanel}
             {index}
             {brush}
             {recent}
@@ -3124,6 +3138,7 @@
             drag={{ start: dragStart, over: dragOver, drop: dropInto }}
             onchoose={chooseInStack}
             onchooseall={() => chooseSet(new Set(stack.map((o) => o.id)))}
+            onaddtopalette={addChosenToPalette}
           />
         {/if}
         {#if tile && path}

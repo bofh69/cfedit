@@ -15,6 +15,7 @@
     drag,
     onchoose,
     onchooseall,
+    onaddtopalette,
   }: {
     /** The objects on the tile, top first. */
     stack: readonly MapObject[];
@@ -26,8 +27,13 @@
     thumb: (arch: string) => string | null;
     drag: SlotDrag;
     /** Chooses an object, with the keys held (Ctrl, Shift) saying how. */
-    onchoose: (id: number, e: MouseEvent | KeyboardEvent) => void;
+    onchoose: (
+      id: number,
+      e: Pick<MouseEvent, "ctrlKey" | "metaKey" | "shiftKey">,
+    ) => void;
     onchooseall: () => void;
+    /** Adds the chosen objects to the palette open in the Brushes tab. */
+    onaddtopalette: () => void;
   } = $props();
 </script>
 
@@ -35,6 +41,15 @@
   {#each stack as o (o.id)}
     {@const src = thumb(o.arch)}
     <li>
+      {#if !readonly && stack.length > 1}
+        <input
+          type="checkbox"
+          aria-label={`Choose ${o.arch}`}
+          checked={chosen.has(o.id)}
+          onchange={() =>
+            onchoose(o.id, { ctrlKey: true, metaKey: false, shiftKey: false })}
+        />
+      {/if}
       <button
         class:selected={chosen.has(o.id)}
         aria-pressed={chosen.has(o.id)}
@@ -64,9 +79,20 @@
     </li>
   {/each}
 </ol>
+{#if !readonly}
+  <p class="foot">
+    <button
+      class="minor"
+      onclick={onaddtopalette}
+      title="Add the chosen objects, with their attributes, to the palette open in the Brushes tab"
+    >
+      Add to palette
+    </button>
+  </p>
+{/if}
 <p class="muted small foot">
   <span>
-    Top first. Ctrl+click (or Ctrl+Enter) chooses more, Shift+click
+    Top first. The boxes (or Ctrl+click, Ctrl+Enter) choose more, Shift+click
     (Shift+Enter) a run.
     {#if several}{several.size} chosen.{/if}
   </span>
@@ -87,7 +113,13 @@
     margin: 0;
     padding: 0;
   }
+  .stack li {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
   .stack button {
+    flex: 1;
     display: flex;
     align-items: center;
     gap: 6px;

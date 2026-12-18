@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { keepFocus, listKeys } from "./keys";
   // The editor's brush picker: arches, groups (random and shape, saved or
   // built in from the wall families), prefabs, palettes and content types.
@@ -178,6 +179,48 @@
       busy = false;
     }
   }
+
+  /** Adds brushes at the end of the palette shown, as a drop does. */
+  export function addToPalette(brushes: Brush[]): string | null {
+    if (!current?.own?.mine)
+      return "Choose one of your own palettes in the Brushes tab first";
+    if (busy) return "Wait for the palette to be saved";
+    const have = current.items;
+    const fresh = brushes.filter(
+      (b, i) =>
+        !have.some((x) => sameBrush(x, b)) &&
+        brushes.findIndex((x) => sameBrush(x, b)) === i,
+    );
+    if (fresh.length === 0) return `Already in ${current.name}`;
+    void setItems(
+      [...have, ...fresh],
+      `Added ${fresh.map(itemTitle).join(", ")} to`,
+    );
+    return null;
+  }
+
+  /** Moves item `i` of the palette one place earlier or later. */
+  async function moveItem(i: number, delta: -1 | 1, focus = false) {
+    if (!current?.own?.mine || busy) return;
+    const to = i + delta;
+    if (to < 0 || to >= current.items.length) return;
+    const items = [...current.items];
+    const [it] = items.splice(i, 1);
+    items.splice(to, 0, it!);
+    await setItems(items, `Moved ${itemTitle(it!)} in`);
+    if (!focus) return;
+    // The cells are keyed by place, so focus follows the item by hand.
+    await tick();
+    gridEl?.querySelectorAll<HTMLElement>(".cell")[to]?.focus();
+  }
+
+  /** Where the chosen brush is in the palette shown, if it is. */
+  const chosenAt = $derived(
+    current?.own?.mine && brush
+      ? current.items.findIndex((i) => sameBrush(i, brush))
+      : -1,
+  );
+  let gridEl = $state<HTMLElement>();
 
   // ── Dropping objects from the tile list ─────────────────────────────
   /** Takes a dragged brush over the palette, before item `at` or last. */
@@ -639,6 +682,20 @@
       >
         Add the brush
       </button>
+      <button
+        disabled={busy || chosenAt < 1}
+        title="Move the chosen item one place earlier (Alt+Left on it)"
+        onclick={() => void moveItem(chosenAt, -1)}
+      >
+        ← Earlier
+      </button>
+      <button
+        disabled={busy || chosenAt < 0 || chosenAt >= current.items.length - 1}
+        title="Move the chosen item one place later (Alt+Right on it)"
+        onclick={() => void moveItem(chosenAt, 1)}
+      >
+        Later →
+      </button>
       <label class="small">
         <input type="checkbox" bind:checked={removing} /> Remove items
       </label>
@@ -651,7 +708,7 @@
       <p class="muted small">
         Empty. Choose something to draw with, then “Add the brush”{current.own
           ?.mine
-          ? ", or drag objects here from the tile list"
+          ? ", or add objects from the tile list"
           : ""}.
       </p>
     {/if}
@@ -659,6 +716,7 @@
     <div
       class="grid pane-scroll"
       class:dropping={dropAt !== null}
+      bind:this={gridEl}
       use:keepFocus={".cell"}
       use:listKeys={{ items: ".cell", grid: true }}
       ondragover={(e) => dragOver(e, null)}
@@ -675,6 +733,12 @@
           class:drop-before={dropAt === i}
           ondragover={(e) => dragOver(e, i)}
           ondrop={(e) => drop(e, i)}
+          onkeydown={(e) => {
+            if (!e.altKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight"))
+              return;
+            e.preventDefault();
+            void moveItem(i, e.key === "ArrowLeft" ? -1 : 1, true);
+          }}
           class:selected={sameBrush(brush, item)}
           class:removing={removing && current.own?.mine}
           title={removing && current.own?.mine

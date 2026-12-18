@@ -3,13 +3,6 @@
 What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
 
-## Accessibility
-
-- [ ] One input device at a time (DESIGN.md): go through every screen
-      and dialog and fix what needs both the mouse and the keyboard, such
-      as a command with only a shortcut and no button or menu entry, or a
-      task that can't be done without a mouse.
-
 ## Tests
 
 - [ ] More end-to-end tests with Playwright (`web/e2e/`): start a copy,
