@@ -1,6 +1,6 @@
 # Running cfedit
 
-You need Rust (stable), Node.js 22 and git, plus git clones of crossfire-maps and crossfire-arch: from SourceForge ([crossfire-maps](https://sourceforge.net/p/crossfire/crossfire-maps/), [crossfire-arch](https://sourceforge.net/p/crossfire/crossfire-arch/)), or the GitHub forks [bofh69/crossfire-maps](https://github.com/bofh69/crossfire-maps) and [bofh69/crossfire-arch](https://github.com/bofh69/crossfire-arch), which CI and `--clone` use. By default they are expected next to this repository (`../crossfire-maps`, `../crossfire-arch`).
+You need Rust (stable), Node.js 22 and git, plus git clones of crossfire-maps and crossfire-arch: from SourceForge ([crossfire-maps](https://sourceforge.net/p/crossfire/crossfire-maps/), [crossfire-arch](https://sourceforge.net/p/crossfire/crossfire-arch/)), or the GitHub forks [bofh69/crossfire-maps](https://github.com/bofh69/crossfire-maps) and [bofh69/crossfire-arch](https://github.com/bofh69/crossfire-arch), which CI and `--clone` use. By default they are expected next to this repository (`../crossfire-maps`, `../crossfire-arch`). The forks are kept up to date by a workflow, described in [Keeping the GitHub forks in step](forks.md).
 
 ```bash
 scripts/run-local.sh

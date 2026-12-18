@@ -31,6 +31,9 @@ web_dir = "web/dist"
 
 # Git working clones. cfedit reads their checked-out branch. Set
 # `arches = true` on crossfire-arch so maps are drawn with its images.
+# The clones may track SourceForge or the GitHub forks. docs/forks.md
+# describes the workflow that keeps the forks up to date, its deploy keys,
+# and why `push = true` should not push to a synced fork.
 [[repository]]
 name = "crossfire-maps"
 path = "/srv/cfedit/crossfire-maps"

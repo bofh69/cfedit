@@ -5,8 +5,6 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
 ## Operations
 
-- [ ] `cfedit.example.toml` and the docs: document the fork sync
-      workflow and its deploy keys (`SYNC_KEY_MAPS`, `SYNC_KEY_ARCH`).
 - [ ] Add config files, and instructions, for running cfedit inside
       a podman container with systemd.
 
