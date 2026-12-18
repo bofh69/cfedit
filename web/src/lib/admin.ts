@@ -244,8 +244,27 @@ export async function deleteGroup(id: number): Promise<void> {
 
 export type Effect = "allow" | "deny";
 
+/** The kinds of file a rule can cover; a rule with none covers all. */
+export const KINDS = [
+  "map",
+  "arch",
+  "face",
+  "treasure",
+  "dialogue",
+  "quest",
+  "scene",
+  "licence",
+  "image",
+  "text",
+] as const;
+export type FileKind = (typeof KINDS)[number];
+
+export const kindsText = (kinds: FileKind[]): string =>
+  kinds.length ? kinds.join(", ") : "all kinds";
+
 export interface RoleRule {
   pattern: string;
+  kinds: FileKind[];
   permissions: Permission[];
   effect: Effect;
 }
@@ -276,6 +295,7 @@ export interface Grant {
   group_id: number | null;
   principal: string;
   pattern: string;
+  kinds: FileKind[];
   permissions: Permission[];
   effect: Effect;
   created_by: string | null;
@@ -287,6 +307,7 @@ export const createGrant = (g: {
   user_id?: number;
   group_id?: number;
   pattern: string;
+  kinds?: FileKind[];
   permissions: Permission[];
   effect: Effect;
 }) => sendJson<Grant>(`${BASE}/grants`, "POST", g);
@@ -312,6 +333,7 @@ export interface Rule {
   principal_kind: "user" | "group";
   principal: string;
   pattern: string;
+  kinds: FileKind[];
   permissions: Permission[];
   allow: boolean;
 }
@@ -320,12 +342,15 @@ export interface Decision {
   permission: Permission;
   allowed: boolean;
   admin: boolean;
+  kind: FileKind;
   rule: Rule | null;
 }
 
 export interface Effective {
   user: string;
   path: string;
+  /** What kind the path is for rights. */
+  kind: FileKind;
   is_admin: boolean;
   disabled: boolean;
   decisions: Decision[];
@@ -364,7 +389,9 @@ export function listEvents(q: {
 /** Says in words why a rule applies to someone, for the checker. */
 export function explainRule(r: Rule): string {
   const who = `${r.principal_kind} ${r.principal}`;
-  const what = `${r.allow ? "allows" : "denies"} on ${r.pattern}`;
+  const what = `${r.allow ? "allows" : "denies"} on ${r.pattern}${
+    r.kinds.length ? ` (${r.kinds.join(", ")} only)` : ""
+  }`;
   return r.source === "role"
     ? `role ${r.role} (assigned to ${who}) ${what}`
     : `grant #${r.id} to ${who} ${what}`;

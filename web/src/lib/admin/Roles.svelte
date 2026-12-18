@@ -14,6 +14,7 @@
     type User,
   } from "../admin";
   import PermissionPicker from "./PermissionPicker.svelte";
+  import KindPicker from "./KindPicker.svelte";
 
   let roles = $state<Role[]>([]);
   let users = $state<User[]>([]);
@@ -43,7 +44,12 @@
           name: "",
           description: "",
           rules: [
-            { pattern: "maps/**", permissions: ["read"], effect: "allow" },
+            {
+              pattern: "maps/**",
+              kinds: [],
+              permissions: ["read"],
+              effect: "allow",
+            },
           ],
           users: [],
           groups: [],
@@ -118,6 +124,9 @@
             {#each r.rules as rule, i (i)}
               <div>
                 <code>{rule.pattern}</code>
+                {#if rule.kinds.length}<span class="muted">
+                    ({rule.kinds.join(", ")})
+                  </span>{/if}
                 <span class:deny={rule.effect === "deny"}>
                   {rule.effect === "deny" ? "deny" : ""}
                   {rule.permissions.join(", ")}
@@ -171,6 +180,7 @@
             <option value="deny">deny</option>
           </select>
           <PermissionPicker bind:value={rule.permissions} />
+          <KindPicker bind:value={rule.kinds} />
           <button
             type="button"
             aria-label="Remove rule"
@@ -186,6 +196,7 @@
       onclick={() =>
         editing?.rules.push({
           pattern: "",
+          kinds: [],
           permissions: ["read"],
           effect: "allow",
         })}

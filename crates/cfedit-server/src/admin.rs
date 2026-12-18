@@ -5,7 +5,10 @@
 //! changed by delegated administrators: users with the `grant` permission,
 //! on patterns inside the ones they hold it on.
 
-use crate::access::{self, Permission, format_permissions, parse_permissions, valid_pattern};
+use crate::access::{
+    self, FileKind, Permission, format_kinds, format_permissions, parse_kinds, parse_permissions,
+    valid_pattern,
+};
 use crate::api::{ApiError, ApiResult, SharedState};
 use crate::audit;
 use crate::auth::{self, CurrentUser};
@@ -759,6 +762,9 @@ async fn delete_group(
 #[derive(Serialize, Deserialize, Clone)]
 struct RuleBody {
     pattern: String,
+    /// The kinds of file the rule covers; empty means every kind.
+    #[serde(default)]
+    kinds: Vec<FileKind>,
     permissions: Vec<Permission>,
     #[serde(default = "allow")]
     effect: String,
@@ -784,10 +790,11 @@ async fn load_roles(state: &SharedState) -> ApiResult<Vec<RoleRow>> {
         sqlx::query_as("SELECT id, name, description FROM role ORDER BY id")
             .fetch_all(&state.store.pool)
             .await?;
-    let rules: Vec<(i64, String, String, String)> =
-        sqlx::query_as("SELECT role_id, pattern, permissions, effect FROM role_rule ORDER BY id")
-            .fetch_all(&state.store.pool)
-            .await?;
+    let rules: Vec<(i64, String, String, String, String)> = sqlx::query_as(
+        "SELECT role_id, pattern, permissions, effect, kinds FROM role_rule ORDER BY id",
+    )
+    .fetch_all(&state.store.pool)
+    .await?;
     let assigned: Vec<(i64, Option<i64>, Option<i64>)> =
         sqlx::query_as("SELECT role_id, user_id, group_id FROM role_assignment ORDER BY id")
             .fetch_all(&state.store.pool)
@@ -803,6 +810,7 @@ async fn load_roles(state: &SharedState) -> ApiResult<Vec<RoleRow>> {
                 .filter(|r| r.0 == id)
                 .map(|r| RuleBody {
                     pattern: r.1.clone(),
+                    kinds: parse_kinds(&r.4).unwrap_or_default(),
                     permissions: parse_permissions(&r.2).unwrap_or_default(),
                     effect: r.3.clone(),
                 })
@@ -850,6 +858,14 @@ struct RoleBody {
     groups: Vec<i64>,
 }
 
+/// Kinds in canonical order, without duplicates.
+fn sorted_kinds(kinds: &[FileKind]) -> Vec<FileKind> {
+    let mut k = kinds.to_vec();
+    k.sort();
+    k.dedup();
+    k
+}
+
 fn check_rule(r: &RuleBody) -> ApiResult<()> {
     if !valid_pattern(&r.pattern) {
         return Err(ApiError::bad_request(format!(
@@ -888,12 +904,14 @@ async fn write_role(tx: &mut sqlx::SqliteConnection, id: i64, req: &RoleBody) ->
         .await?;
     for r in &req.rules {
         sqlx::query(
-            "INSERT INTO role_rule (role_id, pattern, permissions, effect) VALUES (?, ?, ?, ?)",
+            "INSERT INTO role_rule (role_id, pattern, permissions, effect, kinds) \
+             VALUES (?, ?, ?, ?, ?)",
         )
         .bind(id)
         .bind(&r.pattern)
         .bind(format_permissions(&r.permissions))
         .bind(&r.effect)
+        .bind(format_kinds(&sorted_kinds(&r.kinds)))
         .execute(&mut *tx)
         .await?;
     }
@@ -1031,6 +1049,11 @@ struct GrantRow {
     /// The user's or group's name.
     principal: String,
     pattern: String,
+    #[sqlx(rename = "kinds")]
+    #[serde(skip)]
+    kind_text: String,
+    #[sqlx(skip)]
+    kinds: Vec<FileKind>,
     #[sqlx(rename = "permissions")]
     #[serde(skip)]
     permission_text: String,
@@ -1044,7 +1067,7 @@ struct GrantRow {
 async fn load_grants(state: &SharedState, id: Option<i64>) -> ApiResult<Vec<GrantRow>> {
     let mut rows: Vec<GrantRow> = sqlx::query_as(
         "SELECT g.id, g.user_id, g.group_id, COALESCE(u.name, gr.name) AS principal, \
-         g.pattern, g.permissions, g.effect, c.name AS created_by, g.created_at \
+         g.pattern, g.kinds, g.permissions, g.effect, c.name AS created_by, g.created_at \
          FROM access_grant g \
          LEFT JOIN user u ON u.id = g.user_id \
          LEFT JOIN user_group gr ON gr.id = g.group_id \
@@ -1057,6 +1080,7 @@ async fn load_grants(state: &SharedState, id: Option<i64>) -> ApiResult<Vec<Gran
     .await?;
     for r in &mut rows {
         r.permissions = parse_permissions(&r.permission_text).unwrap_or_default();
+        r.kinds = parse_kinds(&r.kind_text).unwrap_or_default();
     }
     Ok(rows)
 }
@@ -1075,7 +1099,7 @@ async fn list_grants(
     Ok(Json(
         grants
             .into_iter()
-            .filter(|g| access.may_grant_on(&g.pattern))
+            .filter(|g| access.may_grant_kinds(&g.pattern, &g.kinds))
             .collect(),
     ))
 }
@@ -1085,6 +1109,8 @@ struct NewGrant {
     user_id: Option<i64>,
     group_id: Option<i64>,
     pattern: String,
+    #[serde(default)]
+    kinds: Vec<FileKind>,
     permissions: Vec<Permission>,
     #[serde(default = "allow")]
     effect: String,
@@ -1101,21 +1127,28 @@ async fn create_grant(
     let pattern = req.pattern.trim().to_string();
     check_rule(&RuleBody {
         pattern: pattern.clone(),
+        kinds: req.kinds.clone(),
         permissions: req.permissions.clone(),
         effect: req.effect.clone(),
     })?;
     let access = user.access(&state).await?;
-    if !access.may_grant_on(&pattern) {
+    let kinds = sorted_kinds(&req.kinds);
+    if !access.may_grant_kinds(&pattern, &kinds) {
         return Err(ApiError::forbidden(format!(
-            "you cannot change grants on {pattern}"
+            "you cannot change grants on {pattern}{}",
+            if kinds.is_empty() {
+                String::new()
+            } else {
+                format!(" for {}", format_kinds(&kinds))
+            }
         )));
     }
     let mut perms = req.permissions.clone();
     perms.sort();
     perms.dedup();
     let id: Option<i64> = sqlx::query_scalar(
-        "INSERT INTO access_grant (user_id, group_id, pattern, permissions, effect, created_by) \
-         SELECT ?1, ?2, ?3, ?4, ?5, ?6 \
+        "INSERT INTO access_grant (user_id, group_id, pattern, permissions, effect, created_by, kinds) \
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 \
          WHERE (?1 IS NULL OR EXISTS (SELECT 1 FROM user WHERE id = ?1)) \
          AND (?2 IS NULL OR EXISTS (SELECT 1 FROM user_group WHERE id = ?2)) \
          RETURNING id",
@@ -1126,6 +1159,7 @@ async fn create_grant(
     .bind(format_permissions(&perms))
     .bind(&req.effect)
     .bind(user.id)
+    .bind(format_kinds(&kinds))
     .fetch_optional(&state.store.pool)
     .await?;
     let id = id.ok_or_else(|| ApiError::bad_request("no such user or group"))?;
@@ -1139,7 +1173,8 @@ async fn create_grant(
         "grant_created",
         Some(&pattern),
         json!({ "id": id, "principal": grant.principal, "group": req.group_id.is_some(),
-                "permissions": grant.permissions, "effect": grant.effect }),
+                "kinds": grant.kinds, "permissions": grant.permissions,
+                "effect": grant.effect }),
     )
     .await;
     Ok((StatusCode::CREATED, Json(grant)))
@@ -1155,7 +1190,7 @@ async fn delete_grant(
         .pop()
         .ok_or_else(|| ApiError::not_found("no such grant"))?;
     let access = user.access(&state).await?;
-    if !access.may_grant_on(&grant.pattern) {
+    if !access.may_grant_kinds(&grant.pattern, &grant.kinds) {
         return Err(ApiError::forbidden(format!(
             "you cannot change grants on {}",
             grant.pattern
@@ -1171,7 +1206,8 @@ async fn delete_grant(
         "grant_deleted",
         Some(&grant.pattern),
         json!({ "id": id, "principal": grant.principal, "group": grant.group_id.is_some(),
-                "permissions": grant.permissions, "effect": grant.effect }),
+                "kinds": grant.kinds, "permissions": grant.permissions,
+                "effect": grant.effect }),
     )
     .await;
     Ok(StatusCode::NO_CONTENT)
@@ -1226,6 +1262,8 @@ struct EffectiveQuery {
 struct Effective {
     user: String,
     path: String,
+    /// The path's kind for rights.
+    kind: access::FileKind,
     is_admin: bool,
     disabled: bool,
     decisions: Vec<access::Decision>,
@@ -1251,7 +1289,12 @@ async fn effective(
     .await?;
     let (id, name, is_admin, disabled) =
         target.ok_or_else(|| ApiError::not_found("no such user"))?;
-    if id != user.id && !user.access(&state).await?.may_grant_on(&q.path) {
+    if id != user.id
+        && !user
+            .access(&state)
+            .await?
+            .may_grant_kinds(&q.path, &[access::rights_kind(&q.path)])
+    {
         return Err(ApiError::forbidden(
             "you can only check your own permissions here",
         ));
@@ -1267,6 +1310,7 @@ async fn effective(
         .collect();
     Ok(Json(Effective {
         user: name,
+        kind: access::rights_kind(&q.path),
         path: q.path,
         is_admin,
         disabled,

@@ -1,10 +1,12 @@
 //! Access rights: permissions granted on path patterns.
 //!
-//! A rule is *(pattern, permissions, allow or deny)* and reaches a user
+//! A rule is *(pattern, kinds, permissions, allow or deny)* and reaches a user
 //! directly, through a group they are in (every user is in `everyone`), or
 //! through a role assigned to either. For each permission the most specific
-//! matching pattern wins; at equal specificity a deny beats an allow; no
-//! matching rule means no access. Administrators may do everything.
+//! matching pattern wins; at equal pattern specificity a rule with kinds
+//! beats one without, and then a deny beats an allow; no matching rule
+//! means no access. A rule with kinds covers only files of those kinds,
+//! which [`rights_kind`] decides from the path alone. Administrators may do everything.
 
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
@@ -69,6 +71,134 @@ pub fn format_permissions(ps: &[Permission]) -> String {
     ps.iter().map(|p| p.name()).collect::<Vec<_>>().join(" ")
 }
 
+/// What a file is, for rights: the kinds of DESIGN.md's content model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FileKind {
+    Map,
+    Arch,
+    Face,
+    Treasure,
+    Dialogue,
+    Quest,
+    Scene,
+    Licence,
+    Image,
+    Text,
+}
+
+impl FileKind {
+    pub const ALL: [FileKind; 10] = [
+        FileKind::Map,
+        FileKind::Arch,
+        FileKind::Face,
+        FileKind::Treasure,
+        FileKind::Dialogue,
+        FileKind::Quest,
+        FileKind::Scene,
+        FileKind::Licence,
+        FileKind::Image,
+        FileKind::Text,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            FileKind::Map => "map",
+            FileKind::Arch => "arch",
+            FileKind::Face => "face",
+            FileKind::Treasure => "treasure",
+            FileKind::Dialogue => "dialogue",
+            FileKind::Quest => "quest",
+            FileKind::Scene => "scene",
+            FileKind::Licence => "licence",
+            FileKind::Image => "image",
+            FileKind::Text => "text",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<FileKind> {
+        FileKind::ALL.into_iter().find(|k| k.name() == s)
+    }
+}
+
+/// Parses a space- or comma-separated kind list, in canonical order and
+/// without duplicates. Empty means every kind; an unknown name is `None`.
+pub fn parse_kinds(s: &str) -> Option<Vec<FileKind>> {
+    let mut out = Vec::new();
+    for word in s.split([' ', ',']).filter(|w| !w.is_empty()) {
+        out.push(FileKind::parse(word)?);
+    }
+    out.sort();
+    out.dedup();
+    Some(out)
+}
+
+pub fn format_kinds(ks: &[FileKind]) -> String {
+    ks.iter().map(|k| k.name()).collect::<Vec<_>>().join(" ")
+}
+
+/// Extensions of files under `maps/` that are not maps.
+const TEXT_EXTENSIONS: &[&str] = &[
+    "py", "pl", "txt", "sql", "reg", "md", "xcf", "pxo", "lua", "sh", "html", "htm", "json", "xml",
+    "csv", "yml", "yaml", "cfg", "conf", "ini", "log", "js", "css", "c", "h", "orig", "rej", "bak",
+    "svg", "jpg", "jpeg", "gif", "zip", "gz", "tar", "pdf", "doc", "ogg", "wav",
+];
+
+/// File names under `maps/` that are not maps though they have no extension.
+const TEXT_NAMES: &[&str] = &[
+    "README",
+    "LICENSE",
+    "COPYING",
+    "AUTHORS",
+    "CHANGES",
+    "ChangeLog",
+    "NEWS",
+    "TODO",
+    "Makefile",
+];
+
+/// The kind of a file for rights, from its path alone (never its content),
+/// so an edit cannot change which grants apply. By extension: `.arc` arch,
+/// `.face` face, `.trs` treasure, `.msg` dialogue, `.quests` quest,
+/// `.animation` scene, `.LICENSE` licence, `.png` image, and `.anim` a
+/// scene, or a face under `arch/`, where animations are kept with faces.
+/// A file under `maps/` that has none of these and is not known to be text
+/// (`.py`, `.txt`, `README`, ...) is a map, whatever its extension (`.1`,
+/// `.tpl`, none). Everything else is text.
+pub fn rights_kind(path: &str) -> FileKind {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let ext = name
+        .rsplit_once('.')
+        .filter(|(stem, _)| !stem.is_empty())
+        .map(|(_, e)| e);
+    if let Some(e) = ext {
+        if e == "LICENSE" {
+            return FileKind::Licence;
+        }
+        match e.to_ascii_lowercase().as_str() {
+            "arc" => return FileKind::Arch,
+            "face" => return FileKind::Face,
+            "trs" => return FileKind::Treasure,
+            "msg" => return FileKind::Dialogue,
+            "quests" => return FileKind::Quest,
+            "animation" => return FileKind::Scene,
+            "anim" if path.starts_with("arch/") => return FileKind::Face,
+            "anim" => return FileKind::Scene,
+            "png" => return FileKind::Image,
+            _ => {}
+        }
+    }
+    let texty = match ext {
+        Some(e) => TEXT_EXTENSIONS.contains(&e.to_ascii_lowercase().as_str()),
+        None => TEXT_NAMES.contains(&name) || name.starts_with('.'),
+    };
+    if path.starts_with("maps/") && !texty {
+        FileKind::Map
+    } else {
+        FileKind::Text
+    }
+}
+
 /// Whether a pattern is well formed: path segments as in
 /// [`crate::paths::valid_path`], where `**` must be a whole segment and
 /// `*` and `?` match within one segment.
@@ -119,6 +249,12 @@ pub fn specificity(pattern: &str) -> (bool, usize, usize) {
     (exact, literal, segments)
 }
 
+/// The full ranking of a rule: its pattern's specificity, then whether it
+/// names kinds (a rule with kinds beats one without at an equal pattern).
+fn rank(r: &Rule) -> ((bool, usize, usize), bool) {
+    (specificity(&r.pattern), !r.kinds.is_empty())
+}
+
 /// Whether every path `inner` matches is also matched by `outer`, for the
 /// patterns delegated administrators use: `outer` equal to `inner`, or
 /// `outer` of the form `prefix/**` with `inner` inside `prefix`. Patterns
@@ -153,8 +289,17 @@ pub struct Rule {
     pub principal_kind: &'static str,
     pub principal: String,
     pub pattern: String,
+    /// The kinds of file the rule covers; empty means every kind.
+    pub kinds: Vec<FileKind>,
     pub permissions: Vec<Permission>,
     pub allow: bool,
+}
+
+impl Rule {
+    /// Whether the rule covers files of this kind.
+    fn covers_kind(&self, kind: FileKind) -> bool {
+        self.kinds.is_empty() || self.kinds.contains(&kind)
+    }
 }
 
 /// One permission's outcome on one path.
@@ -164,6 +309,8 @@ pub struct Decision {
     pub allowed: bool,
     /// Set when the user is an administrator, who may do everything.
     pub admin: bool,
+    /// What kind the path is for rights.
+    pub kind: FileKind,
     /// The rule that decided, if any matched.
     pub rule: Option<Rule>,
 }
@@ -216,17 +363,21 @@ impl Access {
             .is_none_or(|s| permission != Permission::Grant && scope_allows(s, path, permission))
     }
 
-    pub fn decide(&self, path: &str, permission: Permission) -> Decision {
+    /// The winning rule for a permission on a path of a given kind.
+    fn winner(&self, path: &str, kind: FileKind, permission: Permission) -> Option<&Rule> {
         let mut best: Option<&Rule> = None;
         for r in &self.rules {
-            if !r.permissions.contains(&permission) || !matches(&r.pattern, path) {
+            if !r.permissions.contains(&permission)
+                || !r.covers_kind(kind)
+                || !matches(&r.pattern, path)
+            {
                 continue;
             }
             best = match best {
                 None => Some(r),
                 Some(b) => {
-                    let (sr, sb) = (specificity(&r.pattern), specificity(&b.pattern));
-                    if sr > sb || (sr == sb && !r.allow && b.allow) {
+                    let (rr, rb) = (rank(r), rank(b));
+                    if rr > rb || (rr == rb && !r.allow && b.allow) {
                         Some(r)
                     } else {
                         Some(b)
@@ -234,11 +385,18 @@ impl Access {
                 }
             };
         }
+        best
+    }
+
+    pub fn decide(&self, path: &str, permission: Permission) -> Decision {
+        let kind = rights_kind(path);
+        let best = self.winner(path, kind, permission);
         Decision {
             permission,
             allowed: (self.admin || best.is_some_and(|r| r.allow))
                 && self.in_scope(path, permission),
             admin: self.admin,
+            kind,
             rule: best.cloned(),
         }
     }
@@ -258,10 +416,18 @@ impl Access {
             .collect()
     }
 
-    /// Whether the user may change grants on `pattern`: an administrator,
-    /// or someone allowed `grant` by a rule whose pattern contains it, and
-    /// not denied `grant` on the pattern's fixed part.
+    /// Whether the user may change grants on `pattern` for every kind.
     pub fn may_grant_on(&self, pattern: &str) -> bool {
+        self.may_grant_kinds(pattern, &[])
+    }
+
+    /// Whether the user may change grants on `pattern` for `kinds` (empty:
+    /// every kind): an administrator, or someone allowed `grant` by a rule
+    /// whose pattern contains it and whose kinds, if it has any, include
+    /// all of `kinds` (so a grant for every kind needs a rule without
+    /// kinds), and not denied `grant` on the pattern's fixed part for those
+    /// kinds.
+    pub fn may_grant_kinds(&self, pattern: &str, kinds: &[FileKind]) -> bool {
         if self.scope.is_some() {
             return false;
         }
@@ -277,8 +443,20 @@ impl Access {
             r.allow
                 && r.permissions.contains(&Permission::Grant)
                 && pattern_within(pattern, &r.pattern)
+                && (r.kinds.is_empty()
+                    || (!kinds.is_empty() && kinds.iter().all(|k| r.kinds.contains(k))))
         });
-        covered && (fixed.is_empty() || self.can(&fixed, Permission::Grant))
+        let each: &[FileKind] = if kinds.is_empty() {
+            &FileKind::ALL
+        } else {
+            kinds
+        };
+        covered
+            && (fixed.is_empty()
+                || each.iter().all(|k| {
+                    self.winner(&fixed, *k, Permission::Grant)
+                        .is_some_and(|r| r.allow)
+                }))
     }
 
     /// Whether the user can grant anywhere (to show the grants screen).
@@ -300,6 +478,7 @@ struct RuleRow {
     principal_kind: String,
     principal: String,
     pattern: String,
+    kinds: String,
     permissions: String,
     effect: String,
 }
@@ -312,7 +491,7 @@ pub async fn load(pool: &SqlitePool, user_id: i64, admin: bool) -> sqlx::Result<
            SELECT group_id FROM group_member WHERE user_id = ?1 UNION SELECT 1) \
          SELECT g.id, 'grant' AS source, NULL AS role, \
            CASE WHEN g.user_id IS NULL THEN 'group' ELSE 'user' END AS principal_kind, \
-           COALESCE(u.name, gr.name) AS principal, g.pattern, g.permissions, g.effect \
+           COALESCE(u.name, gr.name) AS principal, g.pattern, g.kinds, g.permissions, g.effect \
          FROM access_grant g \
          LEFT JOIN user u ON u.id = g.user_id \
          LEFT JOIN user_group gr ON gr.id = g.group_id \
@@ -320,7 +499,7 @@ pub async fn load(pool: &SqlitePool, user_id: i64, admin: bool) -> sqlx::Result<
          UNION ALL \
          SELECT rr.id, 'role', r.name, \
            CASE WHEN a.user_id IS NULL THEN 'group' ELSE 'user' END, \
-           COALESCE(u.name, gr.name), rr.pattern, rr.permissions, rr.effect \
+           COALESCE(u.name, gr.name), rr.pattern, rr.kinds, rr.permissions, rr.effect \
          FROM role_assignment a \
          JOIN role r ON r.id = a.role_id \
          JOIN role_rule rr ON rr.role_id = r.id \
@@ -342,6 +521,7 @@ pub async fn load(pool: &SqlitePool, user_id: i64, admin: bool) -> sqlx::Result<
                 },
                 principal: r.principal,
                 pattern: r.pattern,
+                kinds: parse_kinds(&r.kinds)?,
                 // A rule that no longer parses (edited by hand) is ignored.
                 permissions: parse_permissions(&r.permissions)?,
                 allow: r.effect == "allow",
@@ -367,9 +547,140 @@ mod tests {
             principal_kind: "group",
             principal: "everyone".into(),
             pattern: pattern.into(),
+            kinds: Vec::new(),
             permissions: parse_permissions(perms).unwrap(),
             allow,
         }
+    }
+
+    fn kind_rule(pattern: &str, kinds: &str, perms: &str, allow: bool) -> Rule {
+        Rule {
+            kinds: parse_kinds(kinds).unwrap(),
+            ..rule(pattern, perms, allow)
+        }
+    }
+
+    fn access(rules: Vec<Rule>) -> Access {
+        Access {
+            admin: false,
+            rules,
+            scope: None,
+        }
+    }
+
+    #[test]
+    fn rights_kinds_come_from_the_path() {
+        use FileKind::*;
+        let cases = [
+            ("maps/scorn/kar/basement", Map),
+            ("maps/world/world_105_115", Map),
+            ("maps/foo.1", Map),
+            ("maps/Scorn/shop.B3", Map),
+            ("maps/foo.tpl", Map),
+            ("maps/foo.shoppe", Map),
+            ("maps/x/script.py", Text),
+            ("maps/x/script.PL", Text),
+            ("maps/x/notes.txt", Text),
+            ("maps/x/README", Text),
+            ("maps/x/.gitignore", Text),
+            ("maps/regions.reg", Text),
+            ("maps/x/art.xcf", Text),
+            ("maps/x/art.pxo", Text),
+            ("maps/x/npc.msg", Dialogue),
+            ("maps/x/x.quests", Quest),
+            ("maps/x/intro.animation", Scene),
+            ("maps/x/intro.anim", Scene),
+            ("arch/x/y.arc", Arch),
+            ("arch/x/y.face", Face),
+            ("arch/x/y.anim", Face),
+            ("arch/x/treasures.trs", Treasure),
+            ("arch/x/y.base.111.png", Image),
+            ("arch/x/y.base.LICENSE", Licence),
+            ("arch/x/y.base.png", Image),
+            ("lib/config/motd", Text),
+            ("lib/help/x", Text),
+            ("arch/README", Text),
+            ("lib/x/y.msg", Dialogue),
+        ];
+        for (path, kind) in cases {
+            assert_eq!(rights_kind(path), kind, "{path}");
+        }
+    }
+
+    #[test]
+    fn kind_lists_parse_in_canonical_order() {
+        assert_eq!(parse_kinds(""), Some(vec![]));
+        assert_eq!(
+            parse_kinds("text, map map"),
+            Some(vec![FileKind::Map, FileKind::Text])
+        );
+        assert_eq!(parse_kinds("map nonsense"), None);
+        assert_eq!(format_kinds(&[FileKind::Map, FileKind::Text]), "map text");
+    }
+
+    #[test]
+    fn a_rule_with_kinds_covers_only_those_kinds() {
+        let a = access(vec![
+            rule("maps/**", "read edit", true),
+            kind_rule("maps/**", "dialogue", "edit", false),
+        ]);
+        // Equal patterns: the rule with kinds wins over the one without.
+        assert!(!a.can("maps/x/npc.msg", Permission::Edit));
+        assert!(a.can("maps/x/town", Permission::Edit));
+        assert!(a.can("maps/x/npc.msg", Permission::Read));
+        let d = a.decide("maps/x/npc.msg", Permission::Edit);
+        assert_eq!(d.kind, FileKind::Dialogue);
+        assert_eq!(d.rule.unwrap().kinds, vec![FileKind::Dialogue]);
+        // The kind rule wins whatever order the rules come in.
+        let b = access(vec![
+            kind_rule("maps/**", "dialogue", "edit", false),
+            rule("maps/**", "read edit", true),
+        ]);
+        assert!(!b.can("maps/x/npc.msg", Permission::Edit));
+        // An allow with kinds beats a deny without, at an equal pattern.
+        let c = access(vec![
+            rule("maps/**", "edit", false),
+            kind_rule("maps/**", "map", "edit", true),
+        ]);
+        assert!(c.can("maps/x/town", Permission::Edit));
+        assert!(!c.can("maps/x/npc.msg", Permission::Edit));
+        // A rule with kinds does not cover other kinds at all.
+        let d = access(vec![kind_rule("**", "image", "read", true)]);
+        assert!(d.can("arch/x/y.png", Permission::Read));
+        assert!(!d.can("arch/x/y.arc", Permission::Read));
+    }
+
+    #[test]
+    fn the_pattern_decides_before_kinds() {
+        let a = access(vec![
+            rule("maps/scorn/**", "edit", true),
+            kind_rule("maps/**", "map", "edit", false),
+        ]);
+        assert!(a.can("maps/scorn/town", Permission::Edit));
+        assert!(!a.can("maps/world/town", Permission::Edit));
+    }
+
+    #[test]
+    fn delegated_grants_with_kinds_stay_inside_the_kinds() {
+        let all = access(vec![rule("maps/**", "grant", true)]);
+        assert!(all.may_grant_kinds("maps/x/**", &[]));
+        assert!(all.may_grant_kinds("maps/x/**", &[FileKind::Dialogue, FileKind::Map]));
+        let some = access(vec![kind_rule("maps/**", "dialogue quest", "grant", true)]);
+        assert!(some.may_grant_kinds("maps/x/**", &[FileKind::Dialogue]));
+        assert!(some.may_grant_kinds("maps/x/**", &[FileKind::Dialogue, FileKind::Quest]));
+        assert!(!some.may_grant_kinds("maps/x/**", &[FileKind::Dialogue, FileKind::Map]));
+        assert!(!some.may_grant_kinds("maps/x/**", &[]));
+        assert!(!some.may_grant_on("maps/x/**"));
+        assert!(!some.may_grant_kinds("arch/**", &[FileKind::Dialogue]));
+        // A deny of grant for a kind blocks it on the fixed part.
+        let denied = access(vec![
+            rule("maps/**", "grant", true),
+            kind_rule("maps/secret/**", "dialogue", "grant", false),
+        ]);
+        assert!(denied.may_grant_kinds("maps/secret/**", &[FileKind::Map]));
+        assert!(!denied.may_grant_kinds("maps/secret/**", &[FileKind::Dialogue]));
+        assert!(!denied.may_grant_on("maps/secret/**"));
+        assert!(denied.may_grant_kinds("maps/x/**", &[FileKind::Dialogue]));
     }
 
     #[test]

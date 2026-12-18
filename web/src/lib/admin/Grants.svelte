@@ -7,12 +7,15 @@
     deleteGrant,
     listGrants,
     listPrincipals,
+    kindsText,
     type Effect,
+    type FileKind,
     type Grant,
     type Principal,
   } from "../admin";
   import type { Permission } from "../session.svelte";
   import PermissionPicker from "./PermissionPicker.svelte";
+  import KindPicker from "./KindPicker.svelte";
 
   let grants = $state<Grant[]>([]);
   let users = $state<Principal[]>([]);
@@ -23,6 +26,7 @@
   /** `g<id>` or `u<id>`. */
   let who = $state("g1");
   let pattern = $state("");
+  let kinds = $state<FileKind[]>([]);
   let permissions = $state<Permission[]>(["read"]);
   let effect = $state<Effect>("allow");
 
@@ -55,6 +59,7 @@
       await createGrant({
         ...(who.startsWith("u") ? { user_id: id } : { group_id: id }),
         pattern: pattern.trim(),
+        kinds,
         permissions,
         effect,
       });
@@ -84,8 +89,9 @@
 
 <p class="muted">
   For each permission, the rule with the most specific matching pattern wins (a
-  pattern without wildcards beats one with them); at a tie, deny beats allow;
-  with no matching rule there is no access. Roles add more rules.
+  pattern without wildcards beats one with them); at the same pattern, a rule
+  for certain kinds beats one for all kinds, and then deny beats allow; with no
+  matching rule there is no access. Roles add more rules.
 </p>
 
 {#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -124,6 +130,7 @@
   </div>
   <div class="row">
     <PermissionPicker bind:value={permissions} />
+    <KindPicker bind:value={kinds} />
     <button class="primary" disabled={permissions.length === 0}>Add</button>
   </div>
 </form>
@@ -137,6 +144,7 @@
     <thead>
       <tr>
         <th>Pattern</th>
+        <th>Kinds</th>
         <th>To</th>
         <th>Permissions</th>
         <th>Added</th>
@@ -147,6 +155,7 @@
       {#each shown as g (g.id)}
         <tr>
           <td><code>{g.pattern}</code></td>
+          <td class:muted={g.kinds.length === 0}>{kindsText(g.kinds)}</td>
           <td>{g.group_id !== null ? "group" : "user"} {g.principal}</td>
           <td class:deny={g.effect === "deny"}>
             {g.effect === "deny" ? "deny" : ""}
@@ -162,7 +171,7 @@
           </td>
         </tr>
       {:else}
-        <tr><td colspan="5" class="muted">No grants.</td></tr>
+        <tr><td colspan="6" class="muted">No grants.</td></tr>
       {/each}
     </tbody>
   </table>

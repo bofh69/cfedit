@@ -46,6 +46,7 @@ async fn setup() -> (tempfile::TempDir, axum::Router, Session) {
     }
     commit_file(&maps, "test/small", MAP, "Add map");
     commit_file(&maps, "scorn/town", MAP, "Add town");
+    commit_file(&maps, "scorn/npc.msg", "{}\n", "Add dialogue");
     commit_file(&lib, "config/motd", "Hello\n", "Add motd");
     commit_file(&lib, "config/dm_file", "root\n", "Add dm_file");
     let data = dir.path().join("data");
@@ -160,7 +161,10 @@ async fn grants_decide_what_users_see_and_edit() {
         .iter()
         .map(|f| f["path"].as_str().unwrap())
         .collect();
-    assert_eq!(paths, ["maps/scorn/town", "maps/test/small"]);
+    assert_eq!(
+        paths,
+        ["maps/scorn/npc.msg", "maps/scorn/town", "maps/test/small"]
+    );
     assert_eq!(
         bob.get(&app, "/api/v1/content/lib/config/motd")
             .await
@@ -899,4 +903,125 @@ async fn users_set_their_own_git_name_and_e_mail() {
     // Blank clears them.
     let r = put(json!({ "git_name": "", "git_email": " " })).await;
     assert_eq!(r.json(), json!({ "git_name": null, "git_email": null }));
+}
+
+#[tokio::test]
+async fn grants_with_kinds_cover_only_those_kinds() {
+    let (_dir, app, admin) = setup().await;
+    let (bob_id, bob) = invite(&app, &admin, "bob").await;
+    let r = admin
+        .post(
+            &app,
+            "/api/v1/groups",
+            json!({ "name": "mappers", "members": [bob_id] }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let mappers = r.json()["id"].as_i64().unwrap();
+    // Everyone's `edit` on maps is denied; the mappers' allow names the
+    // map kind, so it beats the deny (same pattern, but with kinds) for
+    // maps only.
+    for (group, kinds, effect) in [(1, json!([]), "deny"), (mappers, json!(["map"]), "allow")] {
+        let r = admin
+            .post(
+                &app,
+                "/api/v1/grants",
+                json!({ "group_id": group, "pattern": "maps/**", "kinds": kinds,
+                        "permissions": ["edit"], "effect": effect }),
+            )
+            .await;
+        assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    }
+    let grants = admin.get(&app, "/api/v1/grants").await.json();
+    assert!(
+        grants
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|g| g["kinds"] == json!(["map"]) && g["principal"] == "mappers")
+    );
+    let r = bob
+        .post(
+            &app,
+            "/api/v1/copies",
+            json!({ "path": "maps/scorn/npc.msg" }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    let r = bob
+        .post(&app, "/api/v1/copies", json!({ "path": "maps/scorn/town" }))
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+
+    // The check names the path's kind and the winning rule's kinds.
+    let e = admin
+        .get(
+            &app,
+            "/api/v1/permissions/effective?user=bob&path=maps/scorn/town",
+        )
+        .await
+        .json();
+    assert_eq!(e["kind"], "map");
+    assert_eq!(e["decisions"][1]["allowed"], true);
+    assert_eq!(e["decisions"][1]["rule"]["kinds"], json!(["map"]));
+    let e = admin
+        .get(
+            &app,
+            "/api/v1/permissions/effective?user=bob&path=maps/scorn/npc.msg",
+        )
+        .await
+        .json();
+    assert_eq!(e["kind"], "dialogue");
+    assert_eq!(e["decisions"][1]["allowed"], false);
+    assert_eq!(e["decisions"][1]["rule"]["kinds"], json!([]));
+
+    // An unknown kind is refused.
+    let r = admin
+        .post(
+            &app,
+            "/api/v1/grants",
+            json!({ "group_id": mappers, "pattern": "maps/**", "kinds": ["maps"],
+                    "permissions": ["read"] }),
+        )
+        .await;
+    assert!(r.status.is_client_error(), "{}", r.body);
+}
+
+#[tokio::test]
+async fn delegated_grants_stay_inside_the_kinds_of_their_rule() {
+    let (_dir, app, admin) = setup().await;
+    let (bob_id, bob) = invite(&app, &admin, "bob").await;
+    let (carol_id, _carol) = invite(&app, &admin, "carol").await;
+    let r = admin
+        .post(
+            &app,
+            "/api/v1/grants",
+            json!({ "user_id": bob_id, "pattern": "maps/**", "kinds": ["dialogue", "quest"],
+                    "permissions": ["grant"] }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let grant = |kinds: serde_json::Value| {
+        json!({ "user_id": carol_id, "pattern": "maps/scorn/**", "kinds": kinds,
+                "permissions": ["review"] })
+    };
+    for (kinds, status) in [
+        (json!(["dialogue"]), StatusCode::CREATED),
+        (json!(["quest", "dialogue"]), StatusCode::CREATED),
+        (json!(["dialogue", "map"]), StatusCode::FORBIDDEN),
+        (json!([]), StatusCode::FORBIDDEN),
+    ] {
+        let r = bob.post(&app, "/api/v1/grants", grant(kinds.clone())).await;
+        assert_eq!(r.status, status, "{kinds}: {}", r.body);
+    }
+    // Bob sees and may remove only the grants inside his kinds.
+    let grants = bob.get(&app, "/api/v1/grants").await.json();
+    assert!(
+        grants
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|g| g["kinds"] != json!([]))
+    );
+    assert_eq!(grants.as_array().unwrap().len(), 3);
 }

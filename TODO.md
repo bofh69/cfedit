@@ -4,7 +4,6 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
 ## Users and rights
 
-- [ ] Kinds in grants (`map`, `arch`, `text`, …), as in DESIGN.md.
 - [ ] Recommend on the login page to use passkeys. Add a link to [https://whatarepasskeys.info/?ref=passkeys.dev#credential-managers](https://whatarepasskeys.info/?ref=passkeys.dev#credential-managers)
       for users to get a passkeys implementation.
 - [ ] Limit failed sign-ins per client address too (needs a trusted-proxy

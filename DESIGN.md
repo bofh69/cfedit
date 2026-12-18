@@ -205,7 +205,7 @@ Private copies are not covered by grants: only the owner sees and edits their co
 
 ### Grants
 
-A grant is _(principal, path pattern, kinds, permissions, allow/deny)_. Patterns are globs over paths (`maps/scorn/**`, `lib/config/motd`, `lib/config/*`). Resolution: the most specific matching pattern wins; at equal specificity, deny beats allow; no match means no access.
+A grant is _(principal, path pattern, kinds, permissions, allow/deny)_. Patterns are globs over paths (`maps/scorn/**`, `lib/config/motd`, `lib/config/*`). The kinds are a set of the kinds in the content model above; a grant with no kinds covers every kind, and one with kinds covers only files of those kinds (`maps/**` for `dialogue` only). Resolution: the most specific matching pattern wins; at equal pattern specificity a grant with kinds beats one without; then deny beats allow; no match means no access.
 
 This gives per-text-file control directly, e.g.:
 
@@ -239,8 +239,9 @@ This gives per-text-file control directly, e.g.:
 
 ### As built (milestone 5)
 
-- Grants have no _kinds_ yet: a pattern such as `arch/**/*.arc` does the same job.
-- Specificity: a pattern without wildcards beats any with them; then the one with more literal characters wins, then the one with more segments. It is decided per permission, so `lib/config/*` can allow `edit` while `lib/**` allows only `read`.
+- Kinds: a grant or role rule has an optional set of kinds, stored space-separated in canonical order (empty: every kind) and given as a `kinds` list in the API; an unknown kind is refused. For rights a file's kind comes from its path alone, never its content, so an edit cannot change which grants apply and a check needs no git read (`access::rights_kind`). It goes by the name: `.arc` is `arch`, `.face` `face`, `.trs` `treasure`, `.msg` `dialogue`, `.quests` `quest`, `.animation` `scene`, `.anim` `scene` (under `arch/`, where animations are kept with faces, `face`), `.LICENSE` `licence`, `.png` `image`. A file under `maps/` with none of these, whose extension is not a known text one (`.py`, `.pl`, `.txt`, `.sql`, `.reg`, `.md`, `.xcf`, `.pxo`, `.lua`, `.sh`, `.html`, …) and whose name is not one like `README`, is a `map`, so `maps/scorn/town`, `maps/foo.1` and `maps/foo.tpl` are maps. Everything else is `text`. This can differ from what the editor opens (a map whose name looks like text, or a text file named like a map): the rare file like that is covered by a grant on a pattern for its path. The file list's `kind` is a coarser guess for display and plays no part in rights.
+- Specificity: a pattern without wildcards beats any with them; then the one with more literal characters wins, then the one with more segments. At an equal pattern a rule with kinds beats one without, and then a deny beats an allow. It is decided per permission, so `lib/config/*` can allow `edit` while `lib/**` allows only `read`, and `maps/scorn/**` allowing `edit` beats `maps/**` denying it for `map` (the pattern comes first).
+- Delegation and kinds: a grant with kinds may be added or removed by a user whose allowing `grant` rule has no kinds, or whose rule has kinds that include all of the grant's (and the grant then names at least one kind); a grant for every kind needs a rule without kinds. API tokens' scopes stay path-only.
 - Roles hold their own rules and are assigned to users and groups; direct grants sit beside them. Admin is a flag on the user, not a role.
 - A user with `grant` may add or remove grants on patterns provably inside theirs (the same pattern, or inside `prefix/**`), and not where `grant` is denied to them on the pattern's fixed part.
 - The arch index, faces and arch details are readable by every signed-in user, since every map is drawn with them.

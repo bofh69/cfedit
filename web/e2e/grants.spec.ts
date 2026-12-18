@@ -54,12 +54,19 @@ async function grant(
   pattern: string,
   permissions: string[],
   effect: "allow" | "deny" = "allow",
+  kinds: string[] = [],
 ) {
   const form = admin.locator("form.box", { hasText: "Add a grant" });
   const option = form.locator("select option", { hasText: userName });
   await form.getByLabel("To").selectOption(await option.getAttribute("value"));
   await form.getByLabel("Pattern").fill(pattern);
   await form.getByLabel("Allow or deny").selectOption(effect);
+  if (kinds.length) {
+    await form.getByText(/^Kinds:/).click();
+    for (const k of kinds) {
+      await form.getByRole("checkbox", { name: k, exact: true }).check();
+    }
+  }
   for (const p of ["read", "edit", "submit", "review", "commit", "grant"]) {
     const box = form.getByRole("checkbox", { name: p, exact: true });
     await box.setChecked(permissions.includes(p));
@@ -249,4 +256,48 @@ test("a user who may grant on a path can grant there and nowhere else", async ({
   // They still cannot manage users.
   expect((await delegate.get("/api/v1/users")).status()).toBe(403);
   await delegate.context.close();
+});
+
+test("a grant for one kind of file leaves the other kinds alone", async ({
+  page,
+  browser,
+}) => {
+  const u = await userPage(browser);
+  const dialogue = "maps/test/dancer.msg";
+  const map = "maps/test/east";
+
+  // Deny editing under maps/test, for dialogues only.
+  await signInAsAdmin(page);
+  await page.goto(`${ACCOUNTS}/#admin=grants`);
+  await grant(page, u.user.name, "maps/test/**", ["edit"], "deny", [
+    "dialogue",
+  ]);
+  const row = grantRow(page, u.user.name, "maps/test/**");
+  await expect(row).toContainText("dialogue");
+  await expect(row).toContainText("deny edit");
+
+  // The dialogue cannot be edited, the map can.
+  const refused = await u.send("POST", "/api/v1/copies", { path: dialogue });
+  expect(refused.status()).toBe(403);
+  const allowed = await u.send("POST", "/api/v1/copies", { path: map });
+  expect(allowed.status()).toBe(201);
+  expect((await u.get(`/api/v1/content/${dialogue}`)).status()).toBe(200);
+
+  // The Check screen gives each path's kind and the rule that decided.
+  await page.goto(`${ACCOUNTS}/#admin=check`);
+  await page.getByLabel("User").fill(u.user.name);
+  await page.getByLabel("Path").fill(dialogue);
+  await page.getByRole("button", { name: "Check" }).click();
+  await expect(page.getByText("is of the kind")).toContainText("dialogue");
+  await expect(page.getByRole("row", { name: /^edit no/ })).toContainText(
+    "(dialogue only)",
+  );
+  await page.getByLabel("Path").fill(map);
+  await page.getByRole("button", { name: "Check" }).click();
+  await expect(page.getByText("is of the kind")).toContainText("map");
+  await expect(page.getByRole("row", { name: /^edit yes/ })).toBeVisible();
+
+  await page.goto(`${ACCOUNTS}/#admin=grants`);
+  await removeGrant(page, u.user.name, "maps/test/**");
+  await u.context.close();
 });

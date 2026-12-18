@@ -56,6 +56,9 @@
   {:else if result.is_admin}
     <p class="note">{result.user} is an administrator and may do everything.</p>
   {/if}
+  <p>
+    <code>{result.path}</code> is of the kind <strong>{result.kind}</strong> for rights.
+  </p>
   <table use:tableKeys>
     <thead>
       <tr>
