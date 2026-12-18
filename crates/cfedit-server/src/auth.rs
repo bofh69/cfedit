@@ -30,9 +30,10 @@ const SESSION_DAYS: i64 = 14;
 pub const SETUP_DAYS: i64 = 7;
 const MIN_PASSWORD: usize = 8;
 const MAX_PASSWORD: usize = 1024;
-/// Failed sign-ins allowed per user name within [`FAILURE_WINDOW`].
-pub(crate) const MAX_FAILURES: usize = 5;
+/// How long a wrong password counts towards the delay on the next.
 const FAILURE_WINDOW: Duration = Duration::from_secs(15 * 60);
+/// The longest a wrong password's answer is held back.
+const MAX_FAILURE_DELAY: Duration = Duration::from_secs(30);
 /// How long after signing in (or confirming the password) a session may
 /// add or remove passkeys and remove the password.
 pub const FRESH_MINUTES: i64 = 10;
@@ -567,32 +568,36 @@ pub(crate) struct LoginRow {
     pub password_hash: Option<String>,
 }
 
-pub(crate) fn too_many_failures() -> ApiError {
-    ApiError::new(
-        StatusCode::TOO_MANY_REQUESTS,
-        "too many failed sign-ins; wait 15 minutes",
-    )
+/// How long to hold back the answer to the `n`th wrong password for a
+/// name within [`FAILURE_WINDOW`]: 1 s, doubling each time, at most
+/// [`MAX_FAILURE_DELAY`].
+fn failure_delay(n: usize) -> Duration {
+    let exp = n.saturating_sub(1).min(16) as u32;
+    Duration::from_secs(1 << exp).min(MAX_FAILURE_DELAY)
 }
 
-/// Failed sign-ins per user name, for rate limiting.
+/// Wrong passwords per user name. Each wrong password's answer is held
+/// back longer than the one before, which slows guessing; the right
+/// password is never held back, so nobody can lock a user out.
 #[derive(Default)]
 pub struct LoginFailures(std::sync::Mutex<HashMap<String, Vec<Instant>>>);
 
 impl LoginFailures {
-    pub(crate) fn recent(&self, name: &str) -> usize {
-        let mut map = self.0.lock().expect("not poisoned");
-        let now = Instant::now();
-        map.retain(|_, v| {
-            v.retain(|t| now.duration_since(*t) < FAILURE_WINDOW);
-            !v.is_empty()
-        });
-        map.get(name).map_or(0, Vec::len)
-    }
-    pub(crate) fn add(&self, name: &str) {
-        let mut map = self.0.lock().expect("not poisoned");
-        map.entry(name.to_string())
-            .or_default()
-            .push(Instant::now());
+    /// Counts a wrong password for `name` and waits as long as
+    /// [`failure_delay`] says for how many there were.
+    pub(crate) async fn failed(&self, name: &str) {
+        let n = {
+            let mut map = self.0.lock().expect("not poisoned");
+            let now = Instant::now();
+            map.retain(|_, v| {
+                v.retain(|t| now.duration_since(*t) < FAILURE_WINDOW);
+                !v.is_empty()
+            });
+            let v = map.entry(name.to_string()).or_default();
+            v.push(now);
+            v.len()
+        };
+        tokio::time::sleep(failure_delay(n)).await;
     }
     pub(crate) fn clear(&self, name: &str) {
         self.0.lock().expect("not poisoned").remove(name);
@@ -604,9 +609,6 @@ async fn login(State(state): State<SharedState>, Json(req): Json<Login>) -> ApiR
     if key.is_empty() || key.len() > 200 || req.password.len() > MAX_PASSWORD {
         return Err(ApiError::bad_request("enter a user name and password"));
     }
-    if state.login_failures.recent(&key) >= MAX_FAILURES {
-        return Err(too_many_failures());
-    }
     let row: Option<LoginRow> = sqlx::query_as(
         "SELECT id, name, display_name, is_admin, disabled, password_hash \
          FROM user WHERE name = ? COLLATE NOCASE",
@@ -617,7 +619,9 @@ async fn login(State(state): State<SharedState>, Json(req): Json<Login>) -> ApiR
     let hash = row.as_ref().and_then(|r| r.password_hash.clone());
     let ok = verify_password(&req.password, hash).await;
     let Some(row) = row.filter(|r| ok && !r.disabled) else {
-        state.login_failures.add(&key);
+        if !ok {
+            state.login_failures.failed(&key).await;
+        }
         audit::record(
             &state.store.pool,
             None,
@@ -810,15 +814,12 @@ async fn confirm(
         return Err(ApiError::bad_request("sign in first"));
     };
     let key = user.name.to_lowercase();
-    if state.login_failures.recent(&key) >= MAX_FAILURES {
-        return Err(too_many_failures());
-    }
     let hash: Option<String> = sqlx::query_scalar("SELECT password_hash FROM user WHERE id = ?")
         .bind(user.id)
         .fetch_one(&state.store.pool)
         .await?;
     if req.password.len() > MAX_PASSWORD || !verify_password(&req.password, hash).await {
-        state.login_failures.add(&key);
+        state.login_failures.failed(&key).await;
         audit::record(
             &state.store.pool,
             Some(&user),
@@ -920,6 +921,13 @@ async fn my_permissions(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn wrong_passwords_wait_longer_each_time() {
+        let secs: Vec<u64> = (1..=8).map(|n| failure_delay(n).as_secs()).collect();
+        assert_eq!(secs, [1, 2, 4, 8, 16, 30, 30, 30]);
+        assert_eq!(failure_delay(usize::MAX), MAX_FAILURE_DELAY);
+    }
 
     #[test]
     fn finds_the_session_cookie() {

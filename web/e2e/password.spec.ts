@@ -1,6 +1,6 @@
 // Signing in with a password, in a real browser, against the e2e server
-// with accounts: success, a wrong password, signing out, and the limit on
-// failed sign-ins.
+// with accounts: success, a wrong password, signing out, and the delay on
+// wrong passwords.
 
 import { expect, request, test, type Page } from "./test";
 import { ACCOUNTS, adminApi, invite } from "./accounts";
@@ -73,27 +73,19 @@ test("a password signs in, a wrong one does not, and signing out signs out", asy
   expect(files.status()).toBe(401);
 });
 
-test("after five failed sign-ins the sixth is refused, even with the right password", async ({
+test("wrong passwords are held back, but the right one still signs in", async ({
   page,
 }) => {
-  const user = await userWithPassword("lock");
+  const user = await userWithPassword("slow");
   await page.goto(ACCOUNTS);
-  for (let i = 0; i < 5; i++) {
+  // The answers wait 1 s and then 2 s; the button is busy meanwhile.
+  for (let i = 0; i < 2; i++) {
     await fillAndSubmit(page, user.name, `wrong ${i}`);
     await expect(page.getByRole("alert")).toHaveText(
       "wrong user name or password",
     );
   }
   await fillAndSubmit(page, user.name, PASSWORD);
-  await expect(page.getByRole("alert")).toHaveText(
-    "too many failed sign-ins; wait 15 minutes",
-  );
-  await expect(
-    page.getByRole("button", { name: "Sign in", exact: true }),
-  ).toBeVisible();
-  // Other users are not affected.
-  const other = await userWithPassword("lock-other");
-  await fillAndSubmit(page, other.name, PASSWORD);
   await openMenu(page);
-  await expect(page.getByText(other.name, { exact: true })).toBeVisible();
+  await expect(page.getByText(user.name, { exact: true })).toBeVisible();
 });

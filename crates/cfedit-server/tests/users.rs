@@ -119,25 +119,34 @@ async fn requests_need_a_session() {
 }
 
 #[tokio::test]
-async fn wrong_passwords_are_refused_and_limited() {
+async fn wrong_passwords_are_held_back_but_never_lock_out() {
     let (_dir, app, _admin) = setup().await;
-    for _ in 0..5 {
-        let (r, s) = session_from(
+    let wrong = || {
+        session_from(
             &app,
             "/api/v1/auth/login",
             json!({ "name": "local", "password": "wrong password" }),
         )
-        .await;
-        assert_eq!(r.status, StatusCode::UNAUTHORIZED);
-        assert!(s.is_none());
-    }
-    let (r, _) = session_from(
+    };
+    // The first wrong password waits 1 s, the second 2 s.
+    let t = std::time::Instant::now();
+    let (r, s) = wrong().await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    assert!(s.is_none());
+    let (r, _) = wrong().await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    assert!(t.elapsed() >= std::time::Duration::from_secs(3));
+    // The right password signs in at once.
+    let t = std::time::Instant::now();
+    let (r, s) = session_from(
         &app,
         "/api/v1/auth/login",
         json!({ "name": "local", "password": ADMIN_PW }),
     )
     .await;
-    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(s.is_some());
+    assert!(t.elapsed() < std::time::Duration::from_secs(1));
     // Unknown users get the same answer as wrong passwords.
     let (r, _) = session_from(
         &app,

@@ -13,7 +13,7 @@
 
 use crate::api::{ApiError, ApiResult, SharedState};
 use crate::audit;
-use crate::auth::{self, CurrentUser, MAX_FAILURES};
+use crate::auth::{self, CurrentUser};
 use crate::store::BeginWrite;
 use axum::{
     Json, Router,
@@ -191,9 +191,6 @@ async fn login(State(state): State<SharedState>, Json(req): Json<Login>) -> ApiR
         return Err(ApiError::bad_request("this is not a sign-in challenge"));
     };
     let failed = |state: SharedState, name: Option<String>, why: &'static str| async move {
-        if let Some(name) = &name {
-            state.login_failures.add(&name.to_lowercase());
-        }
         audit::record(
             &state.store.pool,
             None,
@@ -220,9 +217,6 @@ async fn login(State(state): State<SharedState>, Json(req): Json<Login>) -> ApiR
     let Some(user) = user else {
         return Err(failed(state.clone(), None, "unknown user").await);
     };
-    if state.login_failures.recent(&user.name.to_lowercase()) >= MAX_FAILURES {
-        return Err(auth::too_many_failures());
-    }
     let row: Option<PasskeyRow> = sqlx::query_as(
         "SELECT id, user_id, name, data FROM passkey WHERE credential_id = ? AND user_id = ?",
     )
@@ -256,7 +250,6 @@ async fn login(State(state): State<SharedState>, Json(req): Json<Login>) -> ApiR
     .execute(&state.store.pool)
     .await?;
     debug_assert_eq!(row.user_id, user.id);
-    state.login_failures.clear(&user.name.to_lowercase());
     auth::signed_in(
         &state,
         user.id,
