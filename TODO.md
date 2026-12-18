@@ -8,8 +8,6 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 - [ ] More end-to-end tests with Playwright (`web/e2e/`): start a copy,
       edit, save, undo, fill, generate; sign in with a password, grant
       and check access.
-- [ ] Timing tests for moving or pasting about 20,000 objects, to keep
-      the editor fast on big maps.
 
 ## Operations
 
