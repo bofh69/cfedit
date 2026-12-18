@@ -14,6 +14,10 @@
 //! A token can instead be for one sync profile (`sync_profile`): it may
 //! then only read that profile, its manifest and files, and report the
 //! agent's status, and it goes when the profile does.
+//!
+//! Or a token can be for metrics (administrators only): it may only
+//! `GET` `/metrics`, which in turn takes only such a token (see
+//! [`metrics`]).
 
 use crate::access::{Permission, ScopeRule, valid_pattern};
 use crate::api::{ApiError, ApiResult, SharedState};
@@ -51,6 +55,8 @@ pub struct TokenUse {
     pub user_is_admin: bool,
     /// The sync profile the token is for, if it is for one.
     pub sync_profile: Option<i64>,
+    /// The token is for `/metrics` and nothing else.
+    pub metrics: bool,
 }
 
 /// Whether a token for sync profile `profile` may make this request:
@@ -90,6 +96,7 @@ struct AuthRow {
     token_id: i64,
     scope: String,
     sync_profile_id: Option<i64>,
+    metrics: bool,
     id: i64,
     name: String,
     display_name: String,
@@ -111,7 +118,7 @@ pub(crate) async fn authenticate(
         .filter(|t| t.starts_with(PREFIX) && t.len() == PREFIX.len() + 64)
         .ok_or_else(invalid)?;
     let row: Option<AuthRow> = sqlx::query_as(
-        "SELECT t.id AS token_id, t.scope, t.sync_profile_id, u.id, u.name, u.display_name, u.is_admin \
+        "SELECT t.id AS token_id, t.scope, t.sync_profile_id, t.metrics, u.id, u.name, u.display_name, u.is_admin \
          FROM api_token t JOIN user u ON u.id = t.user_id \
          WHERE t.token_hash = ? AND u.disabled = 0 \
          AND (t.expires_at IS NULL OR t.expires_at > strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))",
@@ -126,6 +133,9 @@ pub(crate) async fn authenticate(
         return Err(ApiError::forbidden(format!(
             "this API token is for sync profile {p} only"
         )));
+    }
+    if row.metrics && !(matches!(*method, Method::GET | Method::HEAD) && path == "/metrics") {
+        return Err(ApiError::forbidden("this API token is for metrics only"));
     }
     // A scope that no longer parses (edited by hand) allows nothing.
     let scope: Vec<ScopeRule> = serde_json::from_str(&row.scope).unwrap_or_default();
@@ -151,6 +161,7 @@ pub(crate) async fn authenticate(
             scope,
             user_is_admin: row.is_admin,
             sync_profile: row.sync_profile_id,
+            metrics: row.metrics,
         })),
     })
 }
@@ -174,6 +185,8 @@ struct TokenRow {
     scope: String,
     /// The sync profile the token is for, if it is for one.
     sync_profile_id: Option<i64>,
+    /// The token is for Prometheus metrics only.
+    metrics: bool,
     created_at: String,
     expires_at: Option<String>,
     last_used_at: Option<String>,
@@ -197,7 +210,7 @@ struct MyTokens {
 async fn list(State(state): State<SharedState>, user: CurrentUser) -> ApiResult<Json<MyTokens>> {
     require_session(&user)?;
     let tokens: Vec<TokenRow> = sqlx::query_as(
-        "SELECT id, name, scope, sync_profile_id, created_at, expires_at, last_used_at \
+        "SELECT id, name, scope, sync_profile_id, metrics, created_at, expires_at, last_used_at \
          FROM api_token WHERE user_id = ? ORDER BY id",
     )
     .bind(user.id)
@@ -227,6 +240,9 @@ struct NewToken {
     /// A sync profile of the user's: the token is for it alone.
     #[serde(default)]
     sync_profile: Option<i64>,
+    /// For `/metrics` only (administrators); not with a sync profile.
+    #[serde(default)]
+    metrics: bool,
     /// Days until the token stops working; leave out for no end.
     expires_days: Option<u32>,
 }
@@ -290,7 +306,20 @@ async fn create(
             "give the token a name of at most 100 characters",
         ));
     }
+    if req.metrics {
+        if !user.is_admin {
+            return Err(ApiError::forbidden(
+                "only administrators can make a token for metrics",
+            ));
+        }
+        if req.sync_profile.is_some() {
+            return Err(ApiError::bad_request(
+                "a token cannot be for both metrics and a sync profile",
+            ));
+        }
+    }
     let scope = match req.sync_profile {
+        _ if req.metrics => Vec::new(),
         Some(p) => {
             let owner: Option<i64> =
                 sqlx::query_scalar("SELECT owner_id FROM sync_profile WHERE id = ?")
@@ -326,16 +355,17 @@ async fn create(
     }
     let token = format!("{PREFIX}{}", auth::random_token());
     let info: TokenRow = sqlx::query_as(
-        "INSERT INTO api_token (user_id, name, token_hash, scope, sync_profile_id, expires_at) \
-         VALUES (?, ?, ?, ?, ?, CASE WHEN ? IS NULL THEN NULL \
+        "INSERT INTO api_token (user_id, name, token_hash, scope, sync_profile_id, metrics, expires_at) \
+         VALUES (?, ?, ?, ?, ?, ?, CASE WHEN ? IS NULL THEN NULL \
            ELSE strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+' || ? || ' days') END) \
-         RETURNING id, name, scope, sync_profile_id, created_at, expires_at, last_used_at",
+         RETURNING id, name, scope, sync_profile_id, metrics, created_at, expires_at, last_used_at",
     )
     .bind(user.id)
     .bind(&name)
     .bind(crate::store::sha256_hex(token.as_bytes()))
     .bind(serde_json::to_string(&scope).expect("serialises"))
     .bind(req.sync_profile)
+    .bind(req.metrics)
     .bind(req.expires_days)
     .bind(req.expires_days)
     .fetch_one(&state.store.pool)
@@ -350,11 +380,61 @@ async fn create(
             "name": name,
             "scope": scope,
             "sync_profile": req.sync_profile,
+            "metrics": req.metrics,
             "expires_at": info.expires_at,
         }),
     )
     .await;
     Ok((StatusCode::CREATED, Json(Created { token, info })))
+}
+
+/// `GET /metrics`: Prometheus text, for a metrics token of an enabled
+/// administrator. A session does not open it. Without accounts
+/// (`single_user`) it is open, since tokens cannot be made there.
+pub mod metrics {
+    use super::*;
+    use axum::{
+        http::{HeaderMap, header},
+        response::{IntoResponse, Response},
+    };
+
+    pub fn router(state: SharedState) -> Router {
+        Router::new()
+            .route("/metrics", get(serve))
+            .with_state(state)
+    }
+
+    async fn serve(
+        State(state): State<SharedState>,
+        headers: HeaderMap,
+        user: ApiResult<CurrentUser>,
+    ) -> Response {
+        if !headers.contains_key(header::AUTHORIZATION) {
+            if state.single_user {
+                return crate::metrics::render(&state).await;
+            }
+            let mut r = ApiError::new(
+                StatusCode::UNAUTHORIZED,
+                "metrics need an API token for metrics",
+            )
+            .into_response();
+            r.headers_mut()
+                .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+            return r;
+        }
+        let user = match user {
+            Ok(u) => u,
+            Err(e) => return e.into_response(),
+        };
+        match &user.token {
+            Some(t) if t.metrics && t.user_is_admin => crate::metrics::render(&state).await,
+            Some(t) if t.metrics => {
+                ApiError::forbidden("the token's user is no longer an administrator")
+                    .into_response()
+            }
+            _ => ApiError::forbidden("/metrics needs an API token for metrics").into_response(),
+        }
+    }
 }
 
 /// Revokes one of the user's own tokens. It needs no recent sign-in:

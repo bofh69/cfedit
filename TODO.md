@@ -2,10 +2,6 @@
 
 What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
-## Users and rights
-
-- [ ] Metrics behind an API token.
-
 ## Map editor
 
 - [ ] Workflow:

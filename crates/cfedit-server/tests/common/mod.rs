@@ -53,6 +53,8 @@ pub async fn app_with(data: &Path, extra: &str) -> axum::Router {
 
 pub struct Reply {
     pub status: StatusCode,
+    /// The `WWW-Authenticate` header, if any.
+    pub www_authenticate: Option<String>,
     pub body: String,
 }
 
@@ -79,9 +81,14 @@ pub async fn send(
         .await
         .unwrap();
     let status = res.status();
+    let www_authenticate = res
+        .headers()
+        .get("www-authenticate")
+        .map(|v| v.to_str().unwrap().to_string());
     let bytes = res.into_body().collect().await.unwrap().to_bytes();
     Reply {
         status,
+        www_authenticate,
         body: String::from_utf8_lossy(&bytes).into_owned(),
     }
 }
@@ -141,6 +148,10 @@ pub async fn session_from(app: &axum::Router, uri: &str, body: Value) -> (Reply,
         .unwrap();
     let res = app.clone().oneshot(req).await.unwrap();
     let status = res.status();
+    let www_authenticate = res
+        .headers()
+        .get("www-authenticate")
+        .map(|v| v.to_str().unwrap().to_string());
     let cookie = res
         .headers()
         .get("set-cookie")
@@ -148,6 +159,7 @@ pub async fn session_from(app: &axum::Router, uri: &str, body: Value) -> (Reply,
     let bytes = res.into_body().collect().await.unwrap().to_bytes();
     let reply = Reply {
         status,
+        www_authenticate,
         body: String::from_utf8_lossy(&bytes).into_owned(),
     };
     let session = cookie

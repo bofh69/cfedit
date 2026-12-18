@@ -71,6 +71,20 @@ cfedit trades the code (with PKCE) for an access token and asks GitHub's API who
 
 Sync agents and scripts sign in with API tokens. Make one under "API tokens" in the account menu (it needs a recent sign-in): give it a name, the path patterns it may reach with the permissions it may use there (`read`, `edit`, `submit`, `review`, `commit`; never `grant`), and when it expires. The token (`cfe_` and 64 hex digits) is shown once; send it as `Authorization: Bearer cfe_…`. It acts for you, but only where both its scope and your own rights allow, and requests made with it cannot administer, change your account or make more tokens. A token stops working when it expires, when you revoke it, or when your account is disabled; administrators can revoke all of a user's tokens. A token can instead be for one sync profile, for `cfsync`: it may then only read that profile, its manifest and files, and report the agent's status (see [Syncing to your own server](sync.md)).
 
+An administrator can make a token for Prometheus metrics ("Prometheus metrics" under "For"): it may only `GET /metrics` (outside `/api/v1`, and served only when `metrics` is on, which is the default), and works only while its user is an enabled administrator. `/metrics` takes no other token, and a signed-in browser does not open it; without an `Authorization` header it answers 401. Without accounts (`single_user = true`) it is open. To scrape it, put the token in a file and point Prometheus at it:
+
+```yaml
+scrape_configs:
+  - job_name: cfedit
+    scheme: https
+    metrics_path: /cfedit/metrics
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/cfedit.token
+    static_configs:
+      - targets: ["crossfire.example.org"]
+```
+
 ```bash
 curl -H "Authorization: Bearer $CFEDIT_TOKEN" https://cfedit.example.org/api/v1/files?prefix=maps/
 ```

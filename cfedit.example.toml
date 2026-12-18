@@ -6,7 +6,8 @@ listen = "127.0.0.1:8080"
 data_dir = "data"
 
 # Serve metrics in the Prometheus format at /metrics (the default). They
-# are not behind sign-in, so keep /metrics off the public side of a proxy.
+# need an API token for metrics (made by an administrator; see docs/running.md),
+# except without accounts (`single_user`), where /metrics is open.
 # metrics = false
 
 # Users sign in with accounts. On the first start the server logs a one-time

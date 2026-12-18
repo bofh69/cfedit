@@ -138,10 +138,7 @@ pub async fn app(config: &config::Config) -> anyhow::Result<Router> {
     });
     let mut app = Router::new().nest("/api/v1", api::router(state.clone()));
     if config.metrics {
-        app = app.route(
-            "/metrics",
-            axum::routing::get(move || async move { metrics::render(&state).await }),
-        );
+        app = app.merge(tokens::metrics::router(state));
     }
     if let Some(dir) = &config.web_dir {
         let index = ServeFile::new(dir.join("index.html"));

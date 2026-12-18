@@ -478,3 +478,83 @@ async fn making_a_token_is_checked() {
     let r = bob.post(&env.app, "/api/v1/me/tokens", body).await;
     assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
 }
+
+/// Makes a token for metrics (as `s`) and returns the reply.
+async fn make_metrics(env: &Env, s: &Session) -> Reply {
+    s.post(
+        &env.app,
+        "/api/v1/me/tokens",
+        json!({ "name": "prometheus", "metrics": true, "expires_days": 30 }),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn metrics_need_a_metrics_token() {
+    let env = setup().await;
+
+    // No header: told to send a token. A session does not open it.
+    let r = get(&env.app, "/metrics").await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(r.www_authenticate.as_deref(), Some("Bearer"));
+    let r = env.admin.get(&env.app, "/metrics").await;
+    assert_eq!(r.status, StatusCode::UNAUTHORIZED);
+
+    // A path token is not for metrics.
+    let (_, path_token) = make(&env, &env.admin, "**", json!(["read"])).await;
+    let r = bearer(&env, &path_token, "GET", "/metrics", Value::Null).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+
+    // Only administrators make one.
+    let (_, bob) = user(&env, "bob").await;
+    let r = make_metrics(&env, &bob).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    // Not both for metrics and a sync profile.
+    let r = env
+        .admin
+        .post(
+            &env.app,
+            "/api/v1/me/tokens",
+            json!({ "name": "x", "metrics": true, "sync_profile": 1 }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+
+    // An administrator's metrics token reads the metrics, and only those.
+    let r = make_metrics(&env, &env.admin).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    assert_eq!(r.json()["metrics"], true);
+    assert_eq!(r.json()["scope"], json!([]));
+    let token = r.json()["token"].as_str().unwrap().to_string();
+    let r = bearer(&env, &token, "GET", "/metrics", Value::Null).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(r.body.contains("# TYPE "), "{}", r.body);
+    let r = bearer(&env, &token, "GET", "/api/v1/files", Value::Null).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    assert!(r.body.contains("metrics only"), "{}", r.body);
+    let list = env.admin.get(&env.app, "/api/v1/me/tokens").await.json();
+    assert!(
+        list["tokens"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|t| t["metrics"] == true)
+    );
+
+    // Once the user is no administrator, it stops.
+    sqlx::query("UPDATE user SET is_admin = 0 WHERE id = 1")
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let r = bearer(&env, &token, "GET", "/metrics", Value::Null).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+}
+
+#[tokio::test]
+async fn metrics_are_open_without_accounts() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = app_with(&dir.path().join("data"), "single_user = true\n").await;
+    let r = get(&app, "/metrics").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    assert!(r.body.contains("# TYPE "), "{}", r.body);
+}

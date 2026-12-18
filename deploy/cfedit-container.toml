@@ -8,6 +8,7 @@
 listen = "0.0.0.0:8095"
 public_url = "https://crossfire.example.org/cfedit"
 secure_cookies = true
+# Set true to serve /metrics for Prometheus: it needs an API token for metrics.
 metrics = false
 
 # Paths inside the container, where the Quadlet unit mounts the volumes.

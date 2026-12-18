@@ -1,9 +1,9 @@
 // API tokens in a real browser, against the e2e server with accounts:
 // make one in the account menu's dialog, use it as a Bearer token, and
-// revoke it.
+// revoke it; and an administrator's token for Prometheus metrics.
 
 import { expect, request, test } from "./test";
-import { ACCOUNTS, adminApi, invite } from "./accounts";
+import { ACCOUNTS, adminApi, invite, signInAsAdmin } from "./accounts";
 import { openMenu } from "./layout";
 
 test("a token is made, used and revoked", async ({ page }) => {
@@ -55,5 +55,38 @@ test("a token is made, used and revoked", async ({ page }) => {
   await dialog.getByRole("button", { name: "Revoke" }).click();
   await expect(dialog.getByText("You have no API tokens.")).toBeVisible();
   expect((await api.get("/api/v1/auth/me")).status()).toBe(401);
+  await api.dispose();
+});
+
+test("an administrator makes a token for Prometheus metrics", async ({
+  page,
+}) => {
+  await signInAsAdmin(page);
+  await page.goto(ACCOUNTS);
+
+  await openMenu(page);
+  await page.getByRole("button", { name: "API tokens" }).click();
+  const dialog = page.getByRole("dialog", { name: "API tokens" });
+  await dialog.getByLabel("Name").fill("prometheus");
+  await dialog.getByLabel("For").selectOption("metrics");
+  await dialog.getByRole("button", { name: "Make the token" }).click();
+  const shown = dialog.locator("#new-token");
+  await expect(shown).toHaveValue(/^cfe_[0-9a-f]{64}$/);
+  const token = await shown.inputValue();
+  await expect(
+    dialog.getByText("Prometheus metrics only").first(),
+  ).toBeVisible();
+
+  const none = await request.newContext({ baseURL: ACCOUNTS });
+  expect((await none.get("/metrics")).status()).toBe(401);
+  await none.dispose();
+  const api = await request.newContext({
+    baseURL: ACCOUNTS,
+    extraHTTPHeaders: { authorization: `Bearer ${token}` },
+  });
+  const metrics = await api.get("/metrics");
+  expect(metrics.ok()).toBe(true);
+  expect(await metrics.text()).toContain("# TYPE ");
+  expect((await api.get("/api/v1/files")).status()).toBe(403);
   await api.dispose();
 });

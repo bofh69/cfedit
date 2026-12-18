@@ -26,6 +26,8 @@ export interface TokenInfo {
   scope: ScopeRule[];
   /** The sync profile the token is for, if it is for one. */
   sync_profile_id: number | null;
+  /** The token is for Prometheus metrics only. */
+  metrics: boolean;
   created_at: string;
   /** `null`: until revoked. */
   expires_at: string | null;
@@ -47,16 +49,20 @@ export async function myTokens(): Promise<MyTokens> {
 /**
  * Makes a token; the answer holds the token itself, shown only now. A
  * token for a sync profile (`scope` the profile's id) may only read that
- * profile and report its agent's status.
+ * profile and report its agent's status. `"metrics"` makes one for
+ * `/metrics` only (administrators).
  */
 export async function createToken(
   name: string,
-  scope: ScopeRule[] | { syncProfile: number },
+  scope: ScopeRule[] | { syncProfile: number } | "metrics",
   expiresDays: number | null,
 ): Promise<TokenInfo & { token: string }> {
-  const what = Array.isArray(scope)
-    ? { scope }
-    : { sync_profile: scope.syncProfile };
+  const what =
+    scope === "metrics"
+      ? { metrics: true }
+      : Array.isArray(scope)
+        ? { scope }
+        : { sync_profile: scope.syncProfile };
   const res = await request(`${BASE}/me/tokens`, {
     method: "POST",
     headers: { "content-type": "application/json" },

@@ -329,7 +329,7 @@ const archRepo = repo("crossfire-arch", arches);
 
 const toml = (s) => JSON.stringify(s);
 /** Writes a server config and returns its path. */
-function config(name, listenPort, extra, tail = []) {
+function config(name, listenPort, extra, tail = [], metrics = false) {
   const path = join(dir, `${name}.toml`);
   writeFileSync(
     path,
@@ -338,7 +338,7 @@ function config(name, listenPort, extra, tail = []) {
       `data_dir = ${toml(join(dir, `${name}-data`))}`,
       `web_dir = ${toml(join(web, "dist"))}`,
       ...extra,
-      "metrics = false",
+      `metrics = ${metrics}`,
       "",
       "[[repository]]",
       'name = "crossfire-maps"',
@@ -380,6 +380,7 @@ const multiConfig = config(
     'first_sign_in = "create"',
     "",
   ],
+  true,
 );
 const subPathConfig = config(
   "subpath",

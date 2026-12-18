@@ -21,6 +21,7 @@
   } from "./tokens";
   import type { Permission } from "./session.svelte";
   import { listProfiles, type SyncProfile } from "./sync";
+  import { session } from "./session.svelte";
 
   interface RuleDraft {
     key: number;
@@ -42,7 +43,8 @@
   let made = $state<{ name: string; token: string } | null>(null);
   let copied = $state(false);
   let profiles = $state<SyncProfile[]>([]);
-  /** "" for paths and permissions, else the sync profile's id. */
+  /** "" for paths and permissions, "metrics" for Prometheus (administrators),
+   *  else the sync profile's id. */
   let forProfile = $state("");
 
   function blankRule(): RuleDraft {
@@ -138,6 +140,7 @@
       pattern: r.pattern.trim(),
       permissions: r.permissions,
     }));
+    const metrics = forProfile === "metrics";
     if (!forProfile && scope.some((r) => r.permissions.length === 0)) {
       error = "Pick at least one permission for every pattern.";
       return;
@@ -145,7 +148,11 @@
     act(async () => {
       const t = await createToken(
         name.trim(),
-        forProfile ? { syncProfile: Number(forProfile) } : scope,
+        metrics
+          ? "metrics"
+          : forProfile
+            ? { syncProfile: Number(forProfile) }
+            : scope,
         expires === "never" ? null : Number(expires),
       );
       made = { name: t.name, token: t.token };
@@ -178,7 +185,12 @@
     act(() => revokeToken(id), `Revoked “${tokenName}”.`);
   }
 
-  function describe(t: { scope: ScopeRule[]; sync_profile_id: number | null }) {
+  function describe(t: {
+    scope: ScopeRule[];
+    sync_profile_id: number | null;
+    metrics: boolean;
+  }) {
+    if (t.metrics) return "Prometheus metrics only";
     if (t.sync_profile_id === null) return describeScope(t.scope);
     const p = profiles.find((p) => p.id === t.sync_profile_id);
     return `cfsync for the sync profile “${p?.name ?? t.sync_profile_id}” only`;
@@ -280,11 +292,14 @@
               required
             />
           </label>
-          {#if profiles.length}
+          {#if profiles.length || session.me?.is_admin}
             <label>
               For
               <select bind:value={forProfile}>
                 <option value="">the paths and permissions below</option>
+                {#if session.me?.is_admin}
+                  <option value="metrics">Prometheus metrics</option>
+                {/if}
                 {#each profiles as p (p.id)}
                   <option value={String(p.id)}>
                     cfsync, for the sync profile “{p.name}” only
@@ -293,7 +308,12 @@
               </select>
             </label>
           {/if}
-          {#if forProfile}
+          {#if forProfile === "metrics"}
+            <p class="muted small">
+              It may only read <code>/metrics</code>, and stops working if you
+              are no longer an administrator.
+            </p>
+          {:else if forProfile}
             <p class="muted small">
               It may read only that profile's files, and report how its server
               stands.
