@@ -85,6 +85,32 @@
   let arch = $state.raw<ArchDetail | null>(null);
   let query = $state("");
   let error = $state<string | null>(null);
+  const uid = $props.id();
+  const helpId = `attrhelp-${uid}`;
+  // The help for the field with focus: the title tooltips need a mouse.
+  let help = $state("");
+  let described: HTMLElement | null = null;
+
+  function focusIn(e: FocusEvent) {
+    unlink();
+    const el = e.target as HTMLElement;
+    const text = el.closest<HTMLElement>("[data-help]")?.dataset.help ?? "";
+    help = text;
+    if (text) {
+      el.setAttribute("aria-describedby", helpId);
+      described = el;
+    }
+  }
+
+  function unlink() {
+    described?.removeAttribute("aria-describedby");
+    described = null;
+  }
+
+  function focusOut() {
+    unlink();
+    help = "";
+  }
 
   let faces = $state.raw<FaceIndex | null>(null);
   let schemaError = $state<string | null>(null);
@@ -461,7 +487,7 @@
   {@const mine = p.pair.some((r) => own.has(r.key))}
   {@const shown = tileOf(p, (k) => own.get(k) ?? inherited.get(k))}
   {@const keys = p.pair.map((r) => r.key) as [string, string]}
-  <tr class:mine>
+  <tr class:mine data-help={p.text}>
     <th title={p.text}>{p.label}</th>
     <td>
       <TileField
@@ -504,7 +530,7 @@
       <details class="bits">
         <summary>{flagNames(f)}</summary>
         {#each f.flags as r (r.key)}
-          <label title={r.text} class:mine={own.has(r.key)}>
+          <label title={r.text} data-help={r.text} class:mine={own.has(r.key)}>
             <input
               id={`f-${r.key}`}
               type="checkbox"
@@ -537,7 +563,7 @@
 {#snippet row(r: Row)}
   {@const v = value(r.key)}
   {@const mine = own.has(r.key)}
-  <tr class:mine>
+  <tr class:mine data-help={r.text}>
     <th title={r.text}>
       <label for={`f-${r.key}`}>{r.label}</label>
     </th>
@@ -689,7 +715,7 @@
   </tr>
 {/snippet}
 
-<div>
+<div onfocusin={focusIn} onfocusout={focusOut}>
   {#if schemaError}
     <p class="error small" role="alert">{schemaError} Use Raw instead.</p>
   {:else if !schema}
@@ -772,9 +798,10 @@
         </table>
       </details>
     {/if}
-    <p class="muted tiny">
-      Hover over a label for what it does. From {schema.source}.
+    <p class="muted tiny help" id={helpId}>
+      {help || "Focus or hover over a field for what it does."}
     </p>
+    <p class="muted tiny">From {schema.source}.</p>
   {/if}
 </div>
 
@@ -888,6 +915,9 @@
     overflow-wrap: anywhere;
     /* Level with the label beside it. */
     padding-top: 5px;
+  }
+  .help {
+    min-height: 2.6em;
   }
   .muted {
     color: var(--muted);

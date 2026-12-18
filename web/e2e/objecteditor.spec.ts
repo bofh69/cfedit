@@ -193,3 +193,21 @@ test("Go there follows an exit's path", async ({ page }, info) => {
     new RegExp(`#file=${encodeURIComponent("maps/test/dest")}&x=1&y=1$`),
   );
 });
+
+test("a focused field shows what the attribute does", async ({
+  page,
+}, info) => {
+  await openCopy(page, `help-${info.project.name}`);
+  await selectTile(page, 0, 0);
+  const str = page.getByRole("textbox", { name: "reduce weight %" });
+  const help = await str
+    .locator("xpath=ancestor::tr")
+    .getAttribute("data-help");
+  expect(help).toBeTruthy();
+  await str.focus();
+  await expect(page.locator("p.help")).toHaveText(help!);
+  await expect(str).toHaveAccessibleDescription(help!);
+  // Leaving the field clears it.
+  await page.keyboard.press("Tab");
+  await expect(str).not.toHaveAttribute("aria-describedby", /./);
+});
