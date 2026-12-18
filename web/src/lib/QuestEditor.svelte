@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { OutsideText } from "./outsidetext";
   import { shownElement } from "./keys";
   // A `.quests` file: its quests in a list, and the chosen quest as a form
   // with its title, face, parent and description, and its steps in order,
@@ -59,7 +60,6 @@
   let file = $state.raw<QuestFile | null>(null);
   let parseError = $state<string | null>(null);
   let error = $state<string | null>(null);
-  let lastEmitted: string | null = null;
   let quests = $state.raw<Record<string, QuestInfo> | null>(null);
   let refs = $state.raw<Record<string, QuestRef[]> | null>(null);
   let faces = $state.raw<Set<string> | null>(null);
@@ -70,18 +70,18 @@
   );
   const uid = `quests-${Math.random().toString(36).slice(2, 8)}`;
 
-  $effect(() => {
-    const t = text;
-    if (t === lastEmitted) return;
-    try {
+  const outside = new OutsideText({
+    parse: (t) => {
       file = QuestFile.parse(t);
       parseError = null;
-      lastEmitted = t;
-    } catch (e) {
+    },
+    onError: (e) => {
       file = null;
       parseError = (e as Error).message;
-    }
+    },
+    onchange: () => onchange,
   });
+  $effect(() => outside.sync(text));
 
   const list = $derived(file?.quests() ?? []);
   const problems = $derived(
@@ -118,8 +118,7 @@
   function emit(next: QuestFile) {
     file = next;
     error = null;
-    lastEmitted = next.toText();
-    onchange?.(lastEmitted);
+    outside.emit(next.toText());
   }
 
   function attempt(make: () => QuestFile) {

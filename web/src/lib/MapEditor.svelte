@@ -8,6 +8,7 @@
 </script>
 
 <script lang="ts">
+  import { OutsideText } from "./outsidetext";
   import BrushPanel from "./BrushPanel.svelte";
   import MapCanvas from "./MapCanvas.svelte";
   import MapOverview from "./MapOverview.svelte";
@@ -883,7 +884,6 @@
     }
   }
 
-  let lastEmitted: string | null = null;
   let strokeStart: MapDocument | null = null;
   let strokeOverlay: Overlay = { cells: {} };
   let strokeSelection: Rect | null = null;
@@ -1109,20 +1109,18 @@
 
   // Parse when the text changes from outside (loading, the text tab, a
   // restored version), but not for the text this editor just produced.
-  $effect(() => {
-    const t = text;
-    if (t === lastEmitted) return;
-    try {
+  const outside = new OutsideText({
+    parse: (t) => {
       doc = MapDocument.parse(t);
       parseError = null;
-      // What is shown now; text coming back to an earlier emit (redo)
-      // must still be parsed.
-      lastEmitted = t;
-    } catch (e) {
+    },
+    onError: (e) => {
       doc = null;
       parseError = (e as Error).message;
-    }
+    },
+    onchange: () => onchange,
   });
+  $effect(() => outside.sync(text));
 
   function chooseBrush(b: Brush) {
     if (b.kind === "arch") return choose(b.arch);
@@ -1146,8 +1144,7 @@
 
   function emit() {
     if (!doc) return;
-    lastEmitted = doc.toText();
-    onchange?.(lastEmitted);
+    outside.emit(doc.toText());
   }
 
   /**

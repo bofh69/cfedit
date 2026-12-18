@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { OutsideText } from "./outsidetext";
   import { listKeys, tableKeys } from "./keys";
   // An arch file (`.arc`) as a form: the arches it defines, each with its
   // faces and its attributes laid out by object type, with descriptions.
@@ -30,26 +31,23 @@
   );
   let doc = $state.raw<MapDocument | null>(null);
   let parseError = $state<string | null>(null);
-  let lastEmitted: string | null = null;
   let faces = $state.raw<FaceIndex | null>(null);
   void faceIndex().then((f) => (faces = f));
 
   // Parse text from outside, but not the text this editor just produced
   // (which would give every object a new id).
-  $effect(() => {
-    const t = text;
-    if (t === lastEmitted) return;
-    try {
+  const outside = new OutsideText({
+    parse: (t) => {
       doc = MapDocument.parseArch(t);
       parseError = null;
-      // What is shown now; text coming back to an earlier emit (redo)
-      // must still be parsed.
-      lastEmitted = t;
-    } catch (e) {
+    },
+    onError: (e) => {
       doc = null;
       parseError = (e as Error).message;
-    }
+    },
+    onchange: () => onchange,
   });
+  $effect(() => outside.sync(text));
 
   interface Arch {
     head: MapObject;
@@ -90,9 +88,7 @@
 
   function emit(next: MapDocument) {
     doc = next;
-    const t = next.toText();
-    lastEmitted = t;
-    onchange?.(t);
+    outside.emit(next.toText());
   }
 
   function set(o: MapObject, key: string, value: string | null) {

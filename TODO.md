@@ -3,12 +3,6 @@
 What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
 
-## Code quality
-
-- [ ] Share the "parse unless this is the text we just produced" logic
-      (`lastEmitted`) between the map, arch, face, treasure, dialogue,
-      quest, scene and licence editors.
-
 ## Accessibility
 
 - [ ] One input device at a time (DESIGN.md): go through every screen

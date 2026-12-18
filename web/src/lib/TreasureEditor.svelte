@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { OutsideText } from "./outsidetext";
   // A `.trs` file as a form: its treasure lists, each a tree of entries.
   // An entry makes an arch or another list, with its chance (also shown as
   // a share of a treasureone list), magic and number, and may have a
@@ -55,21 +56,20 @@
   let file = $state.raw<TreasureFile | null>(null);
   let parseError = $state<string | null>(null);
   let error = $state<string | null>(null);
-  let lastEmitted: string | null = null;
   const uid = `trs-${Math.random().toString(36).slice(2, 8)}`;
 
-  $effect(() => {
-    const t = text;
-    if (t === lastEmitted) return;
-    try {
+  const outside = new OutsideText({
+    parse: (t) => {
       file = TreasureFile.parse(t);
       parseError = null;
-      lastEmitted = t;
-    } catch (e) {
+    },
+    onError: (e) => {
       file = null;
       parseError = (e as Error).message;
-    }
+    },
+    onchange: () => onchange,
   });
+  $effect(() => outside.sync(text));
 
   const mount = $derived(path?.split("/")[0] ?? "arch");
   const lists = $derived(file?.lists() ?? []);
@@ -144,9 +144,7 @@
   function emit(next: TreasureFile) {
     file = next;
     error = null;
-    const t = next.toText();
-    lastEmitted = t;
-    onchange?.(t);
+    outside.emit(next.toText());
   }
 
   /** Changes the list at `at` in place (on a copy) and emits the file. */

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { OutsideText } from "./outsidetext";
   import { shownElement } from "./keys";
   // A CFAnim scene file (`.animation`, `.anim`): its `[Config]` settings as
   // a form, what starts it (map events and dialogue rules), and each scene
@@ -44,17 +45,15 @@
 
   let file = $state.raw<AnimFile>(AnimFile.parse(""));
   let error = $state<string | null>(null);
-  let lastEmitted: string | null = null;
   let refs = $state.raw<Record<string, AnimRef[]> | null>(null);
   void animRefs().then((r) => (refs = r));
   const uid = `anim-${Math.random().toString(36).slice(2, 8)}`;
 
-  $effect(() => {
-    const t = text;
-    if (t === lastEmitted) return;
-    file = AnimFile.parse(t);
-    lastEmitted = t;
+  const outside = new OutsideText({
+    parse: (t) => (file = AnimFile.parse(t)),
+    onchange: () => onchange,
   });
+  $effect(() => outside.sync(text));
 
   const starters = $derived(path && refs ? (refs[path] ?? []) : []);
   /**
@@ -116,8 +115,7 @@
   function emit(next: AnimFile) {
     file = next;
     error = null;
-    lastEmitted = next.toText();
-    onchange?.(lastEmitted);
+    outside.emit(next.toText());
   }
 
   function attempt(make: () => AnimFile) {

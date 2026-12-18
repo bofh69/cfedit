@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { OutsideText } from "./outsidetext";
   // An image licence (`name.faceset.LICENSE`): the images it covers beside
   // its fields, in file order, with the licence picked from a list and its
   // URL kept in step.
@@ -35,18 +36,16 @@
 
   let file = $state.raw<LicenceFile>(LicenceFile.parse(""));
   let error = $state<string | null>(null);
-  let lastEmitted: string | null = null;
   /** Rows whose licence is typed rather than picked. */
   let typing = $state<Set<number>>(new Set());
   let adding = $state("comment");
   const uid = `lic-${Math.random().toString(36).slice(2, 8)}`;
 
-  $effect(() => {
-    const t = text;
-    if (t === lastEmitted) return;
-    file = LicenceFile.parse(t);
-    lastEmitted = t;
+  const outside = new OutsideText({
+    parse: (t) => (file = LicenceFile.parse(t)),
+    onchange: () => onchange,
   });
+  $effect(() => outside.sync(text));
 
   const target = $derived(path ? licenceTarget(path) : null);
   /** The images the licence covers; null while they load. */
@@ -89,8 +88,7 @@
   function emit(next: LicenceFile) {
     file = next;
     error = null;
-    lastEmitted = next.toText();
-    onchange?.(lastEmitted);
+    outside.emit(next.toText());
   }
 
   function attempt(make: () => LicenceFile) {

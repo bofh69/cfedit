@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { OutsideText } from "./outsidetext";
   // An NPC dialogue (`.msg`) as cards, one per rule, in the order the
   // server tries them: the words it answers, its conditions, what the NPC
   // says, its effects and the replies offered to the player. Quests and
@@ -48,7 +49,6 @@
   let file = $state.raw<DialogueFile | null>(null);
   let parseError = $state<string | null>(null);
   let error = $state<string | null>(null);
-  let lastEmitted: string | null = null;
   let quests = $state.raw<Record<string, QuestInfo> | null>(null);
   void questIndex().then((q) => (quests = q));
   const uid = `msg-${Math.random().toString(36).slice(2, 8)}`;
@@ -82,18 +82,18 @@
     );
   }
 
-  $effect(() => {
-    const t = text;
-    if (t === lastEmitted) return;
-    try {
+  const outside = new OutsideText({
+    parse: (t) => {
       file = new DialogueFile(t);
       parseError = null;
-      lastEmitted = t;
-    } catch (e) {
+    },
+    onError: (e) => {
       file = null;
       parseError = (e as Error).message;
-    }
+    },
+    onchange: () => onchange,
   });
+  $effect(() => outside.sync(text));
 
   const rules = $derived(
     (file?.rules() ?? []).map((r, i) => ({
@@ -129,8 +129,7 @@
   function emit(next: DialogueFile) {
     file = next;
     error = null;
-    lastEmitted = next.text;
-    onchange?.(next.text);
+    outside.emit(next.text);
   }
 
   function attempt(make: () => DialogueFile) {

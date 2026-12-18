@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { OutsideText } from "./outsidetext";
   import { settle, shownElement } from "./keys";
   // A `.face` file as a form: each face with its image and how the server
   // shows it (magic map colour, visibility, floor, smoothing face), and each
@@ -37,7 +38,6 @@
   let file = $state.raw<FaceFile | null>(null);
   let parseError = $state<string | null>(null);
   let error = $state<string | null>(null);
-  let lastEmitted: string | null = null;
   let known = $state.raw<FaceIndex | null>(null);
   const knownFaces = $derived(
     known ? new Set([...Object.keys(known.faces)]) : null,
@@ -51,20 +51,18 @@
   void faceIndex().then((f) => (known = f));
   const listId = `faces-${Math.random().toString(36).slice(2, 8)}`;
 
-  $effect(() => {
-    const t = text;
-    if (t === lastEmitted) return;
-    try {
+  const outside = new OutsideText({
+    parse: (t) => {
       file = FaceFile.parse(t);
       parseError = null;
-      // What is shown now; text coming back to an earlier emit (redo)
-      // must still be parsed.
-      lastEmitted = t;
-    } catch (e) {
+    },
+    onError: (e) => {
       file = null;
       parseError = (e as Error).message;
-    }
+    },
+    onchange: () => onchange,
   });
+  $effect(() => outside.sync(text));
 
   /** The blocks with their positions in the file. */
   const blocks = $derived(
@@ -93,9 +91,7 @@
   function emit(next: FaceFile) {
     file = next;
     error = null;
-    const t = next.toText();
-    lastEmitted = t;
-    onchange?.(t);
+    outside.emit(next.toText());
   }
 
   function replace(at: number, block: FaceBlock | AnimationBlock) {
