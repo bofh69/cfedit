@@ -15,10 +15,6 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 - [ ] More end-to-end tests with Playwright (`web/e2e/`): start a copy,
       edit, save, undo, fill, generate; sign in with a password, grant
       and check access.
-- [ ] Server tests:
-  - [ ] rebase when the file was deleted in git;
-  - [ ] the `/files` truncation limit;
-  - [ ] two creates of the same copy at once.
 - [ ] Timing tests for moving or pasting about 20,000 objects, to keep
       the editor fast on big maps.
 

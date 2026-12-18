@@ -129,6 +129,52 @@ async fn conflicting_changes_change_nothing() {
     assert_eq!(d["current"]["number"], 2);
 }
 
+#[tokio::test]
+async fn cannot_rebase_a_file_deleted_in_git() {
+    let (dir, app, origin) = setup().await;
+    let repo = dir.path().join("repo");
+    let r = post_json(&app, "/api/v1/copies", json!({ "path": "maps/test/small" })).await;
+    let id = r.json()["id"].as_i64().unwrap();
+    let ours = MAP.replace("arch grass", "arch stone");
+    assert_eq!(
+        save(&app, id, Some("1"), &ours).await.status,
+        StatusCode::CREATED
+    );
+    git(&repo, &["rm", "-q", "test/small"]);
+    git(&repo, &["commit", "-q", "-m", "Delete the map"]);
+
+    let r = post_json(&app, &format!("/api/v1/copies/{id}/rebase"), json!({})).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.body);
+    assert!(r.json()["error"].as_str().unwrap().contains("deleted"));
+    // Nothing changed: same content, same starting point, no new version.
+    assert_eq!(
+        get(&app, &format!("/api/v1/copies/{id}/content"))
+            .await
+            .body,
+        ours
+    );
+    let d = get(&app, &format!("/api/v1/copies/{id}")).await.json();
+    assert_eq!(d["origin_commit"], origin);
+    assert_eq!(d["current"]["number"], 2);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_creates_at_once_make_one_copy() {
+    let (_dir, app, _) = setup().await;
+    let create = || post_json(&app, "/api/v1/copies", json!({ "path": "maps/test/small" }));
+    let (a, b) = tokio::join!(create(), create());
+    let mut replies = [a, b];
+    replies.sort_by_key(|r| r.status);
+    let (created, refused) = (&replies[0], &replies[1]);
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.body);
+    assert_eq!(refused.status, StatusCode::CONFLICT, "{}", refused.body);
+    // The loser names the winner's copy, which has its first version.
+    let id = created.json()["id"].as_i64().unwrap();
+    assert_eq!(refused.json()["copy_id"], id);
+    let d = get(&app, &format!("/api/v1/copies/{id}")).await.json();
+    assert_eq!(d["current"]["number"], 1);
+}
+
 async fn setup() -> (tempfile::TempDir, axum::Router, String) {
     let dir = tempfile::tempdir().unwrap();
     let repo = dir.path().join("repo");

@@ -74,6 +74,28 @@ async fn lists_files() {
 }
 
 #[tokio::test]
+async fn files_stop_at_the_limit_and_say_so() {
+    let (_dir, app) = setup().await;
+    let (_, all) = get(&app, "/api/v1/files").await;
+    let all: serde_json::Value = serde_json::from_str(&all).unwrap();
+    let total = all["files"].as_array().unwrap().len();
+    assert!(total >= 2, "{all}");
+    assert_eq!(all["truncated"], false);
+
+    let (status, body) = get(&app, &format!("/api/v1/files?limit={}", total - 1)).await;
+    assert_eq!(status, StatusCode::OK);
+    let cut: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(cut["files"].as_array().unwrap().len(), total - 1, "{body}");
+    assert_eq!(cut["truncated"], true);
+
+    // Exactly as many files as the limit is not truncation.
+    let (_, body) = get(&app, &format!("/api/v1/files?limit={total}")).await;
+    let exact: serde_json::Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(exact["files"].as_array().unwrap().len(), total);
+    assert_eq!(exact["truncated"], false);
+}
+
+#[tokio::test]
 async fn serves_content_and_map_view() {
     let (_dir, app) = setup().await;
     let (status, body) = get(&app, "/api/v1/content/maps/test/small").await;
