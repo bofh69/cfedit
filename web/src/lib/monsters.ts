@@ -16,6 +16,7 @@
 //
 // Monsters that see an enemy hunt it instead, which this does not show.
 
+import { tileKey, parseTileKey } from "./tilekey";
 import type { ArchIndex, MapView, ObjectView } from "./api";
 import { blocksWalking, isAlive } from "./checks";
 import { flagOf, intAttrOf, ownAttr } from "./attrs";
@@ -184,10 +185,10 @@ export function monsterMovement(
     if (m ? m.kind !== "still" : isAlive(o, index)) continue;
     if (!m && !blocksWalking(o, index)) continue;
     const open = new Set(
-      (index?.arches[o.arch]?.open_parts ?? []).map(([x, y]) => `${x},${y}`),
+      (index?.arches[o.arch]?.open_parts ?? []).map(([x, y]) => tileKey(x, y)),
     );
     for (const [dx, dy] of footprint(o, index)) {
-      if (open.has(`${dx},${dy}`)) continue;
+      if (open.has(tileKey(dx, dy))) continue;
       const x = o.x + dx;
       const y = o.y + dy;
       if (x >= 0 && y >= 0 && x < width && y < height)
@@ -226,17 +227,17 @@ export function monsterMovement(
     if (m.kind === "random") {
       const size = parts.map((p) => p.join(",")).join(";");
       let area = reached.get(size);
-      if (!area?.has(`${o.x},${o.y}`)) {
+      if (!area?.has(tileKey(o.x, o.y))) {
         area = area ?? new Set();
         reached.set(size, area);
         const todo: [number, number][] = [[o.x, o.y]];
-        area.add(`${o.x},${o.y}`);
+        area.add(tileKey(o.x, o.y));
         while (todo.length > 0) {
           const [x, y] = todo.pop()!;
           for (let d = 1; d <= 8; d++) {
             const nx = x + DX[d]!;
             const ny = y + DY[d]!;
-            const k = `${nx},${ny}`;
+            const k = tileKey(nx, ny);
             if (area.has(k) || !fits(parts, nx, ny)) continue;
             area.add(k);
             todo.push([nx, ny]);
@@ -244,8 +245,8 @@ export function monsterMovement(
         }
       }
       for (const k of area) {
-        const [x, y] = k.split(",").map(Number) as [number, number];
-        for (const [dx, dy] of parts) out.wander.add(`${x + dx},${y + dy}`);
+        const [x, y] = parseTileKey(k);
+        for (const [dx, dy] of parts) out.wander.add(tileKey(x + dx, y + dy));
       }
       continue;
     }
@@ -253,7 +254,7 @@ export function monsterMovement(
     let x = o.x;
     let y = o.y;
     let status = 0;
-    for (const [dx, dy] of parts) out.paced.add(`${x + dx},${y + dy}`);
+    for (const [dx, dy] of parts) out.paced.add(tileKey(x + dx, y + dy));
     for (let i = 0; i < PATTERN_STEPS; i++) {
       const [s, dir] = patternStep(m.pattern, status);
       status = s;
@@ -271,7 +272,7 @@ export function monsterMovement(
       }
       x = nx;
       y = ny;
-      for (const [dx, dy] of parts) out.paced.add(`${x + dx},${y + dy}`);
+      for (const [dx, dy] of parts) out.paced.add(tileKey(x + dx, y + dy));
     }
   }
   return out;

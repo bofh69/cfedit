@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tileKey } from "./tilekey";
   // A review request: its files and, for the one picked, where the copy
   // came from, the checks of the version proposed, and the changes against
   // its origin (for maps also drawn, before and after, with the changed
@@ -608,7 +609,7 @@
                 {/if}
                 {#if both.tiles.length}
                   {both.tiles.length === 1 ? "tile" : "tiles"}
-                  {#each both.tiles as t, i (`${t.x},${t.y}`)}{i
+                  {#each both.tiles as t, i (tileKey(t.x, t.y))}{i
                       ? ", "
                       : ""}<button class="link" onclick={() => show(t)}>
                       ({t.x}, {t.y})

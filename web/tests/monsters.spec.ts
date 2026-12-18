@@ -1,3 +1,4 @@
+import { parseTileKey } from "../src/lib/tilekey";
 import { describe, expect, it } from "vitest";
 import type { ArchIndex, MapView, ObjectView } from "../src/lib/api";
 import {
@@ -35,7 +36,7 @@ const map = (width: number, height: number, ...objects: ObjectView[]) =>
 
 const xs = (tiles: Set<string>, y: number) =>
   [...tiles]
-    .map((k) => k.split(",").map(Number) as [number, number])
+    .map((k) => parseTileKey(k))
     .filter(([, ty]) => ty === y)
     .map(([x]) => x)
     .sort((a, b) => a - b);

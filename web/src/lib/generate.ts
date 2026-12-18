@@ -1,6 +1,7 @@
 // Generate: fills tiles painted with content types with arches learned
 // from the saved examples, solved in a worker.
 
+import { tileKey } from "./tilekey";
 import type { ArchIndex } from "./api";
 import type { Groups } from "./brushgroups";
 import {
@@ -59,7 +60,7 @@ export async function generateContent(
     (x, y) =>
       x < 0 || y < 0 || x >= width || y >= height
         ? null
-        : cellOf(tiles.get(`${x},${y}`) ?? [], index),
+        : cellOf(tiles.get(tileKey(x, y)) ?? [], index),
     tok,
     tokenName(groups.objects),
   );

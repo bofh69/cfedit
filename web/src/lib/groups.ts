@@ -2,6 +2,7 @@
 // goes on a tile. A random group picks by weight; a shape group picks the
 // piece that joins up with its neighbours (walls, fences, roads).
 
+import { tileKey } from "./tilekey";
 import type { ArchIndex } from "./api";
 import { MapDocument, MapObject } from "./mapdoc";
 import type { Rect } from "./editor";
@@ -301,7 +302,7 @@ export function retile(
   const targets = new Set<number>();
   for (let y = r.y0; y <= r.y1; y++)
     for (let x = r.x0; x <= r.x1; x++) {
-      if (r.tiles && !r.tiles.has(`${x},${y}`)) continue;
+      if (r.tiles && !r.tiles.has(tileKey(x, y))) continue;
       const k = y * ctx.width + x;
       if ((at.get(k) ?? []).some((o) => any.has(o.arch))) targets.add(k);
     }

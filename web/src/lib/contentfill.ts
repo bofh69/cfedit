@@ -14,6 +14,7 @@
 // Arches in a random or shape group are written as the group, so “a wall”
 // means any piece of that group.
 
+import { tileKey } from "./tilekey";
 import type { ArchIndex, EditorObject } from "./api";
 import { inRect, type Rect } from "./editor";
 import { isFloor, isMultiPart } from "./faces";
@@ -80,7 +81,7 @@ export function groupTokens(
   return (a) => m.get(a) ?? a;
 }
 
-export function tileKey(c: ExampleCell, layers: Layers, tok: Token): string {
+export function cellKey(c: ExampleCell, layers: Layers, tok: Token): string {
   const floor = c.floor.map(tok).join("|");
   return layers === "floor"
     ? `F:${floor}`
@@ -195,7 +196,7 @@ export function learn(examples: Example[], types: Types, tok: Token): Rules {
   };
   const keyOf = (c: ExampleCell) => {
     const t = c.label !== null ? types.get(c.label) : undefined;
-    return t ? tileKey(c, t.layers, tok) : contextKey(c, tok);
+    return t ? cellKey(c, t.layers, tok) : contextKey(c, tok);
   };
   const link = (d: number, a: number, b: number) => {
     let s = rules.adj[d]!.get(a);
@@ -254,7 +255,7 @@ export function buildProblem(
   const n = rules.keys.length;
   const W = wordsFor(n);
   const index = new Map(rules.keys.map((k, i) => [k, i]));
-  const at = new Map(cells.map((c, i) => [`${c.x},${c.y}`, i]));
+  const at = new Map(cells.map((c, i) => [tileKey(c.x, c.y), i]));
 
   const compat = [0, 1, 2, 3].map((d) => {
     const rows = new Uint32Array(n * W);
@@ -305,7 +306,7 @@ export function buildProblem(
     for (let d = 0; d < 4; d++) {
       const nx = c.x + DX[d]!;
       const ny = c.y + DY[d]!;
-      const j = at.get(`${nx},${ny}`);
+      const j = at.get(tileKey(nx, ny));
       if (j !== undefined) {
         nbr[i * 4 + d] = j;
         continue;
@@ -369,7 +370,7 @@ export function cellOf(
 export function byTile(doc: MapDocument): Map<string, MapObject[]> {
   const m = new Map<string, MapObject[]>();
   for (const o of doc.objects()) {
-    const k = `${o.view.x},${o.view.y}`;
+    const k = tileKey(o.view.x, o.view.y);
     const list = m.get(k);
     if (list) list.push(o);
     else m.set(k, [o]);
@@ -398,9 +399,9 @@ export function snapshot(
   for (let y = y0; y <= y1; y++)
     for (let x = x0; x <= x1; x++) {
       const label = inRect(sel, x, y)
-        ? (overlay.cells[`${x},${y}`] ?? null)
+        ? (overlay.cells[tileKey(x, y)] ?? null)
         : null;
-      cells.push(cellOf(tiles.get(`${x},${y}`) ?? [], index, label));
+      cells.push(cellOf(tiles.get(tileKey(x, y)) ?? [], index, label));
     }
   return { width: x1 - x0 + 1, height: y1 - y0 + 1, cells };
 }
@@ -438,7 +439,7 @@ export function placeTiles(
     const { x, y } = cells[i]!;
     const key = rules.keys[t]!;
     const stack = rules.stacks[t]!;
-    const here = (at.get(`${x},${y}`) ?? []).filter(
+    const here = (at.get(tileKey(x, y)) ?? []).filter(
       (o) => !(index && isMultiPart(o.view, index)),
     );
     for (const o of here) remove.add(o.id);

@@ -2,6 +2,7 @@
 // version a copy started from: a tile differs when the objects on it, in
 // order, with their fields, text and inventories, are not the same.
 
+import { tileKey, parseTileKey } from "./tilekey";
 import type { MapView, ObjectView } from "./api";
 
 /** How a tile changed: it was empty, it is empty now, or it is different. */
@@ -33,7 +34,7 @@ function objectText(o: ObjectView): string {
 export function tileTexts(map: MapView): Map<string, string> {
   const out = new Map<string, string>();
   for (const o of map.objects) {
-    const key = `${o.x},${o.y}`;
+    const key = tileKey(o.x, o.y);
     const t = objectText(o);
     const was = out.get(key);
     out.set(key, was === undefined ? t : `${was}\n${t}`);
@@ -48,7 +49,7 @@ export function changedTiles(
 ): TileChange[] {
   const out: TileChange[] = [];
   const add = (key: string, kind: ChangeKind) => {
-    const [x, y] = key.split(",").map(Number) as [number, number];
+    const [x, y] = parseTileKey(key);
     out.push({ x, y, kind });
   };
   for (const [key, t] of now) {

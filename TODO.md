@@ -8,9 +8,6 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 - [ ] Share the "parse unless this is the text we just produced" logic
       (`lastEmitted`) between the map, arch, face, treasure, dialogue,
       quest, scene and licence editors.
-- [ ] Add helpers for the `"x,y"` tile keys, which are built many
-      times and parsed in many files (`contentfill.ts`
-      already has a `tileKey` for something else).
 
 ## Accessibility
 

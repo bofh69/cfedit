@@ -2,6 +2,7 @@
 // against generating. They belong to the private copy: loaded from and
 // saved to the server, never written into the map file.
 
+import { tileKey, parseTileKey } from "./tilekey";
 import { copyOverlay, saveCopyOverlay } from "./api";
 import type { Cell, Overlay, Types } from "./contentfill";
 import { inRect, type Rect } from "./editor";
@@ -17,7 +18,7 @@ const EMPTY: Overlay = { cells: {} };
 
 /** The tile a `"x,y"` key names. */
 function tileOf(key: string): Tile {
-  const [x, y] = key.split(",").map(Number) as [number, number];
+  const [x, y] = parseTileKey(key);
   return { x, y };
 }
 
@@ -35,7 +36,7 @@ export function paintOverlay(
   const locked = { ...overlay.locked };
   let changed = false;
   for (const { x, y } of tiles) {
-    const k = `${x},${y}`;
+    const k = tileKey(x, y);
     if (id === CLEAR_TYPE) {
       if (k in cells || k in locked) {
         delete cells[k];

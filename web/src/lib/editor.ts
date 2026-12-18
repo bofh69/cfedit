@@ -1,6 +1,7 @@
 // Map editing operations. Each takes a document and returns a new one
 // (or the same one when nothing changes), so callers can keep undo history.
 
+import { tileKey, parseTileKey } from "./tilekey";
 import type { ArchIndex } from "./api";
 import { drawLayer, isFloor, layerOf, type Layer } from "./faces";
 import { MapDocument, MapObject } from "./mapdoc";
@@ -381,7 +382,7 @@ export function floodFill(
     const allow = (k: number) =>
       inRect(inside, k % width, Math.floor(k / width));
     for (const t of tilesOf(inside)) {
-      const [sx, sy] = t.split(",").map(Number) as [number, number];
+      const [sx, sy] = parseTileKey(t);
       const k = sy * width + sx;
       if (sx < 0 || sy < 0 || sx >= width || sy >= height) continue;
       if (area.has(k) || done(k)) continue;
@@ -471,14 +472,14 @@ export function place(
 ): MapDocument {
   const floor = (o: MapObject) => index !== null && isFloor(o.view, index);
   const tiles = new Set(
-    objects.filter(floor).map((o) => `${o.view.x},${o.view.y}`),
+    objects.filter(floor).map((o) => tileKey(o.view.x, o.view.y)),
   );
   const onTiles = doc
     .objects()
-    .filter((o) => tiles.has(`${o.view.x},${o.view.y}`));
+    .filter((o) => tiles.has(tileKey(o.view.x, o.view.y)));
   const keep = onTiles.filter((o) => !floor(o));
   const newFloors = objects.filter(
-    (o) => floor(o) && tiles.has(`${o.view.x},${o.view.y}`),
+    (o) => floor(o) && tiles.has(tileKey(o.view.x, o.view.y)),
   );
   const isNewFloor = new Set(newFloors);
   const others = objects.filter((o) => !isNewFloor.has(o));
@@ -505,8 +506,6 @@ export interface Rect {
   objects?: ReadonlySet<number>;
 }
 
-const key = (x: number, y: number) => `${x},${y}`;
-
 /** A selection of exactly these tiles, or `null` when there are none. */
 export function rectOfTiles(tiles: Iterable<string>): Rect | null {
   const set = new Set(tiles);
@@ -516,7 +515,7 @@ export function rectOfTiles(tiles: Iterable<string>): Rect | null {
   let x1 = -Infinity;
   let y1 = -Infinity;
   for (const t of set) {
-    const [x, y] = t.split(",").map(Number) as [number, number];
+    const [x, y] = parseTileKey(t);
     x0 = Math.min(x0, x);
     y0 = Math.min(y0, y);
     x1 = Math.max(x1, x);
@@ -530,7 +529,7 @@ export function tilesOf(r: Rect): Set<string> {
   if (r.tiles) return new Set(r.tiles);
   const out = new Set<string>();
   for (let y = r.y0; y <= r.y1; y++)
-    for (let x = r.x0; x <= r.x1; x++) out.add(key(x, y));
+    for (let x = r.x0; x <= r.x1; x++) out.add(tileKey(x, y));
   return out;
 }
 
@@ -563,8 +562,8 @@ export function shiftRect(r: Rect, dx: number, dy: number): Rect {
   if (r.tiles)
     moved.tiles = new Set(
       [...r.tiles].map((t) => {
-        const [x, y] = t.split(",").map(Number) as [number, number];
-        return key(x + dx, y + dy);
+        const [x, y] = parseTileKey(t);
+        return tileKey(x + dx, y + dy);
       }),
     );
   // The objects keep their ids when they move.
@@ -625,12 +624,12 @@ export function wandSelect(
     const { x: ox, y: oy } = o.view;
     if (ox < 0 || oy < 0 || ox >= width || oy >= height) continue;
     if (match(o)) {
-      const k = key(ox, oy);
+      const k = tileKey(ox, oy);
       hit.add(k);
       ids.set(k, [...(ids.get(k) ?? []), o.id]);
     }
   }
-  if (!hit.has(key(x, y))) return null;
+  if (!hit.has(tileKey(x, y))) return null;
   /** The tiles, with just the matching objects on them selected. */
   const picked = (tiles: Set<string>): Rect | null => {
     const r = rectOfTiles(tiles);
@@ -641,7 +640,7 @@ export function wandSelect(
   const start = bound?.get(y * width + x) ?? "";
   const within = (nx: number, ny: number) =>
     (bound?.get(ny * width + nx) ?? "") === start;
-  const seen = new Set([key(x, y)]);
+  const seen = new Set([tileKey(x, y)]);
   const queue: [number, number][] = [[x, y]];
   while (queue.length) {
     const [cx, cy] = queue.pop()!;
@@ -651,7 +650,7 @@ export function wandSelect(
       [cx, cy + 1],
       [cx, cy - 1],
     ] as const) {
-      const k = key(nx, ny);
+      const k = tileKey(nx, ny);
       if (hit.has(k) && !seen.has(k) && within(nx, ny)) {
         seen.add(k);
         queue.push([nx, ny]);
@@ -693,7 +692,7 @@ export function emptyTiles(
         ),
       );
   return rectOfTiles(
-    [...area].map((k) => key(k % width, Math.floor(k / width))),
+    [...area].map((k) => tileKey(k % width, Math.floor(k / width))),
   );
 }
 
@@ -716,7 +715,7 @@ export function inRect(r: Rect, x: number, y: number): boolean {
     x <= r.x1 &&
     y >= r.y0 &&
     y <= r.y1 &&
-    (!r.tiles || r.tiles.has(key(x, y)))
+    (!r.tiles || r.tiles.has(tileKey(x, y)))
   );
 }
 

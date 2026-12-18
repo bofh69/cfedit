@@ -2,6 +2,7 @@
 // editing operations in editor.ts, these take a document or a selection and
 // return a new one.
 
+import { tileKey } from "./tilekey";
 import type { ArchIndex } from "./api";
 import { inRect, place, rectOfTiles, type Clip, type Rect } from "./editor";
 import { MapObject, type MapDocument } from "./mapdoc";
@@ -34,7 +35,7 @@ export function growSelection(r: Rect, width: number, height: number): Rect {
       for (let dy = -1; dy <= 1 && !near; dy++)
         for (let dx = -1; dx <= 1 && !near; dx++)
           near = inRect(r, x + dx, y + dy);
-      if (near) tiles.add(`${x},${y}`);
+      if (near) tiles.add(tileKey(x, y));
     }
   // Grows from a selection that is not empty, so there is always a tile.
   return fromTiles(tiles) ?? r;
@@ -61,7 +62,7 @@ export function shrinkSelection(
           const ny = y + dy;
           inside = !onMap(nx, ny, width, height) || inRect(r, nx, ny);
         }
-      if (inside) tiles.add(`${x},${y}`);
+      if (inside) tiles.add(tileKey(x, y));
     }
   return fromTiles(tiles);
 }
@@ -78,7 +79,7 @@ export function invertSelection(
   const tiles = new Set<string>();
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++)
-      if (!r || !inRect(r, x, y)) tiles.add(`${x},${y}`);
+      if (!r || !inRect(r, x, y)) tiles.add(tileKey(x, y));
   return fromTiles(tiles);
 }
 

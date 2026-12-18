@@ -2,6 +2,7 @@
 // the game, or is very likely a mistake. Run after every edit (and on
 // save) by the map editor, which lists the problems and marks their tiles.
 
+import { tileKey } from "./tilekey";
 import type { ArchIndex, FaceIndex, MapView, ObjectView } from "./api";
 import { archAttr, attrOf, flagOf, intAttrOf, ownAttr } from "./attrs";
 import {
@@ -520,7 +521,7 @@ function wallsOf(
   const walls = new Map<string, ObjectView[]>();
   for (const o of map.objects)
     if (isWall(o, index)) {
-      const k = `${o.x},${o.y}`;
+      const k = tileKey(o.x, o.y);
       const list = walls.get(k);
       if (list) list.push(o);
       else walls.set(k, [o]);
@@ -536,7 +537,7 @@ function wallOn(
   y: number,
   not?: ObjectView,
 ): ObjectView | undefined {
-  return walls.get(`${x},${y}`)?.find((w) => w !== not);
+  return walls.get(tileKey(x, y))?.find((w) => w !== not);
 }
 
 /** Whether an object stops walking: `no_pass`, or `move_block` walk. */
@@ -828,7 +829,7 @@ export function checkMap(
   const living = new Map<string, number[]>();
   map.objects.forEach((o, i) => {
     if (!isAlive(o, ctx.index)) return;
-    const k = `${o.x},${o.y}`;
+    const k = tileKey(o.x, o.y);
     living.set(k, [...(living.get(k) ?? []), i]);
   });
   for (const ids of living.values())

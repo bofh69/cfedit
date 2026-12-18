@@ -1,5 +1,6 @@
 // Mirroring and rotating copied areas (selections and prefabs).
 
+import { parseTileKey } from "./tilekey";
 import type { ArchIndex } from "./api";
 import type { Clip } from "./editor";
 import { E, N, S, W, type ShapeGroup } from "./groups";
@@ -74,7 +75,7 @@ export function turnTiles(
 ): Set<string> {
   const out = new Set<string>();
   for (const t of tiles) {
-    const [x, y] = t.split(",").map(Number) as [number, number];
+    const [x, y] = parseTileKey(t);
     out.add(turnPoint(x, y, width, height, turn).join(","));
   }
   return out;

@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import { tileKey, parseTileKey } from "./tilekey";
   import { tick, type Snippet } from "svelte";
   import type { Clip } from "./editor";
   import type { MapInfo } from "./api";
@@ -374,8 +375,8 @@
     const first = t.rect;
     if (first.tiles) {
       let tiles: Iterable<string> = [...first.tiles].map((k) => {
-        const [x, y] = k.split(",").map(Number) as [number, number];
-        return `${x - first.x0},${y - first.y0}`;
+        const [x, y] = parseTileKey(k);
+        return tileKey(x - first.x0, y - first.y0);
       });
       let tw = first.x1 - first.x0 + 1;
       let th = first.y1 - first.y0 + 1;
@@ -385,8 +386,8 @@
       }
       next.tiles = new Set(
         [...tiles].map((k) => {
-          const [x, y] = k.split(",").map(Number) as [number, number];
-          return `${x + x0},${y + y0}`;
+          const [x, y] = parseTileKey(k);
+          return tileKey(x + x0, y + y0);
         }),
       );
     }
@@ -765,11 +766,11 @@
     if (!doc || !view) return;
     const tiles = byTile(doc);
     const key = (tx: number, ty: number) => {
-      const here = tiles.get(`${tx},${ty}`) ?? [];
+      const here = tiles.get(tileKey(tx, ty)) ?? [];
       const c = cellOf(here, index);
       const what =
         fillLayer === "floor" ? c.floor.join("|") : (here.at(-1)?.arch ?? "");
-      return `${what}#${overlay.value.cells[`${tx},${ty}`] ?? ""}`;
+      return `${what}#${overlay.value.cells[tileKey(tx, ty)] ?? ""}`;
     };
     overlay.paint(region(view.width, view.height, x, y, key), id);
   }
@@ -1529,12 +1530,12 @@
     const inner: { x: number; y: number }[] = [];
     const edge: { x: number; y: number }[] = [];
     for (const t of all) {
-      const [x, y] = t.split(",").map(Number) as [number, number];
+      const [x, y] = parseTileKey(t);
       const surrounded =
-        all.has(`${x},${y - 1}`) &&
-        all.has(`${x + 1},${y}`) &&
-        all.has(`${x},${y + 1}`) &&
-        all.has(`${x - 1},${y}`);
+        all.has(tileKey(x, y - 1)) &&
+        all.has(tileKey(x + 1, y)) &&
+        all.has(tileKey(x, y + 1)) &&
+        all.has(tileKey(x - 1, y));
       (inside && surrounded ? inner : edge).push({ x, y });
     }
     const run = () => {

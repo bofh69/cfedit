@@ -1,6 +1,7 @@
 // Review requests: names of their states, and their comments arranged
 // as the page shows them.
 
+import { tileKey } from "./tilekey";
 import type { RequestState, ReviewComment } from "./api";
 
 export const STATE_NAMES: Record<RequestState, string> = {
@@ -61,7 +62,7 @@ export function commentedTiles(
   for (const c of comments) {
     if (c.x === null || c.y === null || c.resolved || c.parent_id !== null)
       continue;
-    const key = `${c.x},${c.y}`;
+    const key = tileKey(c.x, c.y);
     if (seen.has(key)) continue;
     seen.add(key);
     out.push({ x: c.x, y: c.y });

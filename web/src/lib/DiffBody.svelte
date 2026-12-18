@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tileKey } from "./tilekey";
   // What changed between two versions of a file: for maps the header and
   // the tiles, for arch files the arches, object by object; images side by
   // side; then the text diff.
@@ -150,7 +151,7 @@
         tile{s.tiles.length === 1 ? "" : "s"} changed
       </h4>
       <ul class="tiles">
-        {#each s.tiles as t (`${t.x},${t.y}`)}
+        {#each s.tiles as t (tileKey(t.x, t.y))}
           <li>
             <button class="link" onclick={() => onshow({ x: t.x, y: t.y })}>
               <span class="visually-hidden">Show tile</span>

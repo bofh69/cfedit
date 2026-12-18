@@ -1,4 +1,5 @@
 <script lang="ts" module>
+  import { tileKey, parseTileKey } from "./tilekey";
   /**
    * The map left by following an exit or a neighbouring map, and when:
    * the next map shown (by this view or the one that replaces it) takes
@@ -243,7 +244,7 @@
     if (!sel) return monsterMovement(map, index, () => false);
     const inside = (x: number, y: number) =>
       sel.tiles
-        ? sel.tiles.has(`${x},${y}`)
+        ? sel.tiles.has(tileKey(x, y))
         : x >= sel.x0 && x <= sel.x1 && y >= sel.y0 && y <= sel.y1;
     return monsterMovement(
       map,
@@ -266,7 +267,7 @@
   let chosenAt = $state(0);
   let itemPath = $state<number[]>([]);
   // Another tile starts with its top object.
-  const shownKey = $derived(shown ? `${shown.x},${shown.y}` : "");
+  const shownKey = $derived(shown ? tileKey(shown.x, shown.y) : "");
   $effect(() => {
     void shownKey;
     chosenAt = 0;
@@ -340,11 +341,11 @@
 
   // ── Neighbouring maps ─────────────────────────────────────────────
   let neighbours = $state.raw<Neighbour[]>([]);
-  /** The `tileKey` the neighbours were loaded for. */
+  /** The `neighboursKey` the neighbours were loaded for. */
   let neighboursFor = $state<string | null>(null);
   const tiled = $derived(isTiled(map));
   /** Changes only when the map's tile paths do, not on every edit. */
-  const tileKey = $derived(
+  const neighboursKey = $derived(
     JSON.stringify([
       path,
       commit,
@@ -352,14 +353,14 @@
     ]),
   );
   $effect(() => {
-    void tileKey;
+    void neighboursKey;
     if (vs.depth === 0 || !path || !tiled) {
       neighbours = [];
       return;
     }
     let live = true;
     const m = untrack(() => map);
-    const key = tileKey;
+    const key = neighboursKey;
     void loadNeighbours(path, m, commit).then((n) => {
       if (!live) return;
       neighbours = n;
@@ -443,7 +444,7 @@
     py: number | null;
   } | null>(null);
   const settled = $derived(
-    vs.depth === 0 || !path || !tiled || neighboursFor === tileKey,
+    vs.depth === 0 || !path || !tiled || neighboursFor === neighboursKey,
   );
 
   // Point out the focused tile: pin it and scroll it into the middle, or
@@ -1243,9 +1244,10 @@
         ctx.fillStyle = "rgba(255, 213, 74, 0.18)";
         ctx.beginPath();
         for (const t of r.tiles) {
-          const [x, y] = t.split(",").map(Number) as [number, number];
+          const [x, y] = parseTileKey(t);
           ctx.fillRect(x * s, y * s, s, s);
-          const edge = (nx: number, ny: number) => !r.tiles!.has(`${nx},${ny}`);
+          const edge = (nx: number, ny: number) =>
+            !r.tiles!.has(tileKey(nx, ny));
           if (edge(x, y - 1)) {
             ctx.moveTo(x * s, y * s + 1);
             ctx.lineTo((x + 1) * s, y * s + 1);
@@ -1407,7 +1409,7 @@
     const tint = (tiles: Set<string>, colour: string) => {
       ctx.fillStyle = colour;
       for (const k of tiles) {
-        const [x, y] = k.split(",").map(Number) as [number, number];
+        const [x, y] = parseTileKey(k);
         if (shows({ x, y })) ctx.fillRect(x * s, y * s, s, s);
       }
     };

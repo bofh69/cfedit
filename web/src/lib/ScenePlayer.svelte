@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tileKey } from "./tilekey";
   // Plays a CFAnim scene on the map it runs on (animplay.ts): the actor
   // moves on the map as the scene goes, each command is listed as it runs,
   // and a timeline scrubs back and forth.
@@ -201,13 +202,13 @@
     const a = actor;
     const blocked = new Set<string>();
     for (const o of m.objects)
-      if (o !== a && blocksWalking(o, index)) blocked.add(`${o.x},${o.y}`);
+      if (o !== a && blocksWalking(o, index)) blocked.add(tileKey(o.x, o.y));
     return play(moves, {
       ticks,
       start: s,
       width: m.width,
       height: m.height,
-      blocked: (x, y) => blocked.has(`${x},${y}`),
+      blocked: (x, y) => blocked.has(tileKey(x, y)),
     });
   });
 

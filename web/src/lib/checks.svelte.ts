@@ -2,6 +2,7 @@
 // the map changes, looking up the maps that exits and tile paths lead to
 // as they come up, and running again when the answers are in.
 
+import { tileKey } from "./tilekey";
 import {
   exitsInto,
   faceIndex,
@@ -84,7 +85,7 @@ export interface ProblemMark {
 export function marksOf(problems: Problem[]): ProblemMark[] {
   const byTile = new Map<string, ProblemMark>();
   for (const p of problems) {
-    const k = `${p.x},${p.y}`;
+    const k = tileKey(p.x, p.y);
     const t = byTile.get(k);
     if (t) {
       t.error ||= p.level === "error";

@@ -2,6 +2,7 @@
 // both diffs start from the origin, so their tiles, and the origin's lines
 // they touch, can be compared.
 
+import { tileKey } from "./tilekey";
 import type { Changes } from "./api";
 
 export interface Tile {
@@ -60,10 +61,10 @@ export function bothChanged(
   const r = request.structure,
     g = git.structure;
   if (r?.kind === "map" && g?.kind === "map") {
-    const theirs = new Set(g.tiles.map((t) => `${t.x},${t.y}`));
+    const theirs = new Set(g.tiles.map((t) => tileKey(t.x, t.y)));
     const keys = new Set(g.header.map((h) => h.key));
     return {
-      tiles: changedTiles(request).filter((t) => theirs.has(`${t.x},${t.y}`)),
+      tiles: changedTiles(request).filter((t) => theirs.has(tileKey(t.x, t.y))),
       header: r.header.map((h) => h.key).filter((k) => keys.has(k)),
       lines: [],
     };

@@ -3,6 +3,7 @@
 // and the random groups. The library and the built-in shapes are passed
 // in, so these work the same in the editor and in tests.
 
+import { tileKey } from "./tilekey";
 import type { ArchIndex, EditorObject, ObjectView } from "./api";
 import { presetObject, type Brush } from "./brush";
 import { rectFrom, type Clip, type Rect } from "./editor";
@@ -139,14 +140,14 @@ export function shapeTiles(
 ): Rect {
   const tiles = new Set<string>();
   if (kind === "line") {
-    tiles.add(`${a.x},${a.y}`);
-    for (const t of lineTiles(a, b)) tiles.add(`${t.x},${t.y}`);
+    tiles.add(tileKey(a.x, a.y));
+    for (const t of lineTiles(a, b)) tiles.add(tileKey(t.x, t.y));
   } else {
     const r = rectFrom(a, b);
     for (let y = r.y0; y <= r.y1; y++)
       for (let x = r.x0; x <= r.x1; x++)
         if (filled || x === r.x0 || x === r.x1 || y === r.y0 || y === r.y1)
-          tiles.add(`${x},${y}`);
+          tiles.add(tileKey(x, y));
   }
   return { ...rectFrom(a, b), tiles };
 }
