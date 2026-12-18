@@ -3,11 +3,6 @@
 What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
 
-## Operations
-
-- [ ] Add config files, and instructions, for running cfedit inside
-      a podman container with systemd.
-
 ## Documentation
 
 - [ ] There is no need for history lessons anywhere outside of git

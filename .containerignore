@@ -1,0 +1,13 @@
+# Keeps the build context to what deploy/Containerfile needs.
+.git
+.github
+.claude
+/target
+node_modules
+/web/dist
+/web/test-results
+/web/playwright-report
+/data
+/cfedit.toml
+*.local.toml
+/.credentials

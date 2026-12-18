@@ -30,6 +30,7 @@ and open http://127.0.0.1:8080/. See [Running cfedit](docs/running.md) for the o
 - [Running cfedit](docs/running.md): running it locally, signing in with OpenID Connect or GitHub, API tokens.
 - [Syncing to your own server](docs/sync.md): sync profiles, `cfsync`, test servers.
 - [Installing on a server](docs/install.md): a service behind nginx, and updates.
+- [Running in a podman container](docs/podman.md): the image, a Quadlet unit for systemd, and updates.
 - [Keeping the GitHub forks in step](docs/forks.md): the workflow that copies SourceForge to the forks, and its deploy keys.
 - [API](docs/api.md): the HTTP API.
 - [Development](docs/development.md): the object type schema, tests, dependencies and SBOMs.

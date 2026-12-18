@@ -1,0 +1,38 @@
+# cfedit-server configuration for the container (docs/podman.md). Install as
+# ~/cfedit/config/cfedit.toml for the service user. No secrets here: they
+# come from cfedit.env (the *_env settings below name them). See
+# cfedit.example.toml for every setting.
+
+# Inside the container; the Quadlet unit publishes it on 127.0.0.1 only,
+# where nginx serves it at public_url, with TLS.
+listen = "0.0.0.0:8095"
+public_url = "https://crossfire.example.org/cfedit"
+secure_cookies = true
+metrics = false
+
+# Paths inside the container, where the Quadlet unit mounts the volumes.
+data_dir = "/srv/cfedit/data"
+web_dir = "/opt/cfedit/web"
+
+[[repository]]
+name = "crossfire-maps"
+path = "/srv/cfedit/repos/crossfire-maps"
+mount = "maps"
+fetch_interval = 900
+# webhook_secret_env = "CFEDIT_MAPS_WEBHOOK_SECRET"
+
+[[repository]]
+name = "crossfire-arch"
+path = "/srv/cfedit/repos/crossfire-arch"
+mount = "arch"
+arches = true
+fetch_interval = 900
+# webhook_secret_env = "CFEDIT_ARCH_WEBHOOK_SECRET"
+
+[[oidc]]
+id = "github"
+name = "GitHub"
+kind = "github"
+client_id = "Ov23li..."
+client_secret_env = "CFEDIT_GITHUB_CLIENT_SECRET"
+first_sign_in = "create"

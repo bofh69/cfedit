@@ -2,6 +2,8 @@
 
 cfedit runs as a service user of its own, on localhost, behind nginx with TLS. The files for this are in [`deploy/`](../deploy/) and [`bin/cfedit-update`](../bin/cfedit-update); the steps below put cfedit at `https://crossfire.example.org/cfedit/` (any path works: the client uses relative URLs, and cfedit takes the path from `public_url`).
 
+To run cfedit in a podman container under systemd instead, see [Running in a podman container](podman.md).
+
 What goes where, and who may write it:
 
 | Path                                 | Owner, mode           | What                                                                  |

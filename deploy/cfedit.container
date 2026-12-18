@@ -1,0 +1,51 @@
+# Podman Quadlet unit for cfedit-server (see docs/podman.md). Install as
+# ~/.config/containers/systemd/cfedit.container for a rootless service user
+# (or /etc/containers/systemd/cfedit.container for rootful podman), then:
+#   systemctl --user daemon-reload && systemctl --user start cfedit
+#
+# Layout, in the service user's home:
+#   ~/cfedit/config/cfedit.toml   the config   (deploy/cfedit-container.toml)
+#   ~/cfedit/cfedit.env           the secrets  (0600)
+#   ~/cfedit/data                 the database and other data
+#   ~/cfedit/repos                the git clones (crossfire-maps, crossfire-arch)
+[Unit]
+Description=cfedit, a web editor for Crossfire maps and arches
+Documentation=https://github.com/bofh69/cfedit
+After=network-online.target
+Wants=network-online.target
+
+[Container]
+ContainerName=cfedit
+Image=localhost/cfedit:latest
+# Built locally with podman build; there is no registry to pull from.
+Pull=never
+# Localhost only: nginx serves it with TLS.
+PublishPort=127.0.0.1:8095:8095
+EnvironmentFile=%h/cfedit/cfedit.env
+Volume=%h/cfedit/config:/etc/cfedit:ro,Z
+Volume=%h/cfedit/data:/srv/cfedit/data:Z
+Volume=%h/cfedit/repos:/srv/cfedit/repos:Z
+# Rootless: the service user is the image's cfedit user (uid 10001), so it
+# owns the volumes. Remove this line for rootful podman and chown the
+# directories to 10001 instead.
+UserNS=keep-id:uid=10001,gid=10001
+# A small init as process 1, so that a stop (SIGTERM) ends the server at once
+# instead of waiting for the kill.
+RunInit=true
+# Hardening: a read-only root file system, only the volumes writable.
+ReadOnly=true
+Tmpfs=/tmp
+NoNewPrivileges=true
+DropCapability=ALL
+# python3 is the image's only scripting tool (its minimal build has no http).
+HealthCmd=python3 -c "import socket; s = socket.create_connection(('127.0.0.1', 8095), 3); s.send(b'GET /api/v1/health HTTP/1.0' + bytes([13, 10, 13, 10])); assert b' 200 ' in s.recv(64)"
+HealthInterval=30s
+HealthStartPeriod=20s
+
+[Service]
+Restart=on-failure
+RestartSec=5s
+TimeoutStartSec=120
+
+[Install]
+WantedBy=default.target

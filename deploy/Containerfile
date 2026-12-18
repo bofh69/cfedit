@@ -1,0 +1,41 @@
+# Image for cfedit-server: the server and the built web client, run as a
+# non-root user. Build from the repository root (see docs/podman.md):
+#   podman build -f deploy/Containerfile -t cfedit .
+
+# The web client (Node.js 22, as in CI). Vite writes it to web/dist.
+FROM docker.io/library/node:22-bookworm-slim AS web
+WORKDIR /web
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/ ./
+RUN npm run build
+
+# The server (stable Rust; the workspace uses edition 2024).
+FROM docker.io/library/rust:1-bookworm AS server
+WORKDIR /src
+COPY Cargo.toml Cargo.lock ./
+COPY crates/ crates/
+RUN cargo build --release --locked -p cfedit-server
+
+FROM docker.io/library/debian:bookworm-slim
+# git fetches the repositories, python3 checks the maps' scripts, ssh is for
+# repositories reached over ssh.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        ca-certificates git openssh-client python3-minimal \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --uid 10001 --user-group --home-dir /srv/cfedit \
+        --create-home --shell /usr/sbin/nologin cfedit \
+    && mkdir -p /srv/cfedit/data /srv/cfedit/repos /etc/cfedit \
+    && chown cfedit:cfedit /srv/cfedit/data /srv/cfedit/repos
+COPY --from=server /src/target/release/cfedit-server /opt/cfedit/bin/cfedit-server
+COPY --from=web /web/dist /opt/cfedit/web
+
+USER cfedit
+WORKDIR /srv/cfedit
+ENV HOME=/srv/cfedit
+# The config is a volume at /etc/cfedit/cfedit.toml; it listens on 0.0.0.0
+# inside the container (deploy/cfedit-container.toml).
+EXPOSE 8095
+ENTRYPOINT ["/opt/cfedit/bin/cfedit-server"]
+CMD ["/etc/cfedit/cfedit.toml"]
