@@ -212,6 +212,17 @@
           Sign in with a passkey
         </button>
       {/if}
+      <p class="muted passkeys-tip">
+        We recommend passkeys: they cannot be guessed, reused or phished.
+        Without a device or app that keeps them, pick one from
+        <a
+          href="https://whatarepasskeys.info/?ref=passkeys.dev#credential-managers"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          these credential managers
+        </a>.
+      </p>
     {/if}
     {#if providers.length > 0}
       {#if !passkeys}<div class="or" aria-hidden="true">or</div>{/if}

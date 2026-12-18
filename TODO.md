@@ -4,8 +4,6 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
 ## Users and rights
 
-- [ ] Recommend on the login page to use passkeys. Add a link to [https://whatarepasskeys.info/?ref=passkeys.dev#credential-managers](https://whatarepasskeys.info/?ref=passkeys.dev#credential-managers)
-      for users to get a passkeys implementation.
 - [ ] Limit failed sign-ins per client address too (needs a trusted-proxy
       setting for `X-Forwarded-For`); the per-name limit lets anyone lock
       a known user out for 15 minutes.

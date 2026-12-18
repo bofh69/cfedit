@@ -32,6 +32,15 @@ test("a password signs in, a wrong one does not, and signing out signs out", asy
   const user = await userWithPassword("pw");
   await page.goto(ACCOUNTS);
 
+  // Passkeys are recommended, with where to get something that keeps them.
+  await expect(page.getByText("We recommend passkeys")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "these credential managers" }),
+  ).toHaveAttribute(
+    "href",
+    "https://whatarepasskeys.info/?ref=passkeys.dev#credential-managers",
+  );
+
   // A wrong password is refused, with the same message for a wrong name.
   await fillAndSubmit(page, user.name, "not the password");
   await expect(page.getByRole("alert")).toHaveText(
