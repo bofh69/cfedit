@@ -190,6 +190,28 @@ const maps = {
       [`test/summit-${b}`, map("Summit", 2, 2, floor(2, 2))],
     ]),
   ),
+  // For each browser, a map for the editing journey (e2e/editflow.spec.ts):
+  // 4×3 of grass with a wall at 3,2. And one for the Fill tool
+  // (e2e/fill.spec.ts): 5×3 with no floor at all, but a wall across the
+  // middle row, so a floor fill from the top row either stops there or
+  // goes on to the bottom one.
+  ...Object.fromEntries(
+    ["chromium", "firefox"].flatMap((b) => [
+      [
+        `test/journey-${b}`,
+        map("Journey", 4, 3, [...floor(4, 3), ["wall", 3, 2]]),
+      ],
+      [
+        `test/divided-${b}`,
+        map(
+          "Divided",
+          5,
+          3,
+          [0, 1, 2, 3, 4].map((x) => ["wall", x, 1]),
+        ),
+      ],
+    ]),
+  ),
   // Monsters that pace, wander and stand still, and a generator, for the
   // monster movement overlay (chests set up as monsters).
   "test/pasture": map("Pasture", 10, 6, [

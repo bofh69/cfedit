@@ -3,12 +3,6 @@
 What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
 
-## Tests
-
-- [ ] More end-to-end tests with Playwright (`web/e2e/`): start a copy,
-      edit, save, undo, fill, generate; sign in with a password, grant
-      and check access.
-
 ## Operations
 
 - [ ] `cfedit.example.toml` and the docs: document the fork sync
