@@ -23,6 +23,7 @@
     neighbours = false,
     arches = true,
     changes,
+    onstepchange,
   }: {
     /** The viewer's or the editor's settings. */
     kind: ViewKind;
@@ -38,6 +39,8 @@
      * (empty while they are read). Without it, they are not offered.
      */
     changes?: string;
+    /** Goes to the next or previous change, for the buttons beside it. */
+    onstepchange?: (by: 1 | -1) => void;
   } = $props();
 
   // svelte-ignore state_referenced_locally
@@ -175,6 +178,22 @@
   {#if changes !== undefined && vs.showChanges}
     <span class="hidden-note" role="status">
       {changes}
+      {#if onstepchange}
+        <button
+          class="minor"
+          title="Go to the previous changed tile"
+          onclick={() => onstepchange(-1)}
+        >
+          Previous
+        </button>
+        <button
+          class="minor"
+          title="Go to the next changed tile"
+          onclick={() => onstepchange(1)}
+        >
+          Next
+        </button>
+      {/if}
       <button class="minor" onclick={() => (vs.showChanges = false)}>
         Hide
       </button>

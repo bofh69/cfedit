@@ -92,5 +92,17 @@ export const ERASE_MODES: [EraseMode, string][] = [
   ...LAYERS.map((l): [EraseMode, string] => [l, `Only ${LAYER_NAMES[l]}`]),
 ];
 
+/** How a selection gesture joins the selection already there. */
+export type AreaMode = "replace" | "add" | "subtract";
+
+/** Shift adds and Ctrl takes away; held, they override the toolbar's mode. */
+export function areaMode(
+  chosen: AreaMode,
+  shift: boolean,
+  ctrl: boolean,
+): AreaMode {
+  return shift ? "add" : ctrl ? "subtract" : chosen;
+}
+
 /** What the wand compares: the same arch, shape or random group, or type. */
 export type WandMode = "arch" | "group" | "type";

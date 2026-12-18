@@ -14,6 +14,7 @@
     onturn,
     onsaveprefab,
     onsaveexample,
+    ondeselect,
   }: {
     /** Whether there is a copy to paste. */
     canPaste: boolean;
@@ -26,10 +27,14 @@
     onturn: (turn: Turn) => void;
     onsaveprefab: () => void;
     onsaveexample: () => void;
+    ondeselect: () => void;
   } = $props();
 </script>
 
 <div class="selbar">
+  <button onclick={ondeselect} title="Select nothing (Escape)">
+    Select nothing
+  </button>
   <button onclick={() => oncopy(false)} title="Ctrl+C">Copy</button>
   <button onclick={() => oncopy(true)} title="Ctrl+X">Cut</button>
   <button

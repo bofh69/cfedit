@@ -74,6 +74,12 @@ test("the changes since the copy started are counted and gone to", async ({
     await expect(said).toHaveText(new RegExp(spoken));
   }
 
+  // The buttons beside the note go the same way.
+  await note.getByRole("button", { name: "Next" }).click();
+  await expect(page.getByText("1 of 2: 3, 0, changed since")).toBeVisible();
+  await note.getByRole("button", { name: "Previous" }).click();
+  await expect(page.getByText("2 of 2: 1, 1, emptied since")).toBeVisible();
+
   // Undone, nothing has changed; hidden, the note goes.
   await page.keyboard.press("Control+z");
   await page.keyboard.press("Control+z");

@@ -211,3 +211,86 @@ test("a fill kept apart puts no two walls next to each other", async ({
         `${ax},${ay} and ${bx},${by}`,
       ).toBeGreaterThan(1);
 });
+
+test("a mouse alone adds to and takes from the selection", async ({
+  page,
+}, info) => {
+  const { id, map, tools } = await open(
+    page,
+    info,
+    await startText(page),
+    "area",
+  );
+
+  async function drag(x0: number, y0: number, x1: number, y1: number) {
+    const from = await tile(page, 6, x0, y0);
+    const to = await tile(page, 6, x1, y1);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 5 });
+    await page.mouse.up();
+  }
+
+  // 0,0 and 1,0, then 3,0 and 4,0 added, then 1,0 taken away.
+  await drag(0, 0, 1, 0);
+  await tools.getByLabel("Area").selectOption({ label: "Add" });
+  await drag(3, 0, 4, 0);
+  await tools.getByLabel("Area").selectOption({ label: "Subtract" });
+  await drag(1, 0, 1, 0);
+  await page
+    .locator(".selbar")
+    .getByRole("button", { name: "Delete", exact: true })
+    .click();
+
+  const after = await save(page, id, map);
+  for (const x of [0, 3, 4]) expect(archesAt(after, x, 0), `${x}`).toEqual([]);
+  expect(archesAt(after, 1, 0)).toEqual(["grass"]);
+  expect(archesAt(after, 2, 0)).toEqual(["grass"]);
+});
+
+test("the Filled toggle fills a rectangle without Shift", async ({
+  page,
+}, info) => {
+  const { id, map, tools } = await open(
+    page,
+    info,
+    await startText(page),
+    "filled",
+  );
+
+  await tools.getByRole("button", { name: /^Pick/ }).click();
+  const wall = await tile(page, 6, 4, 4);
+  await page.mouse.click(wall.x, wall.y);
+  await tools.getByRole("button", { name: /^Rect/ }).click();
+
+  async function drag(x0: number, y0: number, x1: number, y1: number) {
+    const from = await tile(page, 6, x0, y0);
+    const to = await tile(page, 6, x1, y1);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 5 });
+    await page.mouse.up();
+  }
+
+  // An outline at the left, a filled one at the right.
+  await drag(0, 0, 2, 2);
+  await tools.getByLabel("Filled").check();
+  await drag(3, 0, 5, 2);
+
+  const after = await save(page, id, map);
+  expect(archesAt(after, 0, 0)).toContain("wall");
+  expect(archesAt(after, 1, 1)).not.toContain("wall");
+  expect(archesAt(after, 4, 1)).toContain("wall");
+});
+
+test("Select nothing drops the selection from a button", async ({
+  page,
+}, info) => {
+  await open(page, info, await startText(page), "nothing");
+  const at = await tile(page, 6, 1, 1);
+  await page.mouse.click(at.x, at.y);
+  const selbar = page.locator(".selbar").filter({ hasText: "Paste tiled" });
+  await expect(selbar).toBeVisible();
+  await selbar.getByRole("button", { name: "Select nothing" }).click();
+  await expect(selbar).toBeHidden();
+});

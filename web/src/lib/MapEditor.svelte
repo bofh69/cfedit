@@ -182,7 +182,13 @@
     overlayMarks,
     overlayTilesIn,
   } from "./typeoverlay.svelte";
-  import { BRUSH_SIZES, type Tool, type WandMode } from "./maptools";
+  import {
+    BRUSH_SIZES,
+    areaMode,
+    type AreaMode,
+    type Tool,
+    type WandMode,
+  } from "./maptools";
   import {
     growSelection,
     invertSelection,
@@ -276,6 +282,10 @@
   let brush = $state<Brush | null>(null);
   let wandMode = $state<WandMode>("arch");
   let wandContiguous = $state(true);
+  /** How Select and the wand join the selection, without Shift or Ctrl. */
+  let areaChoice = $state<AreaMode>("replace");
+  /** Whether Rect fills its inside, without Shift. */
+  let rectFilled = $state(false);
   /** The selection when a Shift or Ctrl drag started, to add to or cut from. */
   let baseSelection: Rect | null = null;
   let selectOp: "replace" | "add" | "subtract" = "replace";
@@ -1336,13 +1346,7 @@
     const { x, y } = e;
     if (e.kind === "down") {
       anchor = { x, y };
-      selectOp = picking
-        ? "replace"
-        : e.shift
-          ? "add"
-          : e.ctrl
-            ? "subtract"
-            : "replace";
+      selectOp = picking ? "replace" : areaMode(areaChoice, e.shift, e.ctrl);
       baseSelection = selection;
       selection = combine(baseSelection, rectFrom(anchor, anchor), selectOp);
       select(
@@ -1365,7 +1369,7 @@
   /** The wand: a click selects the objects like the one there. */
   function pointWand(e: TileEvent) {
     if (e.kind === "down")
-      wand(e.x, e.y, e.shift ? "add" : e.ctrl ? "subtract" : "replace");
+      wand(e.x, e.y, areaMode(areaChoice, e.shift, e.ctrl));
   }
 
   /** Line and Rect: drag from one end (corner) to the other, then draw. */
@@ -1373,11 +1377,11 @@
     const at = { x: e.x, y: e.y };
     if (e.kind === "down") {
       anchor = at;
-      ghost = shapeTiles(shape, anchor, anchor, e.shift);
+      ghost = shapeTiles(shape, anchor, anchor, e.shift !== rectFilled);
       return;
     }
     if (!anchor) return;
-    const tiles = shapeTiles(shape, anchor, at, e.shift);
+    const tiles = shapeTiles(shape, anchor, at, e.shift !== rectFilled);
     if (e.kind === "drag") {
       ghost = tiles;
       return;
@@ -2902,6 +2906,8 @@
       bind:tool
       bind:wandMode
       bind:wandContiguous
+      bind:areaChoice
+      bind:rectFilled
       bind:stopAtWalls
       bind:brushSize
       bind:eraseMode
@@ -2922,6 +2928,7 @@
       onundo={undoStep}
       onredo={redoStep}
       onreroll={reroll}
+      onstepchange={stepChange}
       onturnprefab={(t) => (prefabTurns = [...prefabTurns, t])}
       onmap={() => canvasRef?.focusMap(true)}
       extra={tools}
@@ -3096,6 +3103,7 @@
             onturn={turnSelection}
             onsaveprefab={savePrefab}
             onsaveexample={saveExample}
+            ondeselect={actions.selectNothing}
           />
         {/if}
         {#if !selection}

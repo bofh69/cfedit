@@ -11,6 +11,7 @@
     ERASE_MODES,
     INSERT_MODES,
     TOOLS,
+    type AreaMode,
     type Tool,
     type WandMode,
   } from "./maptools";
@@ -21,6 +22,8 @@
     tool = $bindable(),
     wandMode = $bindable(),
     wandContiguous = $bindable(),
+    areaChoice = $bindable(),
+    rectFilled = $bindable(),
     stopAtWalls = $bindable(),
     brushSize = $bindable(),
     eraseMode = $bindable(),
@@ -41,6 +44,7 @@
     onundo,
     onredo,
     onreroll,
+    onstepchange,
     onturnprefab,
     onmap,
     extra,
@@ -51,6 +55,10 @@
     wandContiguous: boolean;
     /** Floor fills and the wand stop at walls. */
     stopAtWalls: boolean;
+    /** How Select and the wand join the selection; Shift and Ctrl override. */
+    areaChoice: AreaMode;
+    /** Rect fills its inside; Shift flips it for one drag. */
+    rectFilled: boolean;
     brushSize: number;
     eraseMode: EraseMode;
     fillLayer: FillLayer;
@@ -78,6 +86,8 @@
     onundo: () => void;
     onredo: () => void;
     onreroll: () => void;
+    /** Goes to the next or previous change since the copy started. */
+    onstepchange: (by: 1 | -1) => void;
     /** Mirrors or rotates the prefab brush before it is stamped. */
     onturnprefab: (turn: Turn) => void;
     /** Gives the keys back to the map. */
@@ -140,6 +150,18 @@
       onclick={() => (tool = t.id)}
     />
   {/each}
+  {#if tool === "select" || tool === "wand"}
+    <label
+      title="What a new area does to the selection: replace it, add to it or take away from it. Shift adds and Ctrl takes away, whatever this says."
+    >
+      Area
+      <select bind:value={areaChoice}>
+        <option value="replace">Replace</option>
+        <option value="add">Add</option>
+        <option value="subtract">Subtract</option>
+      </select>
+    </label>
+  {/if}
   {#if tool === "wand"}
     <label title="What the wand compares">
       Match
@@ -170,6 +192,13 @@
           <option value={n}>{n}×{n}</option>
         {/each}
       </select>
+    </label>
+  {/if}
+  {#if tool === "rect"}
+    <label
+      title="Fill the inside of the rectangle; Shift flips this for one drag"
+    >
+      <input type="checkbox" bind:checked={rectFilled} /> Filled
     </label>
   {/if}
   {#if tool === "paint" || tool === "line" || tool === "rect"}
@@ -241,7 +270,7 @@
     disabled={!canRedo}
     onclick={onredo}
   />
-  <ViewMenu kind="edit" {neighbours} {arches} {changes} />
+  <ViewMenu kind="edit" {neighbours} {arches} {changes} {onstepchange} />
   {#if canReroll}
     <button
       onclick={onreroll}
