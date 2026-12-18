@@ -2,13 +2,6 @@
 
 What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
-
-## Documentation
-
-- [ ] There is no need for history lessons anywhere outside of git
-      commit messages. The project hasn't been released yet so nobody is
-      interested in what has changed along the way.
-
 ## Users and rights
 
 - [ ] Kinds in grants (`map`, `arch`, `text`, …), as in DESIGN.md.
@@ -38,4 +31,3 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
 - [ ] Sync over a WebSocket, and a zstd-compressed batch, if the long poll
       and plain batches turn out too slow.
-
