@@ -4,9 +4,12 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
 
 ## Users and rights
 
-- [ ] Limit failed sign-ins per client address too (needs a trusted-proxy
-      setting for `X-Forwarded-For`); the per-name limit lets anyone lock
-      a known user out for 15 minutes.
+- [ ] Five failed sign-ins lock a user name for 15 minutes, from any
+      address, so anyone can lock a known user out. nginx limits attempts
+      per address (`deploy/nginx-cfedit-limits.conf`), but fixing the
+      lockout needs cfedit to count by name and address together, which
+      needs the client address (a trusted-proxy setting for
+      `X-Forwarded-For`), or a growing delay instead of a lock.
 - [ ] Metrics behind an API token.
 
 ## Map editor

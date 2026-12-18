@@ -54,9 +54,11 @@ What goes where, and who may write it:
    journalctl -u cfedit   # the first start logs the link for the first administrator's password
    ```
 
-5. nginx: install [`deploy/nginx-cfedit.conf`](../deploy/nginx-cfedit.conf) as `/etc/nginx/snippets/cfedit.conf`, add `include snippets/cfedit.conf;` to the host's TLS `server` block, and check before reloading. It strips `/cfedit` on the way in and hides `/cfedit/metrics`.
+5. nginx: install [`deploy/nginx-cfedit.conf`](../deploy/nginx-cfedit.conf) as `/etc/nginx/snippets/cfedit.conf`, add `include snippets/cfedit.conf;` to the host's TLS `server` block, install [`deploy/nginx-cfedit-limits.conf`](../deploy/nginx-cfedit-limits.conf) as `/etc/nginx/conf.d/cfedit-limits.conf`, and check before reloading. It strips `/cfedit` on the way in and hides `/cfedit/metrics`. The limits file allows each client address 10 sign-in attempts a minute (password, passkey, invitation and password confirmation), after a burst of 5; more get a 429, which the sign-in screen explains. It has to be in `conf.d` because it belongs in nginx's `http` block, where the snippet is not. cfedit itself still locks a user name for 15 minutes after five failed sign-ins.
 
    ```bash
+   sudo install -m 0644 deploy/nginx-cfedit.conf /etc/nginx/snippets/cfedit.conf
+   sudo install -m 0644 deploy/nginx-cfedit-limits.conf /etc/nginx/conf.d/cfedit-limits.conf
    sudo nginx -t && sudo systemctl reload nginx
    ```
 

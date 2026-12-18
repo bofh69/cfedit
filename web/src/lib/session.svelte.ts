@@ -46,6 +46,8 @@ export async function errorMessage(res: Response): Promise<string> {
   }
   if (res.status === 404 || res.status === 405) return OLD_SERVER;
   if (res.status === 401) return "Sign in first.";
+  if (res.status === 429)
+    return "Too many attempts from your address. Wait a minute and try again.";
   if (res.status === 502 || res.status === 503 || res.status === 504)
     return `cfedit-server is not answering (${res.status}). Is it running?`;
   return `The server failed: ${res.status} ${res.statusText}`.trim();
