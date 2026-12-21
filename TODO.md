@@ -9,15 +9,3 @@ What is left to do, from [DESIGN.md](DESIGN.md) and the code reviews.
         cursor, insert and delete);
   - [ ] recently opened maps and bookmarks;
   - [ ] export the map as a PNG, optionally with its neighbours.
-
-## Review and commit
-
-- [ ] The arch impact check's reverse index _arch → (file, tiles)_, if
-      it gets slow. On the real repositories (December 2026) checking all
-      1,933 files that mention `grass` took 3.5 s, and the first batch
-      under a second.
-
-## Sync
-
-- [ ] Sync over a WebSocket, and a zstd-compressed batch, if the long poll
-      and plain batches turn out too slow.

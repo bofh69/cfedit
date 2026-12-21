@@ -165,7 +165,7 @@
           <textarea bind:value={include} rows="3" required></textarea>
         </label>
         <fieldset>
-          <legend>Laid over git, in this order</legend>
+          <legend>Also track these files</legend>
           {#if copies.length === 0 && requests.length === 0}
             <p class="muted">You have no copies or open requests.</p>
           {/if}
