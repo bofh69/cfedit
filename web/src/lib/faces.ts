@@ -144,6 +144,9 @@ export class FaceCache {
   #images = new Map<string, HTMLImageElement | "failed">();
   #index: ArchIndex;
   #onload: () => void;
+  /** Images asked for that have neither loaded nor failed yet. */
+  #pending = 0;
+  #settled: (() => void)[] = [];
 
   constructor(index: ArchIndex, onload: () => void) {
     this.#index = index;
@@ -157,9 +160,14 @@ export class FaceCache {
     if (cached)
       return cached.complete && cached.naturalWidth > 0 ? cached : null;
     const img = new Image();
-    img.onload = () => this.#onload();
+    this.#pending++;
+    img.onload = () => {
+      this.#done();
+      this.#onload();
+    };
     img.onerror = () => {
       this.#images.set(face, "failed");
+      this.#done();
       this.#onload();
     };
     img.src = faceUrl(face, this.#index.commit);
@@ -169,6 +177,20 @@ export class FaceCache {
 
   failed(face: string): boolean {
     return this.#images.get(face) === "failed";
+  }
+
+  /** Resolves once every image asked for so far has loaded or failed. */
+  settled(): Promise<void> {
+    if (this.#pending === 0) return Promise.resolve();
+    return new Promise((resolve) => this.#settled.push(resolve));
+  }
+
+  #done() {
+    this.#pending--;
+    if (this.#pending > 0) return;
+    const waiting = this.#settled;
+    this.#settled = [];
+    for (const f of waiting) f();
   }
 }
 

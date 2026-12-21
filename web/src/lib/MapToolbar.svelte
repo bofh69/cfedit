@@ -47,6 +47,7 @@
     onstepchange,
     onturnprefab,
     onmap,
+    onsave,
     extra,
   }: {
     tool: Tool;
@@ -92,6 +93,8 @@
     onturnprefab: (turn: Turn) => void;
     /** Gives the keys back to the map. */
     onmap: () => void;
+    /** Saves the map as a picture, with its neighbours or not. */
+    onsave?: (withNeighbours: boolean) => void;
     /** More at the end of the bar, such as saving the copy. */
     extra?: Snippet;
   } = $props();
@@ -270,7 +273,14 @@
     disabled={!canRedo}
     onclick={onredo}
   />
-  <ViewMenu kind="edit" {neighbours} {arches} {changes} {onstepchange} />
+  <ViewMenu
+    kind="edit"
+    {neighbours}
+    {arches}
+    {changes}
+    {onstepchange}
+    {onsave}
+  />
   {#if canReroll}
     <button
       onclick={onreroll}

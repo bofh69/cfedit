@@ -51,6 +51,8 @@ export interface MapActions {
   setExitToDestination(): void;
   linkBothWays(): void;
   openMap(path: string): void;
+  /** Saves the map as a PNG picture, with its neighbours or not. */
+  savePicture(withNeighbours: boolean): void;
   copySelection(cut: boolean): void;
   paste(): void;
   pasteTiled(): void;
@@ -121,6 +123,13 @@ export function mapCommands(s: MapState, a: MapActions): Command[] {
     out.push(c("Copy the selection", () => a.copySelection(false), "Ctrl+C"));
   for (const [word, to] of s.neighbours)
     out.push(c(`Go to the map to the ${word}`, () => a.openMap(to)));
+  out.push(c("Save the map as a PNG picture", () => a.savePicture(false)));
+  if (s.neighbours.length)
+    out.push(
+      c("Save the map and its neighbours as a PNG picture", () =>
+        a.savePicture(true),
+      ),
+    );
   if (s.readonly) return out;
 
   if (s.hasSelection)

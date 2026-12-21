@@ -2639,7 +2639,19 @@
   }
 
   /** What the Ctrl+K palette's commands do (mapcommands.ts). */
+  /** Saves the map as a PNG picture, and says so. */
+  async function savePicture(withNeighbours: boolean) {
+    flash("Drawing the picture…");
+    try {
+      const name = await canvasRef?.savePicture(withNeighbours);
+      flash(name ? `Saved ${name}.` : "There is nothing to draw.");
+    } catch (e) {
+      flash(`The picture could not be made: ${(e as Error).message}`);
+    }
+  }
+
   const actions: MapActions = {
+    savePicture: (n) => void savePicture(n),
     focusMap: () => canvasRef?.focusMap(),
     jump: (to) => void jump(to),
     find: () => void openFind(),
@@ -3014,6 +3026,7 @@
       onstepchange={stepChange}
       onturnprefab={(t) => (prefabTurns = [...prefabTurns, t])}
       onmap={() => canvasRef?.focusMap(true)}
+      onsave={(n) => void savePicture(n)}
       extra={tools}
     />
   {/if}

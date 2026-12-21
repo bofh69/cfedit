@@ -17,6 +17,7 @@
   import { panes } from "./panes.svelte";
   import { untrack } from "svelte";
   import BookmarkButton from "./BookmarkButton.svelte";
+  import { isTiled } from "./neighbours";
   import { noteOpened } from "./bookmarks.svelte";
   import DiffView from "./DiffView.svelte";
   import DuplicateDialog from "./DuplicateDialog.svelte";
@@ -423,6 +424,20 @@
               keys: "Shift+D",
               run: () => copyDestination(viewer?.inspected() ?? null),
             },
+            {
+              label: "Save the map as a PNG picture",
+              group: "Map viewer",
+              run: () => void viewer?.savePicture(false),
+            },
+            ...(isTiled(shown.map)
+              ? [
+                  {
+                    label: "Save the map and its neighbours as a PNG picture",
+                    group: "Map viewer",
+                    run: () => void viewer?.savePicture(true),
+                  },
+                ]
+              : []),
           ]
         : []),
     ],

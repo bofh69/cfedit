@@ -24,6 +24,7 @@
     arches = true,
     changes,
     onstepchange,
+    onsave,
   }: {
     /** The viewer's or the editor's settings. */
     kind: ViewKind;
@@ -41,6 +42,8 @@
     changes?: string;
     /** Goes to the next or previous change, for the buttons beside it. */
     onstepchange?: (by: 1 | -1) => void;
+    /** Saves the map as a picture, with its neighbours or not. */
+    onsave?: (withNeighbours: boolean) => void;
   } = $props();
 
   // svelte-ignore state_referenced_locally
@@ -322,6 +325,31 @@
           What players can't see
         </label>
       </fieldset>
+      {#if onsave}
+        <fieldset class="picture">
+          <legend>Picture</legend>
+          <button
+            title="Save the map as a PNG file, as shown here (the layers shown, smoothing), at the faces' own size"
+            onclick={() => {
+              open = false;
+              onsave(false);
+            }}
+          >
+            Save as PNG
+          </button>
+          {#if neighbours}
+            <button
+              title="Save the map and the whole of every map it joins onto as one PNG file"
+              onclick={() => {
+                open = false;
+                onsave(true);
+              }}
+            >
+              With the neighbours
+            </button>
+          {/if}
+        </fieldset>
+      {/if}
       <fieldset>
         <legend>Checks</legend>
         {#each CHECKS as c (c.id)}

@@ -901,8 +901,94 @@
     );
   }
 
-  /** Drawing the minimap: its faces stay still. */
+  /** Drawing the minimap or a picture: its faces stay still. */
   let still = false;
+
+  /** The largest picture saved, in pixels a side (browsers' canvas limit). */
+  const PICTURE_MAX = 16384;
+
+  /**
+   * Saves the map as a PNG picture, as the view shows it (the layers
+   * shown, smoothing, what players can't see) at the faces' own size, and
+   * with `withNeighbours` the whole of every map it joins onto around it.
+   * Resolves with the file's name, or null when there is nothing to save.
+   */
+  export async function savePicture(
+    withNeighbours: boolean,
+  ): Promise<string | null> {
+    const around =
+      withNeighbours && path && tiled
+        ? place(map, await loadNeighbours(path, map, commit))
+        : [];
+    const parts = [
+      ...around.flatMap((p) => {
+        if (!p.map) return [];
+        const st = tileStacks(p.map);
+        return [{ ...p, map: p.map, stacks: st, grid: gridOf(p.map, st) }];
+      }),
+      {
+        ox: 0,
+        oy: 0,
+        width: map.width,
+        height: map.height,
+        map,
+        stacks,
+        grid: smoothGrid,
+      },
+    ];
+    const x0 = Math.min(...parts.map((p) => p.ox));
+    const y0 = Math.min(...parts.map((p) => p.oy));
+    const w = Math.max(...parts.map((p) => p.ox + p.width)) - x0;
+    const h = Math.max(...parts.map((p) => p.oy + p.height)) - y0;
+    if (w <= 0 || h <= 0) return null;
+    const ts = index?.tile_size ?? 32;
+    const s = Math.max(
+      1,
+      Math.min(ts, Math.floor(PICTURE_MAX / Math.max(w, h))),
+    );
+    const picture = document.createElement("canvas");
+    picture.width = w * s;
+    picture.height = h * s;
+    const ctx = picture.getContext("2d");
+    if (!ctx) return null;
+    const all = { x0: 0, y0: 0, x1: Infinity, y1: Infinity };
+    const paint = () => {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, picture.width, picture.height);
+      still = true;
+      try {
+        for (const p of parts) {
+          ctx.save();
+          ctx.translate((p.ox - x0) * s, (p.oy - y0) * s);
+          ctx.beginPath();
+          ctx.rect(0, 0, p.width * s, p.height * s);
+          ctx.clip();
+          drawMap(ctx, p.map, p.stacks, p.grid, s, all);
+          ctx.restore();
+        }
+      } finally {
+        still = false;
+      }
+    };
+    // The first drawing asks for every face; the second has them all.
+    paint();
+    await cache?.settled();
+    paint();
+    const blob = await new Promise<Blob | null>((resolve) =>
+      picture.toBlob(resolve, "image/png"),
+    );
+    if (!blob) return null;
+    const base = (path?.split("/").at(-1) ?? map.name ?? "map") || "map";
+    const name = `${base}${around.length ? "-with-neighbours" : ""}.png`;
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    return name;
+  }
 
   function draw(ctx: CanvasRenderingContext2D, o: ObjectView, s: number) {
     const a = still ? undefined : anims.get(o);
@@ -1821,6 +1907,7 @@
         {map}
         neighbours={tiled && !!path}
         arches={!!index}
+        onsave={(n) => void savePicture(n)}
       />
     {/if}
     {#if !index}
