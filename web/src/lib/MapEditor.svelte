@@ -212,6 +212,8 @@
     type Groups,
   } from "./brushgroups";
   import { mapKeyAction, mapShortcuts, type MapKeyAction } from "./mapkeys";
+  import { bindableLabel, boundAction, chordsByAction } from "./keymap";
+  import { mapKeymap } from "./usersettings.svelte";
   import { loadStringList, saveStringList } from "./storage";
 
   let {
@@ -2591,7 +2593,19 @@
     overlay.painted + overlay.locked > 0 || brush?.kind === "content",
   );
 
-  useShortcuts(() => (active ? mapShortcuts(readonly, typesInUse) : []));
+  useShortcuts(() => {
+    if (!active) return [];
+    const own = [...chordsByAction(mapKeymap())].map(
+      ([id, chords]): [string, string] => [
+        chords.join(", "),
+        bindableLabel(id),
+      ],
+    );
+    return [
+      { title: "Map editor: your keys", keys: own },
+      ...mapShortcuts(readonly, typesInUse),
+    ];
+  });
 
   /**
    * Flood without the mouse: every area of a selection of several tiles,
@@ -2764,7 +2778,7 @@
 
   function onkeydown(e: KeyboardEvent) {
     if (!active || shrinking || exitFixing) return;
-    const action = mapKeyAction(e, {
+    const context = {
       readonly,
       inField: inField(e),
       inDialog: inDialog(e),
@@ -2773,8 +2787,12 @@
       spaceDown,
       hasPath: !!path,
       hasSelection: !!selection,
-    });
-    if (action && run(action, e)) e.preventDefault();
+    };
+    // The user's own keys first, then the built-in ones.
+    const bound = boundAction(e, context, mapKeymap());
+    const action = bound ?? mapKeyAction(e, context);
+    // A bound key is the editor's even when its action did not apply.
+    if (action && (run(action, e) || bound)) e.preventDefault();
   }
 
   /** Does what a key asked; false when it did not apply after all. */
@@ -2863,7 +2881,59 @@
         selection = null;
         select(null);
         return false;
+      case "insert":
+        insertAtCursor();
+        return true;
+      case "deleteTop":
+        deleteTopAtCursor();
+        return true;
     }
+  }
+
+  /** Puts the brush down at the cursor, whatever the tool (Insert). */
+  function insertAtCursor() {
+    if (readonly || !doc) return;
+    if (!brush) {
+      flash("Choose an arch or a group in the panel first.");
+      return;
+    }
+    const t = cursorTile();
+    const b = brush;
+    const at = { kind: "down" as const, button: 0, shift: false, ctrl: false };
+    startStroke({ ...at, ...t, alt: false });
+    strokeWhat = `Insert ${brushName ?? "the brush"}`;
+    if (b.kind === "content") overlay.paint([t], b.id);
+    else paintWithBrush(t.x, t.y, true);
+    endStroke();
+    showTile(t);
+  }
+
+  /**
+   * Deletes the object chosen at the cursor (or the item chosen in it),
+   * else the top object there that is shown (Gridarta's Delete).
+   */
+  function deleteTopAtCursor() {
+    if (readonly || !doc) return;
+    const t = cursorTile();
+    const here = objectsCovering(doc, t.x, t.y, index).filter(
+      (o) => !drawn || drawn(o),
+    );
+    if (selectedObject && here.some((o) => o.id === selectedObject.id))
+      deleteTarget();
+    else if (here.length) deleteObject(here.at(-1)!);
+    else {
+      flash("Nothing to delete here.");
+      return;
+    }
+    showTile(t);
+  }
+
+  /** Selects tile `t` with its top object, as a click with Select does. */
+  function showTile(t: { x: number; y: number }) {
+    if (!doc) return;
+    keyAnchor = t;
+    selection = rectFrom(t, t);
+    select(objectsCovering(doc, t.x, t.y, index).at(-1)?.id ?? null);
   }
 </script>
 

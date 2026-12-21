@@ -71,7 +71,11 @@ export type MapKeyAction =
   | { kind: "command"; key: string; otherwise: MapKeyAction | null }
   | { kind: "tool"; tool: Tool }
   | { kind: "deleteSelection" }
-  | { kind: "selectNothing" };
+  | { kind: "selectNothing" }
+  /** The brush put down at the cursor, whatever the tool (a bound key). */
+  | { kind: "insert" }
+  /** The chosen object at the cursor, or the top one, removed (bound). */
+  | { kind: "deleteTop" };
 
 const ARROWS: Record<string, [number, number]> = {
   ArrowLeft: [-1, 0],

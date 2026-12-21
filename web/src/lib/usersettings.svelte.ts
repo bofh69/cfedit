@@ -4,6 +4,7 @@
 // them, every setting has its default.
 
 import { CHECKS } from "./checks";
+import { readKeymap, type Keymap } from "./keymap";
 import { apiFetch, session } from "./session.svelte";
 
 const BASE = "api/v1"; // relative: cfedit may be served under a path
@@ -35,8 +36,13 @@ $effect.root(() => {
   });
 });
 
+/** The signed-in user's setting `key`, as stored (undefined when unset). */
+export function setting(key: string): unknown {
+  return values[key];
+}
+
 /** Sets a setting for the signed-in user, here at once and on the server. */
-function save(key: string, value: unknown) {
+export function save(key: string, value: unknown) {
   values = { ...values, [key]: value };
   const body = JSON.stringify(value);
   saving = saving.then(() =>
@@ -84,4 +90,14 @@ export function setCheck(id: string, on: boolean) {
   if (on === (key === "checks.on")) set.add(id);
   else set.delete(id);
   save(key, [...set].sort());
+}
+
+/** The signed-in user's own keys for the map editor (keymap.ts). */
+export function mapKeymap(): Keymap {
+  return readKeymap(values["keys.map"]);
+}
+
+/** Sets the signed-in user's own keys for the map editor. */
+export function setMapKeymap(keys: Keymap) {
+  save("keys.map", keys);
 }

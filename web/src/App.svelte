@@ -150,6 +150,11 @@
         run: startNewFile,
       },
       {
+        label: "Map editor keys…",
+        group: app,
+        run: () => account?.openKeymap(),
+      },
+      {
         label: "Show the files",
         group: app,
         run: () => (tab = "files"),

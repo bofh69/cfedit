@@ -9,6 +9,7 @@
   import { changePassword, logout } from "./admin";
   import { useCommands } from "./commands.svelte";
   import GitIdentityDialog from "./GitIdentityDialog.svelte";
+  import KeymapDialog from "./KeymapDialog.svelte";
   import IdentitiesDialog from "./IdentitiesDialog.svelte";
   import NotificationsDialog from "./NotificationsDialog.svelte";
   import { notifications, watchNotifications } from "./notifications.svelte";
@@ -32,6 +33,12 @@
   let gitIdentity: GitIdentityDialog | undefined = $state();
   let notes: NotificationsDialog | undefined = $state();
   let about: AboutDialog | undefined = $state();
+  let keymap: KeymapDialog | undefined = $state();
+
+  /** Opens the map editor's key bindings. */
+  export function openKeymap() {
+    keymap?.open();
+  }
   let unread = $derived(notifications.latest?.unread ?? 0);
   /** The menu of the account's settings and administration is open. */
   let menuOpen = $state(false);
@@ -244,6 +251,7 @@
             </button>
           {/if}
           <button onclick={() => sync?.open()}>Sync</button>
+          <button onclick={() => keymap?.open()}>Map editor keys</button>
           {#if !me.single_user}
             <button onclick={openPassword}>
               {noPassword ? "Set a password" : "Change password"}
@@ -336,6 +344,7 @@
 <GitIdentityDialog bind:this={gitIdentity} />
 <NotificationsDialog bind:this={notes} />
 <AboutDialog bind:this={about} />
+<KeymapDialog bind:this={keymap} />
 
 <style>
   .account {
