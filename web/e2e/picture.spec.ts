@@ -87,3 +87,61 @@ test("the editor saves its map as a picture too", async ({ page }, info) => {
   expect([p.width, p.height]).toEqual([4 * 32, 4 * 32]);
   await expect(page.getByText(/^Saved picture-.*\.png\.$/)).toBeVisible();
 });
+
+test("the picture leaves out what the view hides", async ({ page }, info) => {
+  // Grass on both tiles; on the right one an event connector (invisible)
+  // and a wall.
+  const content =
+    "arch map\nname Hidden\nwidth 3\nheight 1\nend\n" +
+    "arch grass\nend\narch grass\nx 1\nend\narch grass\nx 2\nend\n" +
+    "arch event_say\nx 1\nend\narch wall\nx 2\nend\n";
+  const path = `maps/test/hidden-${info.project.name}-${Date.now()}`;
+  const res = await page.request.post("/api/v1/copies", {
+    data: { path, new: true, content },
+  });
+  expect(res.status()).toBe(201);
+  const id = ((await res.json()) as { id: number }).id;
+  await page.goto(`/#copy=${id}`);
+  await expect(mapOf(page, path)).toBeVisible();
+
+  /** The centre pixels of the three tiles, in a picture saved now. */
+  const centres = async () => {
+    const d = await saveFromMenu(page, "Save as PNG");
+    const file = await d.path();
+    return Promise.all(
+      [0, 1, 2].map(
+        async (x) => (await picture(page, file, x * 32 + 16, 16)).pixel,
+      ),
+    );
+  };
+  const toggle = async (name: string) => {
+    await page
+      .getByRole("button", { name: "View", exact: true })
+      .first()
+      .click();
+    await page
+      .getByRole("group", { name: "View settings" })
+      .getByRole("checkbox", { name })
+      .click();
+    await page.keyboard.press("Escape");
+  };
+
+  // Shown: the connector and the wall are drawn over the grass.
+  const [grass, shown, wall] = await centres();
+  expect(shown).not.toEqual(grass);
+  expect(wall).not.toEqual(grass);
+
+  // Hidden in the view, they are left out of the picture too.
+  await toggle("What players can't see");
+  await toggle("Walls and doors");
+  expect(await centres()).toEqual([grass, grass, grass]);
+  // The menu says so.
+  await page.getByRole("button", { name: "View", exact: true }).first().click();
+  await expect(
+    page
+      .getByRole("group", { name: "View settings" })
+      .getByText(/^Drawn as shown/),
+  ).toHaveText(
+    "Drawn as shown here: without the layer turned off above, and without what players can't see.",
+  );
+});

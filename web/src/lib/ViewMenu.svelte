@@ -328,8 +328,14 @@
       {#if onsave}
         <fieldset class="picture">
           <legend>Picture</legend>
+          <p class="note">
+            Drawn as shown here: {vs.hidden.length
+              ? `without the ${vs.hidden.length === 1 ? "layer" : "layers"} turned off above`
+              : "every layer"}, and {vs.showInvisible ? "with" : "without"} what players
+            can't see.
+          </p>
           <button
-            title="Save the map as a PNG file, as shown here (the layers shown, smoothing), at the faces' own size"
+            title="Save the map as a PNG file, as shown here (the layers shown, what players can't see, smoothing), at the faces' own size"
             onclick={() => {
               open = false;
               onsave(false);
