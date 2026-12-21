@@ -16,6 +16,8 @@
   import { MapDocument, type MapObject } from "./mapdoc";
   import { panes } from "./panes.svelte";
   import { untrack } from "svelte";
+  import BookmarkButton from "./BookmarkButton.svelte";
+  import { noteOpened } from "./bookmarks.svelte";
   import DiffView from "./DiffView.svelte";
   import DuplicateDialog from "./DuplicateDialog.svelte";
   import {
@@ -59,6 +61,14 @@
     index: ArchIndex | null;
   } = $props();
   const inTab = tabContext();
+
+  // A map looked at (its current version) counts as opened lately.
+  $effect(() => {
+    if (shown && !loading && shown.kind === "map" && !at && inTab.active()) {
+      const p = path;
+      untrack(() => noteOpened(p));
+    }
+  });
 
   type Shown =
     | { kind: "map"; map: MapView; text: string }
@@ -484,6 +494,7 @@
       {at ? "Edit this version" : "Edit (start a private copy)"}
     </button>
   {/if}
+  <BookmarkButton {path} />
   {#if at}
     <p class="old">
       Viewing an old version:

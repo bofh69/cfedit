@@ -8,6 +8,8 @@
   import type { Problem } from "./checks";
   import { summaryOf } from "./checks.svelte";
   import { tick, untrack } from "svelte";
+  import BookmarkButton from "./BookmarkButton.svelte";
+  import { noteOpened } from "./bookmarks.svelte";
   import ArchEditor from "./ArchEditor.svelte";
   import FaceEditor from "./FaceEditor.svelte";
   import TreasureEditor from "./TreasureEditor.svelte";
@@ -62,6 +64,14 @@
     onchange: () => void;
   } = $props();
   const tab = tabContext();
+
+  // A map being edited counts as opened lately, under the copy's path.
+  $effect(() => {
+    if (detail && isMap && tab.active()) {
+      const p = detail.path;
+      untrack(() => noteOpened(p));
+    }
+  });
 
   let detail = $state<CopyDetail | null>(null);
   /** The server's checks of the current version. */
@@ -705,6 +715,7 @@
 
 {#snippet copyTools()}
   <span class="copytools">
+    {#if detail}<BookmarkButton path={detail.path} tip="end" />{/if}
     {#if isMap || formKind}
       <div
         class="modes"

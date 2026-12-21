@@ -35,6 +35,7 @@ export const ICONS = {
   talk: "M4 5h16v11H10l-5 4v-4H4zM8 10.5h.5M11.75 10.5h.5M15.5 10.5h.5",
   left: "M15 5l-7 7 7 7",
   right: "M9 5l7 7-7 7",
+  star: "M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9l-5.2 2.8 1-5.9-4.3-4.1 5.9-.8z",
 } as const;
 
 export type IconName = keyof typeof ICONS;

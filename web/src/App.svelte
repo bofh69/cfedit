@@ -21,7 +21,8 @@
   import TabPage from "./lib/TabPage.svelte";
   import { tabs } from "./lib/tabs.svelte";
   import { tick } from "svelte";
-  import { go, parseHash, type Route } from "./lib/route";
+  import { go, goToFile, parseHash, type Route } from "./lib/route";
+  import { bookmarks, recentMaps } from "./lib/bookmarks.svelte";
   import IconButton from "./lib/IconButton.svelte";
   import Pane from "./lib/Pane.svelte";
   import PaneTabs from "./lib/PaneTabs.svelte";
@@ -170,6 +171,10 @@
         run: () => (tab = "requests"),
       },
     ];
+    for (const p of bookmarks())
+      out.push({ label: p, group: "Bookmark", run: () => void goToFile(p) });
+    for (const p of recentMaps())
+      out.push({ label: p, group: "Recent map", run: () => void goToFile(p) });
     if (me.is_admin || me.can_grant)
       out.push({
         label: "Administration",

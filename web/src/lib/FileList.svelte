@@ -3,6 +3,27 @@
   import { useShortcuts } from "./shortcuts.svelte";
   import { listFiles } from "./api";
   import { ancestors, buildTree, visibleRows, type TreeNode } from "./filetree";
+  import {
+    bookmarks,
+    clearRecent,
+    recentMaps,
+    toggleBookmark,
+  } from "./bookmarks.svelte";
+  import { listKeys } from "./keys";
+  import { goToFile } from "./route";
+  import { loadString, saveString } from "./storage";
+
+  const marks = $derived(bookmarks());
+  const recent = $derived(recentMaps());
+  /** Which of the two lists are open, kept in this browser. */
+  let marksOpen = $state(loadString("cfedit.files.bookmarks.open") !== "0");
+  let recentOpen = $state(loadString("cfedit.files.recent.open") !== "0");
+
+  /** A path as its name, then its folder. */
+  function split(path: string): [string, string] {
+    const i = path.lastIndexOf("/");
+    return [path.slice(i + 1), path.slice(0, Math.max(i, 0))];
+  }
 
   let {
     selected,
@@ -233,6 +254,68 @@
       Collapse
     </button>
   </div>
+  {#snippet quickList(
+    paths: string[],
+    label: string,
+    remove: ((path: string) => void) | null,
+  )}
+    <ul class="quicklist" aria-label={label} use:listKeys>
+      {#each paths as p (p)}
+        {@const [name, dir] = split(p)}
+        <li>
+          <button
+            class="open"
+            title={p}
+            aria-current={p === selected ? "page" : undefined}
+            onclick={() => void goToFile(p)}
+          >
+            {name} <span class="muted">{dir}</span>
+          </button>
+          {#if remove}
+            <button
+              class="remove"
+              aria-label={`Remove the bookmark of ${p}`}
+              title="Remove the bookmark"
+              onclick={() => remove(p)}
+            >
+              ×
+            </button>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  {/snippet}
+  {#if !query && (marks.length || recent.length)}
+    <div class="quick">
+      {#if marks.length}
+        <details
+          open={marksOpen}
+          ontoggle={(e) => {
+            marksOpen = (e.currentTarget as HTMLDetailsElement).open;
+            saveString("cfedit.files.bookmarks.open", marksOpen ? "1" : "0");
+          }}
+        >
+          <summary>Bookmarks</summary>
+          {@render quickList(marks, "Bookmarks", toggleBookmark)}
+        </details>
+      {/if}
+      {#if recent.length}
+        <details
+          open={recentOpen}
+          ontoggle={(e) => {
+            recentOpen = (e.currentTarget as HTMLDetailsElement).open;
+            saveString("cfedit.files.recent.open", recentOpen ? "1" : "0");
+          }}
+        >
+          <summary>Recent maps</summary>
+          {@render quickList(recent, "Recent maps", null)}
+          <button class="minor forget" onclick={clearRecent}>
+            Forget these
+          </button>
+        </details>
+      {/if}
+    </div>
+  {/if}
   {#if error}
     <p class="error">{error}</p>
   {:else if !tree}
@@ -293,6 +376,67 @@
     border: 1px solid var(--border);
     border-radius: 6px;
     background: var(--bg);
+  }
+  /* Never more than about half the panel: the tree keeps the rest. */
+  .quick {
+    max-height: 45%;
+    overflow: auto;
+    flex: none;
+    margin: 0 8px 6px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 4px;
+  }
+  summary {
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 12px;
+    color: var(--muted);
+    padding: 2px 0;
+  }
+  .quick ul {
+    flex: none;
+    overflow: visible;
+    padding: 0;
+  }
+  .quick li {
+    padding: 0;
+    cursor: default;
+  }
+  .quick li:hover {
+    background: none;
+  }
+  .quick button {
+    border: 0;
+    background: none;
+    padding: 2px 4px;
+    cursor: pointer;
+    text-align: left;
+  }
+  .quick .open {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .quick .open:hover,
+  .quick .remove:hover {
+    background: var(--border);
+  }
+  .quick .open[aria-current] {
+    font-weight: 600;
+  }
+  .quick .open .muted {
+    margin: 0;
+    font-size: 11px;
+  }
+  .quick .remove {
+    color: var(--muted);
+    flex: none;
+  }
+  .quick .forget {
+    font-size: 11px;
+    color: var(--muted);
   }
   ul {
     list-style: none;
