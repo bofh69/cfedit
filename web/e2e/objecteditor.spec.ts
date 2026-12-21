@@ -106,6 +106,34 @@ test("a treasure list opens from the form", async ({ page }, info) => {
   );
 });
 
+test("the arch's file opens in the viewer from the form", async ({
+  page,
+}, info) => {
+  await openCopy(page, `archfile-${info.project.name}`);
+  await selectTile(page, 1, 1);
+  await page.locator("details.about summary").click();
+  await page.getByRole("link", { name: "exit/door.arc" }).click();
+  await expect(page).toHaveURL(
+    new RegExp(`#file=${encodeURIComponent("arch/exit/door.arc")}$`),
+  );
+});
+
+test("the arch's file opens in your copy of it", async ({ page }, info) => {
+  // Both browsers share one copy of the chest's file: the second is told
+  // which copy it already has.
+  const res = await page.request.post("/api/v1/copies", {
+    data: { path: "arch/misc/chest.arc" },
+  });
+  expect([201, 409]).toContain(res.status());
+  const body = (await res.json()) as { id?: number; copy_id?: number };
+  const copy = body.id ?? body.copy_id;
+  await openCopy(page, `archcopy-${info.project.name}`);
+  await selectTile(page, 0, 0);
+  await page.locator("details.about summary").click();
+  await page.getByRole("link", { name: "misc/chest.arc" }).click();
+  await expect(page).toHaveURL(new RegExp(`#copy=${copy}$`));
+});
+
 test("the object's problems, the arch's values and bad values", async ({
   page,
 }, info) => {

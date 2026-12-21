@@ -40,7 +40,7 @@
     type CopyInfo,
     type MapInfo,
   } from "./api";
-  import { go, goToMap } from "./route";
+  import { go, goToFile } from "./route";
   import { dropDraft, keepDraft, loadDraft, type Draft } from "./drafts";
   import { STATE_NAMES } from "./requests";
   import { tabContext } from "./tabs.svelte";
@@ -564,7 +564,7 @@
   /** Follows an exit: to the user's copy of the map in the editor, or to
    * the map in the viewer when they have none. */
   async function openMap(path: string, at?: { x: number; y: number }) {
-    await run(() => goToMap(path, at));
+    await run(() => goToFile(path, at));
   }
 
   // ── Undo for the arch and face forms ─────────────────────────────

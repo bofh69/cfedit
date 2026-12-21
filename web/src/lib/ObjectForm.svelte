@@ -12,6 +12,7 @@
     type FaceIndex,
   } from "./api";
   import { EXIT, objectType, TELEPORTER } from "./exits";
+  import { formatRoute, goToFile } from "./route";
   import type { MapObject } from "./mapdoc";
   import TileField from "./TileField.svelte";
   import { formatTile, type Locate, type Tile } from "./tilecoord";
@@ -729,7 +730,24 @@
         </span>
       </summary>
       <p class="small">{def.desc}</p>
-      {#if arch}<p class="muted small">Arch defined in {arch.source}.</p>{/if}
+      {#if arch}
+        {@const file = `arch/${arch.source}`}
+        <p class="muted small">
+          Arch defined in
+          <a
+            href={formatRoute({ kind: "file", path: file })}
+            title="Open your copy of the file, or else the file in the viewer"
+            onclick={(e) => {
+              if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0)
+                return;
+              e.preventDefault();
+              void goToFile(file);
+            }}
+          >
+            {arch.source}
+          </a>.
+        </p>
+      {/if}
     </details>
     <div class="type-pick">
       <label for="f-type-page">Type</label>

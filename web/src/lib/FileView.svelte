@@ -31,7 +31,7 @@
     type ObjectView,
   } from "./api";
   import { myPermissions } from "./admin";
-  import { formatRoute, go, goToMap, type Diff } from "./route";
+  import { formatRoute, go, goToFile, type Diff } from "./route";
   import { useShortcuts } from "./shortcuts.svelte";
   import { useCommands } from "./commands.svelte";
   import { typedTile } from "./palette";
@@ -535,7 +535,7 @@
         objectOf={(o) => objectsOf.get(o)}
         ondestination={copyDestination}
         onfollow={(exit) =>
-          goToMap(
+          goToFile(
             exit.path,
             exit.x !== undefined ? { x: exit.x, y: exit.y ?? 0 } : undefined,
           )}
@@ -588,7 +588,7 @@
             {path}
             onshow={(e) => viewer?.inspect({ x: e.x, y: e.y })}
             onfollow={(exit) =>
-              goToMap(
+              goToFile(
                 exit.path,
                 exit.x !== undefined
                   ? { x: exit.x, y: exit.y ?? 0 }

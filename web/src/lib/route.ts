@@ -137,10 +137,10 @@ export function go(r: Route): void {
 }
 
 /**
- * Follows an exit to the map at `path`: to the user's copy of it in the
- * editor when they have one, else to the map in the viewer.
+ * Opens the file at `path`, such as the map an exit leads to: the user's
+ * copy of it in the editor when they have one, else the file in the viewer.
  */
-export async function goToMap(
+export async function goToFile(
   path: string,
   tile?: { x: number; y: number },
 ): Promise<void> {
@@ -150,7 +150,7 @@ export async function goToMap(
       (c) => c.path === path && c.state !== "committed",
     )?.id;
   } catch {
-    // Without the list, the viewer still shows the map.
+    // Without the list, the viewer still shows the file.
   }
   go(
     mine === undefined
