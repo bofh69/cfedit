@@ -64,3 +64,7 @@ CI makes CycloneDX SBOMs of every Rust crate (`cargo cyclonedx`) and of the web 
 node scripts/direct-deps.mjs --check   # what changed
 node scripts/direct-deps.mjs --write   # after checking the credits
 ```
+
+## Security scanning
+
+CodeQL scans the code on every push to `main`, on pull requests and weekly (`.github/workflows/codeql.yml`), and puts what it finds in the repository's Security tab. Test code is left out: the test directories by `paths-ignore`, and the `#[cfg(test)]` modules in the Rust sources by turning that setting off. A new test directory elsewhere has to be added to `paths-ignore`.

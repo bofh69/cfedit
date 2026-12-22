@@ -1,0 +1,45 @@
+name: CodeQL
+
+# Code scanning; its alerts are in the repository's Security tab. This is
+# used instead of GitHub's default setup, which cannot leave out test code:
+# the tests' made-up passwords and keys were reported as hard-coded secrets.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    # Weekly, for queries added since the last push.
+    - cron: "43 5 * * 2"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, javascript-typescript, python, rust]
+    env:
+      # Leaves out the unit tests in the Rust source files (#[cfg(test)]).
+      CODEQL_EXTRACTOR_RUST_OPTION_CARGO_CFG_OVERRIDES: "-test"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+          config: |
+            paths-ignore:
+              - crates/*/tests
+              - web/e2e
+              - web/tests
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: /language:${{ matrix.language }}
