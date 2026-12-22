@@ -57,7 +57,7 @@ impl SoftPasskey {
         );
         let rp_id = pk["rp"]["id"].as_str().unwrap();
         let key = SigningKey::from_slice(&random::<32>()).unwrap();
-        let point = key.verifying_key().to_encoded_point(false);
+        let point = key.verifying_key().to_sec1_point(false);
         let cose = Cbor::Map(BTreeMap::from([
             (Cbor::Integer(1), Cbor::Integer(2)),
             (Cbor::Integer(3), Cbor::Integer(-7)),

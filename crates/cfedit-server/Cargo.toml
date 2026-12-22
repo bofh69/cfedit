@@ -8,7 +8,7 @@ repository.workspace = true
 
 [dependencies]
 anyhow = "1.0.105"
-argon2 = "0.5"
+argon2 = "0.6"
 axum = "0.8.9"
 base64 = "0.23"
 cf-formats = { path = "../cf-formats" }
@@ -43,7 +43,7 @@ workspace = true
 # PEM keys sign the fake provider's tokens in tests/oidc.rs.
 jsonwebtoken = { version = "12.0.0", default-features = false, features = ["rust_crypto", "use_pem"] }
 http-body-util = "0.1.5"
-p256 = { version = "0.13", features = ["ecdsa"] }
+p256 = { version = "0.14", features = ["ecdsa"] }
 serde_cbor_2 = "0.13"
 tower = { version = "0.5.3", features = ["util"] }
 # The fake SMTP server in tests/requests.rs speaks TLS.

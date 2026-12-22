@@ -30,7 +30,7 @@ jobs:
       # Leaves out the unit tests in the Rust source files (#[cfg(test)]).
       CODEQL_EXTRACTOR_RUST_OPTION_CARGO_CFG_OVERRIDES: "-test"
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}

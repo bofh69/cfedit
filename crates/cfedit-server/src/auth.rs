@@ -9,7 +9,7 @@ use crate::access::{self, Access, Permission};
 use crate::api::{ApiError, ApiResult, SharedState};
 use crate::audit;
 use crate::store::BeginWrite;
-use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
+use argon2::password_hash::{PasswordHasher, PasswordVerifier, phc::PasswordHash};
 use axum::{
     Json, Router,
     extract::{FromRequestParts, Query, State},
@@ -234,9 +234,8 @@ pub async fn hash_password(password: &str) -> ApiResult<String> {
     tokio::task::spawn_blocking(move || {
         let mut salt = [0u8; 16];
         getrandom::fill(&mut salt).expect("the system random source works");
-        let salt = SaltString::encode_b64(&salt).expect("16 bytes is a valid salt");
         argon2::Argon2::default()
-            .hash_password(password.as_bytes(), &salt)
+            .hash_password_with_salt(password.as_bytes(), &salt)
             .map(|h| h.to_string())
     })
     .await
@@ -254,9 +253,8 @@ async fn verify_password(password: &str, hash: Option<String>) -> bool {
         let hash = hash.unwrap_or_else(|| {
             DUMMY
                 .get_or_init(|| {
-                    let salt = SaltString::encode_b64(&[7u8; 16]).expect("valid salt");
                     argon2::Argon2::default()
-                        .hash_password(b"no such user", &salt)
+                        .hash_password_with_salt(b"no such user", &[7u8; 16])
                         .expect("hashing works")
                         .to_string()
                 })
@@ -948,10 +946,20 @@ mod tests {
     #[tokio::test]
     async fn passwords_verify() {
         let hash = hash_password("correct horse").await.ok().unwrap();
-        assert!(hash.starts_with("$argon2id$"));
+        assert!(hash.starts_with("$argon2id$v=19$m=19456,t=2,p=1$"));
         assert!(verify_password("correct horse", Some(hash.clone())).await);
         assert!(!verify_password("wrong", Some(hash)).await);
         assert!(!verify_password("anything", None).await);
+    }
+
+    /// Stored passwords must go on working when argon2 is updated: this
+    /// hash was made with argon2 0.5.
+    #[tokio::test]
+    async fn old_hashes_verify() {
+        let hash = "$argon2id$v=19$m=19456,t=2,p=1$YW4gb2xkIHRlc3Qgc2FsdA$\
+                    rnEevUm4GbG/dWzdrHPBb9jZErI2UF1TL8+OcA3iDGs";
+        assert!(verify_password("correct horse", Some(hash.into())).await);
+        assert!(!verify_password("wrong", Some(hash.into())).await);
     }
 
     #[test]
