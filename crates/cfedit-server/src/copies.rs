@@ -772,7 +772,7 @@ async fn move_copy(
     if repo.name != from_repo.name {
         return Err(ApiError::bad_request(format!(
             "a file is moved within {} only",
-            from_repo.mount
+            from_repo.label()
         )));
     }
     let access = user.access(&state).await?;

@@ -177,7 +177,7 @@ async fn all_refs(state: &SharedState) -> ApiResult<Arc<BTreeMap<String, Vec<Dia
             let Some(text) = bytes.and_then(|b| String::from_utf8(b).ok()) else {
                 continue;
             };
-            let path = format!("{}/{rel}", repo.mount);
+            let path = repo.full_path(rel);
             let found = if rel.ends_with(".msg") {
                 include_refs(&path, &text)
             } else if text.starts_with("arch map") {

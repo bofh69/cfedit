@@ -736,7 +736,7 @@ async fn candidates(
     }
     let mut repos: Vec<(usize, &crate::repo::Repository)> =
         state.repositories.iter().enumerate().collect();
-    repos.sort_by(|a, b| a.1.mount.cmp(&b.1.mount));
+    repos.sort_by_key(|a| a.1.label());
     for (k, repo) in repos {
         let head = repo.head().await?;
         let mut files = repo.grep_files(&head, &words).await?;
@@ -788,7 +788,7 @@ pub async fn scan(
     // it removes break, and those it drops do not.
     files.retain(|(place, rel)| match place {
         Place::Repo(k, _) => {
-            let path = format!("{}/{rel}", state.repositories[*k].mount);
+            let path = state.repositories[*k].full_path(rel);
             !own.iter().any(|o| o.path == path)
         }
         Place::Source(_) => true,
@@ -834,13 +834,7 @@ pub async fn scan(
                     i += same;
                     rels.into_iter()
                         .zip(contents)
-                        .map(|(rel, b)| {
-                            (
-                                format!("{}/{rel}", repo.mount),
-                                false,
-                                b.map(|b| decode(&b)),
-                            )
-                        })
+                        .map(|(rel, b)| (repo.full_path(&rel), false, b.map(|b| decode(&b))))
                         .collect()
                 }
                 Place::Source(k) => {

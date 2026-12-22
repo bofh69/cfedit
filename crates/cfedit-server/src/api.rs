@@ -250,14 +250,15 @@ pub fn resolve<'a>(state: &'a AppState, path: &'a str) -> ApiResult<(&'a Reposit
     if is_hidden(path) {
         return Err(ApiError::not_found("not found"));
     }
-    let (mount, rest) = path
-        .split_once('/')
-        .ok_or_else(|| ApiError::not_found("not found"))?;
-    let repo = state
+    let (repo, rest) = state
         .repositories
         .iter()
-        .find(|r| r.mount == mount)
+        .find_map(|r| Some((r, r.relative(path)?)))
         .ok_or_else(|| ApiError::not_found("no such repository"))?;
+    // Nor are the parts of a repository outside its `dirs`.
+    if !repo.shows(rest) {
+        return Err(ApiError::not_found("not found"));
+    }
     Ok((repo, rest))
 }
 
@@ -278,7 +279,9 @@ impl CommitQuery {
 #[derive(Serialize)]
 struct RepositoryInfo {
     name: String,
+    /// Empty for a repository that shows only `dirs`.
     mount: String,
+    dirs: Vec<String>,
 }
 
 async fn repositories(
@@ -292,6 +295,7 @@ async fn repositories(
             .map(|r| RepositoryInfo {
                 name: r.name.clone(),
                 mount: r.mount.clone(),
+                dirs: r.dirs.clone(),
             })
             .collect(),
     )
@@ -340,7 +344,7 @@ async fn files(
     let mut truncated = false;
     for repo in &state.repositories {
         for rel in repo.list_files().await? {
-            let path = format!("{}/{rel}", repo.mount);
+            let path = repo.full_path(&rel);
             if !path.starts_with(&prefix)
                 || !path.to_lowercase().contains(&needle)
                 || !access.can(&path, Permission::Read)

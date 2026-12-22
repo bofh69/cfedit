@@ -257,7 +257,14 @@ pub struct RepositoryConfig {
     /// Path to the working clone.
     pub path: PathBuf,
     /// Where the repository appears in cfedit's file tree, e.g. `maps`.
-    pub mount: String,
+    /// Leave it out and give `dirs` to show only some directories.
+    pub mount: Option<String>,
+    /// Instead of `mount`: the repository's top-level directories cfedit
+    /// shows, each at its own name, e.g. `["lib", "doc"]` for
+    /// crossfire-server (`lib/config/motd`). The rest of the repository is
+    /// neither listed nor served.
+    #[serde(default)]
+    pub dirs: Vec<String>,
     /// Whether this repository holds the arch definitions and images used
     /// to draw maps (crossfire-arch). At most one repository may set it.
     #[serde(default)]
@@ -370,12 +377,31 @@ impl Config {
                 r.name
             );
             anyhow::ensure!(
-                crate::paths::valid_path(&r.mount) && !r.mount.contains('/'),
-                "repository {}: mount must be a single path segment",
+                r.mount.is_some() != !r.dirs.is_empty(),
+                "repository {}: give either mount or dirs",
                 r.name
             );
+            for top in r.mount.iter().chain(&r.dirs) {
+                anyhow::ensure!(
+                    crate::paths::valid_path(top)
+                        && !top.contains('/')
+                        && !crate::paths::is_hidden(top),
+                    "repository {}: {top:?} must be a single path segment",
+                    r.name
+                );
+            }
         }
+        // Every top-level name belongs to one repository or scan source.
         let mut names = std::collections::HashSet::new();
+        for r in &config.repositories {
+            for top in r.mount.iter().chain(&r.dirs) {
+                anyhow::ensure!(
+                    names.insert(top),
+                    "repository {}: {top} is already taken by another repository",
+                    r.name
+                );
+            }
+        }
         for s in &config.scan_sources {
             anyhow::ensure!(
                 crate::paths::valid_path(&s.name) && !s.name.contains('/'),
@@ -383,7 +409,7 @@ impl Config {
                 s.name
             );
             anyhow::ensure!(
-                names.insert(&s.name) && !config.repositories.iter().any(|r| r.mount == s.name),
+                names.insert(&s.name),
                 "scan_source {}: the name is taken (by another source or a mount)",
                 s.name
             );
@@ -543,6 +569,32 @@ mod tests {
         }
         let twice = format!("{repo}{}{}", source("l"), source("l"));
         assert!(Config::from_toml_with_env(&twice, &env).is_err());
+    }
+
+    #[test]
+    fn repositories_show_a_mount_or_dirs() {
+        let repo = |extra: &str| format!("[[repository]]\nname = \"r\"\npath = \"/x\"\n{extra}");
+        let maps = repo("mount = \"maps\"\n");
+        let server = Config::from_toml_with_env(
+            &format!("{maps}{}", repo("dirs = [\"lib\", \"doc\"]\n")),
+            &env,
+        )
+        .unwrap();
+        assert_eq!(server.repositories[1].dirs, ["lib", "doc"]);
+        for bad in [
+            repo(""),
+            repo("mount = \"m\"\ndirs = [\"lib\"]\n"),
+            repo("dirs = [\"lib/config\"]\n"),
+            repo("dirs = [\".git\"]\n"),
+            format!("{maps}{}", repo("dirs = [\"lib\", \"maps\"]\n")),
+            format!(
+                "{}{}",
+                repo("dirs = [\"lib\"]\n"),
+                repo("mount = \"lib\"\n")
+            ),
+        ] {
+            assert!(Config::from_toml_with_env(&bad, &env).is_err(), "{bad}");
+        }
     }
 
     #[test]

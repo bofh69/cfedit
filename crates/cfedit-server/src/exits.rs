@@ -209,7 +209,7 @@ async fn maps_naming(
             .grep_files(&head, &[&base])
             .await?
             .into_iter()
-            .filter(|rel| access.can(&format!("{}/{rel}", repo.mount), Permission::Read))
+            .filter(|rel| access.can(&repo.full_path(rel), Permission::Read))
             .collect();
         let contents = repo.read_many(&head, &wanted).await?;
         for (rel, bytes) in wanted.iter().zip(contents) {
@@ -217,7 +217,7 @@ async fn maps_naming(
                 continue;
             };
             if text.starts_with("arch map") {
-                out.push((format!("{}/{rel}", repo.mount), text));
+                out.push((repo.full_path(rel), text));
             }
         }
     }

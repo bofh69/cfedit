@@ -43,7 +43,12 @@ pub struct Repository {
     /// Serialises updates and commits, and remembers when the last update and remembers when the last one finished.
     update_lock: std::sync::Arc<tokio::sync::Mutex<Option<std::time::Instant>>>,
     fetches: std::sync::Arc<FetchCounters>,
+    /// Where the repository appears in the file tree, or empty when it
+    /// shows only `dirs`.
     pub mount: String,
+    /// The top-level directories shown at their own names (instead of a
+    /// mount); empty for a mounted repository, which shows everything.
+    pub dirs: Vec<String>,
     pub path: PathBuf,
 }
 
@@ -161,7 +166,8 @@ impl From<RepositoryConfig> for Repository {
             identity: Identity::default(),
             update_lock: Default::default(),
             fetches: Default::default(),
-            mount: c.mount,
+            mount: c.mount.unwrap_or_default(),
+            dirs: c.dirs,
             path: c.path,
         }
     }
@@ -200,6 +206,56 @@ pub async fn grep_dir(dir: &std::path::Path, words: &[&str]) -> Result<Vec<Strin
 }
 
 impl Repository {
+    /// Where a path relative to the repository appears in cfedit's tree.
+    pub fn full_path(&self, rel: &str) -> String {
+        if self.dirs.is_empty() {
+            format!("{}/{rel}", self.mount)
+        } else {
+            rel.to_string()
+        }
+    }
+
+    /// The path inside the repository of a cfedit path, if it is one of
+    /// this repository's (shown or not).
+    pub fn relative<'a>(&self, path: &'a str) -> Option<&'a str> {
+        let (top, rest) = path.split_once('/')?;
+        if self.dirs.is_empty() {
+            (top == self.mount).then_some(rest)
+        } else {
+            self.dirs.iter().any(|d| d == top).then_some(path)
+        }
+    }
+
+    /// The repository's name in messages: its mount, or its directories.
+    pub fn label(&self) -> String {
+        if self.dirs.is_empty() {
+            self.mount.clone()
+        } else {
+            self.dirs.join(", ")
+        }
+    }
+
+    /// Whether a path relative to the repository is shown to clients: not
+    /// a dot file, and inside one of `dirs` if the repository has them.
+    pub fn shows(&self, rel: &str) -> bool {
+        !crate::paths::is_hidden(rel)
+            && (self.dirs.is_empty()
+                || rel
+                    .split_once('/')
+                    .is_some_and(|(top, _)| self.dirs.iter().any(|d| d == top)))
+    }
+
+    /// `--` and the shown directories, to limit a git command to them.
+    fn pathspec(&self) -> Vec<&str> {
+        if self.dirs.is_empty() {
+            Vec::new()
+        } else {
+            std::iter::once("--")
+                .chain(self.dirs.iter().map(String::as_str))
+                .collect()
+        }
+    }
+
     pub fn fetch_stats(&self) -> FetchStats {
         FetchStats {
             ok: self.fetches.ok.load(Ordering::Relaxed),
@@ -664,25 +720,27 @@ impl Repository {
         Ok(result)
     }
 
-    /// All files at `commit`, as paths relative to the repository. Dot files
-    /// and files in dot directories are left out.
+    /// All files at `commit`, as paths relative to the repository. Dot files,
+    /// files in dot directories and files outside `dirs` are left out.
     pub async fn list_tree(&self, commit: &str) -> Result<Vec<String>, GitError> {
-        let out = self
-            .git(&["ls-tree", "-r", "-z", "--name-only", commit])
-            .await?;
+        let mut args = vec!["ls-tree", "-r", "-z", "--name-only", commit];
+        args.extend(self.pathspec());
+        let out = self.git(&args).await?;
         Ok(out
             .split(|b| *b == 0)
             .filter(|s| !s.is_empty())
             .map(|s| String::from_utf8_lossy(s).into_owned())
-            .filter(|p| !crate::paths::is_hidden(p))
+            .filter(|p| self.shows(p))
             .collect())
     }
 
     /// The regular files at `commit` with their blob ids and sizes, as
-    /// (path relative to the repository, blob id, size). Dot files,
+    /// (path relative to the repository, blob id, size). What is not shown,
     /// symbolic links and submodules are left out.
     pub async fn list_blobs(&self, commit: &str) -> Result<Vec<(String, String, u64)>, GitError> {
-        let out = self.git(&["ls-tree", "-r", "-z", "-l", commit]).await?;
+        let mut args = vec!["ls-tree", "-r", "-z", "-l", commit];
+        args.extend(self.pathspec());
+        let out = self.git(&args).await?;
         Ok(out
             .split(|b| *b == 0)
             .filter(|s| !s.is_empty())
@@ -691,7 +749,7 @@ impl Repository {
                 let (meta, path) = entry.split_once('\t')?;
                 let mut f = meta.split_whitespace();
                 let (mode, kind, oid, size) = (f.next()?, f.next()?, f.next()?, f.next()?);
-                (kind == "blob" && mode.starts_with("100") && !crate::paths::is_hidden(path))
+                (kind == "blob" && mode.starts_with("100") && self.shows(path))
                     .then(|| Some((path.to_string(), oid.to_string(), size.parse().ok()?)))
                     .flatten()
             })
@@ -707,7 +765,7 @@ impl Repository {
     }
 
     /// Text files at `commit` that contain any of `words` (fixed strings),
-    /// as paths relative to the repository. Dot files are left out.
+    /// as paths relative to the repository. What is not shown is left out.
     pub async fn grep_files(&self, commit: &str, words: &[&str]) -> Result<Vec<String>, GitError> {
         let mut args = vec!["grep", "-l", "-z", "-I", "-F"];
         for w in words {
@@ -715,6 +773,7 @@ impl Repository {
             args.push(w);
         }
         args.push(commit);
+        args.extend(self.pathspec());
         let run = git_command().arg("-C").arg(&self.path).args(&args).output();
         let out = tokio::time::timeout(GIT_TIMEOUT, run)
             .await
@@ -736,7 +795,7 @@ impl Repository {
             .filter(|s| !s.is_empty())
             .map(|s| String::from_utf8_lossy(s).into_owned())
             .map(|p| p.strip_prefix(&prefix).map(str::to_string).unwrap_or(p))
-            .filter(|p| !crate::paths::is_hidden(p))
+            .filter(|p| self.shows(p))
             .collect())
     }
 

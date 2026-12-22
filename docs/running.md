@@ -14,7 +14,7 @@ scripts/run-local.sh --dev
 
 Runs the server plus Vite's dev server on http://127.0.0.1:5173/, which reloads the client on every change. Ctrl-C stops both.
 
-Other options: `--clone` clones missing map/arch repositories, `CF_MAPS_DIR` and `CF_ARCH_DIR` point at clones elsewhere, `PORT` changes the server port, and `RELEASE=1` builds the server in release mode. With `MULTI_USER=1`, setting `GITLAB_CLIENT_ID` (and `GITLAB_CLIENT_SECRET`, `GITLAB_URL` for another GitLab than gitlab.com) adds “Sign in with GitLab”; the script prints the redirect URI to give the GitLab application. See `scripts/run-local.sh --help`.
+Other options: `--clone` clones missing map/arch repositories, `CF_MAPS_DIR` and `CF_ARCH_DIR` point at clones elsewhere, a crossfire-server clone at `../crossfire-server` (or `CF_SERVER_DIR`) adds its `lib/` and `doc/`, `PORT` changes the server port, and `RELEASE=1` builds the server in release mode. With `MULTI_USER=1`, setting `GITLAB_CLIENT_ID` (and `GITLAB_CLIENT_SECRET`, `GITLAB_URL` for another GitLab than gitlab.com) adds “Sign in with GitLab”; the script prints the redirect URI to give the GitLab application. See `scripts/run-local.sh --help`.
 
 To run it by hand instead, copy `cfedit.example.toml` to `cfedit.toml`, set the repository paths, build the client with `npm ci && npm run build` in `web/`, and run `cargo run -p cfedit-server -- cfedit.toml`.
 

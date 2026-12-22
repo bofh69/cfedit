@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds cfedit and starts it against local clones of crossfire-maps and
-# crossfire-arch, for local testing.
+# crossfire-arch (and crossfire-server's lib/ and doc/, when there is a
+# clone of it), for local testing.
 #
 #   scripts/run-local.sh           build the web client and server, then
 #                                  serve everything on one port
@@ -11,6 +12,8 @@
 # Environment:
 #   CF_MAPS_DIR   crossfire-maps clone (default: ../crossfire-maps)
 #   CF_ARCH_DIR   crossfire-arch clone (default: ../crossfire-arch)
+#   CF_SERVER_DIR crossfire-server clone (default: ../crossfire-server);
+#                 left out when there is none
 #   PORT          server port (default: 8080); --dev serves the client on 5173
 #   RELEASE=1     build the server in release mode
 #   MULTI_USER=1  run with accounts instead of single-user mode; the first
@@ -55,6 +58,7 @@ done
 
 maps="${CF_MAPS_DIR:-$root/../crossfire-maps}"
 arch="${CF_ARCH_DIR:-$root/../crossfire-arch}"
+cfserver="${CF_SERVER_DIR:-$root/../crossfire-server}"
 port="${PORT:-8080}"
 
 for tool in git cargo npm; do
@@ -80,6 +84,11 @@ check_repo "$maps" crossfire-maps CF_MAPS_DIR
 check_repo "$arch" crossfire-arch CF_ARCH_DIR
 maps="$(cd "$maps" && pwd)"
 arch="$(cd "$arch" && pwd)"
+if [[ -d "$cfserver/.git" ]]; then
+    cfserver="$(cd "$cfserver" && pwd)"
+else
+    cfserver=""
+fi
 
 echo "==> Installing web client dependencies"
 if [[ ! -d web/node_modules || web/package-lock.json -nt web/node_modules/.package-lock.json ]]; then
@@ -159,6 +168,13 @@ toml() {
     echo "path = $(toml "$arch")"
     echo 'mount = "arch"'
     echo "arches = true"
+    if [[ -n "$cfserver" ]]; then
+        echo
+        echo "[[repository]]"
+        echo 'name = "crossfire-server"'
+        echo "path = $(toml "$cfserver")"
+        echo 'dirs = ["lib", "doc"]'
+    fi
     if [[ $gitlab == 1 ]]; then
         echo
         echo "[[oidc]]"

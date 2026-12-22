@@ -30,6 +30,14 @@ arches = true
 fetch_interval = 900
 # webhook_secret_env = "CFEDIT_ARCH_WEBHOOK_SECRET"
 
+# Only lib/ and doc/ of crossfire-server: its text files, at lib/… and doc/….
+[[repository]]
+name = "crossfire-server"
+path = "/srv/cfedit/repos/crossfire-server"
+dirs = ["lib", "doc"]
+fetch_interval = 900
+# webhook_secret_env = "CFEDIT_SERVER_WEBHOOK_SECRET"
+
 [[oidc]]
 id = "github"
 name = "GitHub"

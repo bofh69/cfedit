@@ -442,7 +442,7 @@ async fn all_refs(state: &SharedState) -> ApiResult<Arc<BTreeMap<String, Vec<Que
             let Some(text) = bytes.and_then(|b| String::from_utf8(b).ok()) else {
                 continue;
             };
-            let path = format!("{}/{rel}", repo.mount);
+            let path = repo.full_path(rel);
             let found = if rel.ends_with(".quests") {
                 quest_file_refs(&path, &text)
             } else if rel.ends_with(".msg") {
@@ -511,7 +511,7 @@ async fn all_quests(state: &SharedState) -> ApiResult<Arc<BTreeMap<String, Quest
             let Some(text) = bytes.and_then(|b| String::from_utf8(b).ok()) else {
                 continue;
             };
-            let path = format!("{}/{rel}", repo.mount);
+            let path = repo.full_path(rel);
             for (name, q) in parse_quests(&path, &text) {
                 quests.insert(name, q);
             }

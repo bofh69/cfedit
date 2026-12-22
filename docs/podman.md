@@ -36,7 +36,7 @@ What goes where, in the home of the service user (`~`):
    install -m 0600 deploy/cfedit.env.example ~/cfedit/cfedit.env
    $EDITOR ~/cfedit/config/cfedit.toml   # public_url, client_id
    $EDITOR ~/cfedit/cfedit.env           # the client secret
-   for r in crossfire-maps crossfire-arch; do
+   for r in crossfire-maps crossfire-arch crossfire-server; do
        git clone https://github.com/bofh69/$r ~/cfedit/repos/$r
    done
    ```

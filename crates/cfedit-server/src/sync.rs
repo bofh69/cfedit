@@ -524,7 +524,7 @@ async fn current(
     for (i, (repo, commit)) in state.repositories.iter().zip(&inputs.commits).enumerate() {
         for (rel, id, size) in blob_list(state, i, commit).await?.iter() {
             long |= id.len() == 64;
-            let path = format!("{}/{rel}", repo.mount);
+            let path = repo.full_path(rel);
             if wanted(&path) {
                 files.insert(
                     path.clone(),

@@ -330,3 +330,43 @@ async fn exits_into_a_map() {
     let (status, _) = get(&app, "/api/v1/exits-into/maps/../x").await;
     assert!(status == StatusCode::BAD_REQUEST || status == StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn a_repository_with_dirs_shows_only_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let repo = &dir.path().join("server");
+    for d in ["lib/config", "doc", "server"] {
+        std::fs::create_dir_all(repo.join(d)).unwrap();
+    }
+    std::fs::write(repo.join("lib/config/motd"), "Hello\n").unwrap();
+    std::fs::write(repo.join("doc/commands.txt"), "say\n").unwrap();
+    std::fs::write(repo.join("server/main.c"), "int main;\n").unwrap();
+    std::fs::write(repo.join("README.rst"), "crossfire\n").unwrap();
+    std::fs::write(repo.join("libxyz"), "not lib\n").unwrap();
+    git(repo, &["init", "-q"]);
+    git(repo, &["add", "."]);
+    git(repo, &["commit", "-q", "-m", "Add server"]);
+    let config = Config::from_toml(&format!(
+        "single_user = true\ndata_dir = {:?}\n[[repository]]\nname = \"crossfire-server\"\npath = {:?}\ndirs = [\"lib\", \"doc\"]\n",
+        dir.path().join("data").display().to_string(),
+        repo.display().to_string()
+    ))
+    .unwrap();
+    let app = cfedit_server::app(&config).await.unwrap();
+
+    let (_, body) = get(&app, "/api/v1/files").await;
+    let files: serde_json::Value = serde_json::from_str(&body).unwrap();
+    let paths: Vec<&str> = files["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["path"].as_str().unwrap())
+        .collect();
+    assert_eq!(paths, ["doc/commands.txt", "lib/config/motd"]);
+    let (status, body) = get(&app, "/api/v1/content/lib/config/motd").await;
+    assert_eq!((status, body.as_str()), (StatusCode::OK, "Hello\n"));
+    for hidden in ["server/main.c", "README.rst", "libxyz"] {
+        let (status, _) = get(&app, &format!("/api/v1/content/{hidden}")).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{hidden}");
+    }
+}

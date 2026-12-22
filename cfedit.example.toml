@@ -57,6 +57,15 @@ path = "/srv/cfedit/crossfire-arch"
 mount = "arch"
 arches = true
 
+# The server's own text files (lib/config/motd, lib/help/…, doc/…) come
+# from crossfire-server. `dirs` instead of `mount` shows only those
+# top-level directories of it, at their own names; its sources, build
+# files and the rest are neither listed nor served.
+[[repository]]
+name = "crossfire-server"
+path = "/srv/cfedit/crossfire-server"
+dirs = ["lib", "doc"]
+
 # Extra directories the arch impact check reads for uses of arches,
 # treasure lists and faces, beside the repositories: a game server's
 # overlay maps, say. They are never written, and their files are listed by

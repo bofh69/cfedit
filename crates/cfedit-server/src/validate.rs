@@ -112,15 +112,17 @@ pub async fn names_for(state: &AppState, owner: i64, copy: i64, path: &str) -> R
         .iter()
         .find(|r| r.arches)
         .map_or_else(|| "arch".to_string(), |r| r.mount.clone());
-    let mount = path.split('/').next().unwrap_or_default();
     let mut maps = None;
     if path.ends_with(".arc") || path.ends_with(".png") || path.ends_with(".face") {
         // Not a map: no exits to look up.
-    } else if let Some(repo) = state.repositories.iter().find(|r| r.mount == mount)
+    } else if let Some(repo) = state
+        .repositories
+        .iter()
+        .find(|r| r.relative(path).is_some())
         && let Ok(head) = repo.head().await
         && let Ok(files) = repo.list_tree(&head).await
     {
-        maps = Some(files.into_iter().map(|f| format!("{mount}/{f}")).collect());
+        maps = Some(files.iter().map(|f| repo.full_path(f)).collect());
     }
     let mut own = Own::default();
     let rows: Vec<(String, String)> = sqlx::query_as(

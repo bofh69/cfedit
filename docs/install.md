@@ -14,14 +14,14 @@ What goes where, and who may write it:
 | `/etc/cfedit/cfedit.env`             | root:cfedit, 0640     | the secrets, as environment variables                                 |
 | `/srv/cfedit`                        | cfedit, 0750          | the service user's home: its git clones (`repos/`) and data (`data/`) |
 
-1. A system user with no login shell, whose home holds its own clones of the map and arch repositories and its data. The clones are the service's own: it fetches into them.
+1. A system user with no login shell, whose home holds its own clones of the map, arch and server repositories and its data (of crossfire-server, cfedit shows only `lib/` and `doc/`). The clones are the service's own: it fetches into them.
 
    ```bash
    sudo useradd --system --home-dir /srv/cfedit --create-home --shell /usr/sbin/nologin cfedit
    sudo chmod 0750 /srv/cfedit
    sudo -u cfedit mkdir -m 0750 /srv/cfedit/repos /srv/cfedit/data
    # Copy existing clones, then track master of the GitHub forks.
-   for r in crossfire-maps crossfire-arch; do
+   for r in crossfire-maps crossfire-arch crossfire-server; do
        # From a clone of yours (cfedit must be able to read it), or clone the URL instead.
        safe="-c safe.directory=$HOME/src/$r/.git -c safe.directory=$HOME/src/$r"   # it is not cfedit's
        sudo -u cfedit git $safe clone --no-hardlinks --upload-pack "git $safe upload-pack" "$HOME/src/$r" /srv/cfedit/repos/$r

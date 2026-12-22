@@ -29,6 +29,14 @@ arches = true
 fetch_interval = 900
 # webhook_secret_env = "CFEDIT_ARCH_WEBHOOK_SECRET"
 
+# Only lib/ and doc/ of crossfire-server: its text files, at lib/… and doc/….
+[[repository]]
+name = "crossfire-server"
+path = "/srv/cfedit/repos/crossfire-server"
+dirs = ["lib", "doc"]
+fetch_interval = 900
+# webhook_secret_env = "CFEDIT_SERVER_WEBHOOK_SECRET"
+
 # Sign-in with GitHub. The OAuth app's callback URL is
 # <public_url>/api/v1/auth/oidc/github/callback. "create" lets anyone with
 # a GitHub account make a cfedit account, with the rights of `everyone`.
