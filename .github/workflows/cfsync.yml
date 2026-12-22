@@ -50,23 +50,24 @@ jobs:
           name: cfsync-${{ matrix.target }}
           path: dist/*
 
+  # Built on Linux with cargo-zigbuild, whose image has the macOS SDK (for
+  # the Security framework rustls uses): GitHub's macOS runners are often
+  # not to be had, and a job waiting for one fails the release. Zig signs
+  # the arm64 half ad hoc, as macOS requires. No tests run on macOS.
   macos:
     name: macOS (universal)
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
+    container: ghcr.io/rust-cross/cargo-zigbuild:0.25.1
     steps:
       - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin, x86_64-apple-darwin
-      - run: cargo test -p cfsync --lib
       - run: |
-          cargo build --release --locked -p cfsync --target aarch64-apple-darwin
-          cargo build --release --locked -p cfsync --target x86_64-apple-darwin
+          rustup toolchain install stable --profile minimal \
+            --target aarch64-apple-darwin,x86_64-apple-darwin
+          rustup default stable
+      - run: |
+          cargo zigbuild --release --locked -p cfsync --target universal2-apple-darwin
           mkdir dist
-          lipo -create -output dist/cfsync-universal-apple-darwin \
-            target/aarch64-apple-darwin/release/cfsync \
-            target/x86_64-apple-darwin/release/cfsync
-          lipo -info dist/cfsync-universal-apple-darwin
+          cp target/universal2-apple-darwin/release/cfsync dist/cfsync-universal-apple-darwin
       - uses: actions/upload-artifact@v7
         with:
           name: cfsync-universal-apple-darwin
