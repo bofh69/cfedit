@@ -28,7 +28,7 @@ jobs:
           - { target: x86_64-pc-windows-msvc, os: windows-latest }
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
@@ -45,7 +45,7 @@ jobs:
           mkdir dist
           ext=""; [ "${{ runner.os }}" = Windows ] && ext=.exe
           cp "target/${{ matrix.target }}/release/cfsync$ext" "dist/cfsync-${{ matrix.target }}$ext"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: cfsync-${{ matrix.target }}
           path: dist/*
@@ -54,7 +54,7 @@ jobs:
     name: macOS (universal)
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-darwin, x86_64-apple-darwin
@@ -67,7 +67,7 @@ jobs:
             target/aarch64-apple-darwin/release/cfsync \
             target/x86_64-apple-darwin/release/cfsync
           lipo -info dist/cfsync-universal-apple-darwin
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: cfsync-universal-apple-darwin
           path: dist/*
@@ -82,7 +82,7 @@ jobs:
         target: [x86_64-unknown-freebsd]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: taiki-e/install-action@v2
         with:
@@ -91,7 +91,7 @@ jobs:
       - run: |
           mkdir dist
           cp target/${{ matrix.target }}/release/cfsync dist/cfsync-${{ matrix.target }}
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: cfsync-${{ matrix.target }}
           path: dist/*
@@ -102,7 +102,7 @@ jobs:
     name: x86_64-unknown-openbsd
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: vmactions/openbsd-vm@v1
         with:
           usesh: true
@@ -111,7 +111,7 @@ jobs:
             cargo build --release --locked -p cfsync
             mkdir dist
             cp target/release/cfsync dist/cfsync-x86_64-unknown-openbsd
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: cfsync-x86_64-unknown-openbsd
           path: dist/*
@@ -122,7 +122,7 @@ jobs:
     name: x86_64-unknown-netbsd
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: vmactions/netbsd-vm@v1
         with:
           usesh: true
@@ -131,7 +131,7 @@ jobs:
             cargo build --release --locked -p cfsync
             mkdir dist
             cp target/release/cfsync dist/cfsync-x86_64-unknown-netbsd
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: cfsync-x86_64-unknown-netbsd
           path: dist/*
@@ -144,8 +144,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v5
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
