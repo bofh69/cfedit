@@ -32,7 +32,9 @@ jobs:
     steps:
       - name: Set up the deploy key
         env:
-          KEY: ${{ secrets[matrix.secret] }}
+          # Each secret by name: secrets[matrix.secret] would hand the runner
+          # every secret of the repository.
+          KEY: ${{ matrix.repo == 'maps' && secrets.SYNC_KEY_MAPS || matrix.repo == 'arch' && secrets.SYNC_KEY_ARCH || '' }}
         run: |
           if [ -z "$KEY" ]; then
             echo "::error::secret ${{ matrix.secret }} is not set"

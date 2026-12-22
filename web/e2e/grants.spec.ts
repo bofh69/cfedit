@@ -81,7 +81,9 @@ function grantRow(admin: Page, userName: string, pattern: string) {
     .getByRole("row")
     .filter({
       has: admin.locator("code", {
-        hasText: new RegExp(`^${pattern.replace(/[*]/g, "\\*")}$`),
+        hasText: new RegExp(
+          `^${pattern.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`,
+        ),
       }),
     })
     .filter({ hasText: userName });

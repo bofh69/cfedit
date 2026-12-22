@@ -2,6 +2,7 @@
 // e2e/server.mjs): its address, an administrator's API session, invited
 // users, and a virtual passkey authenticator in Chromium.
 
+import { randomInt } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -75,7 +76,7 @@ export async function signInAsAdmin(page: Page) {
 
 /** Invites a new user; returns their name, id and setup token. */
 export async function invite(admin: Api, prefix: string) {
-  const name = `${prefix}-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6)}`;
+  const name = `${prefix}-${Date.now().toString(36)}-${randomInt(1e6)}`;
   const res = await admin.send("POST", "/api/v1/users", { name });
   expect(res.status(), await res.text()).toBe(201);
   const body = (await res.json()) as {
