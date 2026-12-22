@@ -34,7 +34,7 @@ and open http://127.0.0.1:8080/. See [Running cfedit](docs/running.md) for the o
 - [Keeping the GitHub forks in step](docs/forks.md): the workflow that copies SourceForge to the forks, and its deploy keys.
 - [API](docs/api.md): the HTTP API.
 - [Development](docs/development.md): the object type schema, tests, dependencies and SBOMs.
-- [DESIGN.md](DESIGN.md): the design. [TODO.md](TODO.md): what is left to do.
+- [DESIGN.md](DESIGN.md): the design.
 
 ## License
 
