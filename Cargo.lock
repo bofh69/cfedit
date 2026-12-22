@@ -430,7 +430,7 @@ dependencies = [
  "anyhow",
  "argon2 0.5.3",
  "axum",
- "base64 0.22.1",
+ "base64 0.23.1",
  "cf-formats",
  "flate2",
  "getrandom 0.4.3",

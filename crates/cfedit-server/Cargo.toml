@@ -10,7 +10,7 @@ repository.workspace = true
 anyhow = "1.0.105"
 argon2 = "0.5"
 axum = "0.8.9"
-base64 = "0.22"
+base64 = "0.23"
 cf-formats = { path = "../cf-formats" }
 getrandom = "0.4"
 hmac = "0.13.0"
