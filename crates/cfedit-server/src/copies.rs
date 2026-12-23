@@ -873,10 +873,10 @@ async fn rebase(
     let merged = if base == theirs {
         ours.clone()
     } else if ours.starts_with(b"arch map") {
-        // Maps merge object by object (see cf_formats::merge_maps).
+        // Maps merge tile by tile (see cf_formats::merge_maps).
         let text = |b: &[u8]| crate::api::utf8_text(b.to_vec());
         let (b, o, t) = (text(&base)?, text(&ours)?, text(&theirs)?);
-        let outcome = cf_formats::merge_maps(&b, &o, &t).map_err(|e| {
+        let outcome = cf_formats::merge_maps(&b, &o, &t, cf_formats::Sides::COPY).map_err(|e| {
             ApiError::new(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 format!("cannot merge: {e}; fix the copy in the Text tab first"),

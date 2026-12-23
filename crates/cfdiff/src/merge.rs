@@ -1,6 +1,7 @@
 //! Git's merge driver: git's own line by line merge and, where that has
 //! conflicts, a merge of maps tile by tile.
 
+use cf_formats::Sides;
 use std::ffi::OsString;
 use std::process::{Command, ExitCode, Stdio};
 
@@ -59,7 +60,7 @@ fn merge(args: &[OsString]) -> Result<bool, String> {
         write(&lines)?;
         return Ok(true);
     }
-    let conflicts = match cf_formats::merge_maps_by_tile(base, ours, theirs) {
+    let conflicts = match cf_formats::merge_maps(base, ours, theirs, Sides::GIT) {
         Ok(m) if m.conflicts.is_empty() && map_text(m.text.as_bytes()).is_some() => {
             write(m.text.as_bytes())?;
             return Ok(true);

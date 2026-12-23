@@ -23,7 +23,7 @@ mod text;
 pub mod treasure;
 mod view;
 
-pub use merge::{MergeOutcome, merge_maps, merge_maps_by_tile};
+pub use merge::{MergeOutcome, Sides, merge_maps};
 pub use parse::{ParseError, parse, parse_as};
 pub use view::{MapView, ObjectView, map_view};
 

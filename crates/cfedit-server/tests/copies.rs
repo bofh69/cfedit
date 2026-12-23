@@ -88,7 +88,34 @@ async fn objects_added_on_both_sides_are_kept() {
     let text = get(&app, &format!("/api/v1/copies/{id}/content"))
         .await
         .body;
-    assert_eq!(text, format!("{MAP}arch chest\nx 1\nend\narch wall\nend\n"));
+    // The wall goes with the rest of its tile.
+    assert_eq!(text, format!("{MAP}arch wall\nend\narch chest\nx 1\nend\n"));
+}
+
+#[tokio::test]
+async fn stacks_and_comments_changed_in_git_are_kept() {
+    let (dir, app, _) = setup().await;
+    let repo = dir.path().join("repo");
+    let base = format!("{MAP}arch orc\nhp 5\nend\n");
+    commit_file(&repo, "test/small", &base, "Add an orc");
+    let r = post_json(&app, "/api/v1/copies", json!({ "path": "maps/test/small" })).await;
+    let id = r.json()["id"].as_i64().unwrap();
+    assert_eq!(
+        save(&app, id, Some("1"), &base.replace("hp 5", "hp 7"))
+            .await
+            .status,
+        StatusCode::CREATED
+    );
+    // A new floor under the orc we changed, and a comment.
+    let theirs = base.replace("arch grass\nend\n", "arch sand\nend\n# mean\n");
+    commit_file(&repo, "test/small", &theirs, "New floor");
+
+    let r = post_json(&app, &format!("/api/v1/copies/{id}/rebase"), json!({})).await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.body);
+    let text = get(&app, &format!("/api/v1/copies/{id}/content"))
+        .await
+        .body;
+    assert_eq!(text, theirs.replace("hp 5", "hp 7"));
 }
 
 #[tokio::test]
@@ -116,7 +143,7 @@ async fn conflicting_changes_change_nothing() {
         r.json()["details"][0]
             .as_str()
             .unwrap()
-            .contains("map at 0,0")
+            .contains("the map header was changed both in git and by you")
     );
     assert_eq!(
         get(&app, &format!("/api/v1/copies/{id}/content"))

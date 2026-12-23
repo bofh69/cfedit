@@ -105,7 +105,7 @@ echo '* merge=crossfire' >> .git/info/attributes
 
 - When the lines merge without a conflict, that is the result, as without the driver.
 - Otherwise a tile that only one side changed is taken from that side, with the order of its stack. On a tile that both changed, objects added on either side are kept (theirs on top), and an object changed on both sides is merged attribute by attribute.
-- What cannot be decided stays a conflict, with git's usual markers in the whole file, and a line for each reason, such as `cfdiff: scorn/taverns/inn: orc at 1,1 was changed on both sides`. That is so when both sides changed the same attribute, replaced the same object or restacked the same tile; when one changed what the other removed; when both changed an object and either changed its text or inventory; and when theirs changed comments between objects.
+- What cannot be decided stays a conflict, with git's usual markers in the whole file, and a line for each reason, such as `cfdiff: scorn/taverns/inn: orc at 1,1 was changed on both sides`. That is so when both sides changed the same attribute, replaced the same object or restacked the same tile; when one changed what the other removed; when both changed an object and either changed its text or inventory; and when both changed comments between objects.
 - Arch files and all others are merged line by line only.
 - `git merge -Xours` and `-Xtheirs` do not reach it, as git does not pass them on.
 

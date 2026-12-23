@@ -2,13 +2,17 @@
 //!
 //! A line-based merge treats edits on neighbouring lines as conflicts, and
 //! objects added on both sides at the end of a file get interleaved. Here
-//! objects are matched by arch name, position and their order among objects
-//! with that name and position:
-//! - objects added on either side are kept (ours in place, theirs at the end);
-//! - an object changed or removed on one side only takes that change;
-//! - an object changed on both sides is merged attribute by attribute,
-//!   if neither side changed its inventory or message;
-//! - anything else is a conflict, and the caller should not use the result.
+//! maps are merged tile by tile:
+//! - a tile that one side changed is taken from that side as it is, with
+//!   the order of its stack;
+//! - on a tile that both changed, objects are matched by arch name and
+//!   their order among those with that name. Objects added on either side
+//!   are kept, an object changed or removed on one side only takes that
+//!   change, and one changed on both sides is merged attribute by
+//!   attribute, if neither side changed its inventory or message;
+//! - it is a conflict when both sides restacked a tile or replaced the same
+//!   object, when it is not clear which object is which, and for anything
+//!   else. The caller should then not use the result.
 
 use crate::{Document, Field, FileKind, Item, Object, ParseError, parse};
 use std::collections::{BTreeMap, HashMap};
@@ -23,6 +27,39 @@ pub struct MergeOutcome {
 }
 
 type Key = (String, i64, i64, usize);
+
+/// What the two sides are called in the conflicts.
+#[derive(Debug, Clone, Copy)]
+pub struct Sides {
+    /// As in "was removed in ours".
+    pub ours: &'static str,
+    pub theirs: &'static str,
+    /// As in "was changed on both sides".
+    pub both: &'static str,
+}
+
+impl Sides {
+    /// As git calls them.
+    pub const GIT: Sides = Sides {
+        ours: "in ours",
+        theirs: "in theirs",
+        both: "on both sides",
+    };
+    /// For a user's copy of a file that is in git.
+    pub const COPY: Sides = Sides {
+        ours: "by you",
+        theirs: "in git",
+        both: "both in git and by you",
+    };
+
+    fn swapped(self) -> Sides {
+        Sides {
+            ours: self.theirs,
+            theirs: self.ours,
+            both: self.both,
+        }
+    }
+}
 
 /// Why an object could not be merged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -196,54 +233,6 @@ fn parse_map(text: &str) -> Result<Document, ParseError> {
     }
 }
 
-/// Merges the changes from `base` to `theirs` into `ours`. All three must
-/// be maps.
-pub fn merge_maps(base: &str, ours: &str, theirs: &str) -> Result<MergeOutcome, ParseError> {
-    let (bdoc, odoc, tdoc) = (parse_map(base)?, parse_map(ours)?, parse_map(theirs)?);
-    let newline = odoc.newline;
-    let (merged, clashes) = merge_objects(
-        &key_objects(bdoc.objects()),
-        &key_objects(odoc.objects()),
-        &key_objects(tdoc.objects()),
-        newline,
-    );
-    let conflicts = clashes
-        .iter()
-        .map(|(key, clash)| {
-            let what = match clash {
-                Clash::RemovedByThem => "removed in git but changed by you",
-                Clash::RemovedByUs => "removed by you but changed in git",
-                Clash::ChangedByBoth => "changed both in git and by you",
-            };
-            format!("{} was {what}", describe(key))
-        })
-        .collect();
-
-    // Rebuild the file from our layout: stray lines (comments, blank lines)
-    // stay in place and each object slot takes the next merged object.
-    // Extra objects (added on both sides) go at the end.
-    let mut text = String::new();
-    let mut objects = merged.into_iter();
-    for item in &odoc.items {
-        match item {
-            Item::Raw(r) | Item::More(r) => text.push_str(r),
-            Item::Object(_) => {
-                if let Some(o) = objects.next() {
-                    text.push_str(&o.to_text());
-                }
-            }
-        }
-    }
-    for o in objects {
-        // The file's last line may lack a newline.
-        if !text.is_empty() && !text.ends_with('\n') {
-            text.push_str(newline);
-        }
-        text.push_str(&o.to_text());
-    }
-    Ok(MergeOutcome { text, conflicts })
-}
-
 type Tile = (i64, i64);
 
 /// A map's objects by tile, without its header, each stack bottom first,
@@ -281,7 +270,9 @@ fn merge_stack(
     ours: &[&Object],
     theirs: &[&Object],
     newline: &str,
+    sides: Sides,
 ) -> Result<Vec<Object>, Vec<String>> {
+    let both = sides.both;
     let all = || base.iter().chain(ours).chain(theirs);
     let place = |what: &str| {
         let o = all().next().expect("a stack that changed has objects");
@@ -289,7 +280,9 @@ fn merge_stack(
         Err(vec![format!("the tile {x},{y} {what}")])
     };
     if all().any(|o| repeats_attr(o)) {
-        return place("was changed on both sides, and has an attribute given twice");
+        return place(&format!(
+            "was changed {both}, and has an attribute given twice"
+        ));
     }
     // Objects of one arch are told apart by their order only: when there
     // are several, just one side may have changed them.
@@ -301,7 +294,7 @@ fn merge_stack(
         let (b, o, t) = (of(base), of(ours), of(theirs));
         if b.len().max(o.len()).max(t.len()) > 1 && b != o && b != t && o != t {
             return Err(vec![format!(
-                "{} were changed on both sides, and there are several",
+                "{} were changed {both}, and there are several",
                 describe(&key_objects(all().filter(|o| o.name == *name).copied())[0].0)
             )]);
         }
@@ -313,7 +306,7 @@ fn merge_stack(
     let (new_o, new_t) = (added(&ko), added(&kt));
     let replaced = kb.iter().any(|k| !ko.contains(k) && !kt.contains(k));
     if replaced && !new_o.is_empty() && !new_t.is_empty() && texts(ours) != texts(theirs) {
-        return place("had an object replaced on both sides");
+        return place(&format!("had an object replaced {both}"));
     }
     // Whether a side only took objects away and put others on top.
     let only_on_top = |k: &[Key]| {
@@ -329,7 +322,7 @@ fn merge_stack(
         let (m, c) = merge_objects(&b, &t, &o, newline);
         (m, c, true)
     } else {
-        return place("was restacked on both sides");
+        return place(&format!("was restacked {both}"));
     };
     if clashes.is_empty() {
         return Ok(merged);
@@ -337,31 +330,25 @@ fn merge_stack(
     Err(clashes
         .iter()
         .map(|(key, clash)| {
-            let what = match (clash, swapped) {
-                (Clash::ChangedByBoth, _) => "changed on both sides",
-                (Clash::RemovedByThem, false) | (Clash::RemovedByUs, true) => {
-                    "removed in theirs but changed in ours"
-                }
-                _ => "removed in ours but changed in theirs",
+            let Sides { ours, theirs, .. } = if swapped { sides.swapped() } else { sides };
+            let what = match clash {
+                Clash::ChangedByBoth => format!("changed {both}"),
+                Clash::RemovedByThem => format!("removed {theirs} but changed {ours}"),
+                Clash::RemovedByUs => format!("removed {ours} but changed {theirs}"),
             };
             format!("{} was {what}", describe(key))
         })
         .collect())
 }
 
-/// Like [`merge_maps`], but tile by tile and for a result that nobody
-/// looks at before it is used, as in git: what [`merge_maps`] would leave
-/// out or guess is a conflict here. A tile that one side changed is taken
-/// from that side as it is, with the order of its stack. Where both did,
-/// the objects are merged as in [`merge_maps`]; it is a conflict when both
-/// restacked the tile or replaced the same object, or when it is not clear
-/// which object is which.
-///
-/// The conflicts call the sides `ours` and `theirs`, as git does.
-pub fn merge_maps_by_tile(
+/// Merges the changes from `base` to `theirs` into `ours`, tile by tile.
+/// All three must be maps. Nothing that either side changed is left out of
+/// the result: what cannot be merged is a conflict.
+pub fn merge_maps(
     base: &str,
     ours: &str,
     theirs: &str,
+    sides: Sides,
 ) -> Result<MergeOutcome, ParseError> {
     let docs = [parse_map(base)?, parse_map(ours)?, parse_map(theirs)?];
     let [bdoc, odoc, tdoc] = &docs;
@@ -379,7 +366,7 @@ pub fn merge_maps_by_tile(
     }
     let mut conflicts = Vec::new();
 
-    // Comments and blank lines between objects stay where we have them.
+    // Comments and blank lines between objects stay where one side has them.
     let stray = |doc: &Document| -> Vec<String> {
         let lines = doc.items.iter().filter_map(|i| match i {
             Item::Raw(r) | Item::More(r) => Some(crate::content(r).to_string()),
@@ -387,9 +374,16 @@ pub fn merge_maps_by_tile(
         });
         lines.collect()
     };
-    let (sb, st) = (stray(bdoc), stray(tdoc));
-    if st != sb && st != stray(odoc) {
-        conflicts.push("comments or blank lines between objects were changed in theirs".into());
+    let (sb, so, st) = (stray(bdoc), stray(odoc), stray(tdoc));
+    if st != sb && st != so {
+        if so == sb {
+            // Only they changed them: put our changes into their file.
+            return merge_maps(base, theirs, ours, sides.swapped());
+        }
+        conflicts.push(format!(
+            "comments or blank lines between objects were changed {}",
+            sides.both
+        ));
     }
 
     let headers = docs.each_ref().map(|d| d.objects().next());
@@ -410,7 +404,7 @@ pub fn merge_maps_by_tile(
         merge_object(hb, ho, ht, newline)
     };
     if header.is_none() {
-        conflicts.push("the map header was changed on both sides".into());
+        conflicts.push(format!("the map header was changed {}", sides.both));
     }
 
     let ((b, _), (o, our_order), (t, their_order)) = (stacks(bdoc), stacks(odoc), stacks(tdoc));
@@ -436,7 +430,7 @@ pub fn merge_maps_by_tile(
         let merged = if so == sb {
             st.iter().map(|o| (*o).clone()).collect()
         } else {
-            match merge_stack(sb, so, st, newline) {
+            match merge_stack(sb, so, st, newline, sides) {
                 Ok(m) => m,
                 Err(why) => {
                     conflicts.extend(why);
@@ -511,7 +505,7 @@ mod tests {
     const BASE: &str = "arch map\nname Test\nwidth 3\nheight 2\nend\narch grass\nend\narch grass\nx 1\nend\narch chest\nx 1\ny 1\nend\n";
 
     fn merge(ours: &str, theirs: &str) -> MergeOutcome {
-        merge_maps(BASE, ours, theirs).unwrap()
+        merge_maps(BASE, ours, theirs, Sides::COPY).unwrap()
     }
 
     #[test]
@@ -568,11 +562,21 @@ mod tests {
     fn real_clashes_are_conflicts() {
         let ours = BASE.replace("width 3", "width 5");
         let theirs = BASE.replace("width 3", "width 4");
-        assert_eq!(merge(&ours, &theirs).conflicts.len(), 1);
+        assert_eq!(
+            merge(&ours, &theirs).conflicts,
+            vec!["the map header was changed both in git and by you"]
+        );
         // Removed by us, changed by them.
         let ours = BASE.replace("arch chest\nx 1\ny 1\nend\n", "");
         let theirs = BASE.replace("y 1\nend\n", "y 1\nname box\nend\n");
-        assert_eq!(merge(&ours, &theirs).conflicts.len(), 1);
+        assert_eq!(
+            merge(&ours, &theirs).conflicts,
+            vec!["chest at 1,1 was removed by you but changed in git"]
+        );
+        assert_eq!(
+            merge(&theirs, &ours).conflicts,
+            vec!["chest at 1,1 was removed in git but changed by you"]
+        );
     }
 
     #[test]
@@ -584,7 +588,7 @@ mod tests {
     }
 
     fn by_tile(ours: &str, theirs: &str) -> MergeOutcome {
-        merge_maps_by_tile(STACK, ours, theirs).unwrap()
+        merge_maps(STACK, ours, theirs, Sides::GIT).unwrap()
     }
 
     const STACK: &str = "arch map\nname Test\nwidth 3\nend\n\
@@ -691,9 +695,9 @@ mod tests {
                 "the tile 0,0 was changed on both sides, and has an attribute given twice",
             ),
             (
-                with("hp 5", "hp 6"),
+                with("arch orc", "# kind\narch orc"),
                 with("arch orc", "# mean\narch orc"),
-                "comments or blank lines between objects were changed in theirs",
+                "comments or blank lines between objects were changed on both sides",
             ),
             (
                 with("hp 5", "hp 6"),
@@ -711,12 +715,28 @@ mod tests {
         let base = "arch map\nend\narch a\nend\narch b\nx 1\nend\n# c\narch d\nend";
         let ours = base.replace("arch b\n", "arch b\nhp 1\n");
         let theirs = base.replace("arch map\n", "arch map\nname N\n") + "\narch e\nx 2\nend\n";
-        let m = merge_maps_by_tile(base, &ours, &theirs).unwrap();
+        let m = merge_maps(base, &ours, &theirs, Sides::GIT).unwrap();
         assert_eq!(m.conflicts, Vec::<String>::new());
         assert_eq!(
             m.text,
             "arch map\nname N\nend\narch a\nend\narch b\nhp 1\nx 1\nend\n\
              arch e\nx 2\nend\n# c\narch d\nend\n"
+        );
+    }
+
+    #[test]
+    fn by_tile_keeps_comments_either_side_changed() {
+        let edit = STACK.replace("hp 5", "hp 6");
+        let comment = STACK.replace("arch orc", "# mean\narch orc");
+        let both = comment.replace("hp 5", "hp 6");
+        assert_eq!(by_tile(&edit, &comment).text, both);
+        assert_eq!(by_tile(&comment, &edit).text, both);
+        // A conflict still has the sides the right way round.
+        let removed = STACK.replace("arch orc\nhp 5\nend\n", "");
+        let theirs = both.as_str();
+        assert_eq!(
+            by_tile(&removed, theirs).conflicts,
+            vec!["orc at 0,0 was removed in ours but changed in theirs"]
         );
     }
 }
