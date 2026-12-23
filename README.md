@@ -12,7 +12,7 @@ A web app for viewing and editing Crossfire's maps, arches and other server file
 - **Review**: review requests with comments on tiles, maps side by side, a check of what a changed arch affects, and a commit when a request is approved.
 - **Accounts and rights**: passkeys, passwords, OpenID Connect and GitHub sign-in, groups, roles, per-path grants and API tokens; or single-user mode on your own machine.
 - **Sync to your own server**: `cfsync` keeps a Crossfire server's files in step with git plus the copies and requests you choose, so you can try changes in the game.
-- **Diffs in git**: `cfdiff` makes plain `git diff` say what changed in maps and arch files, object by object, without cfedit running.
+- **Diffs and merges in git**: `cfdiff` makes plain `git diff` say what changed in maps and arch files, object by object, and `git merge` merge maps tile by tile, without cfedit running.
 - **Keyboard**: shortcuts throughout, and a command palette (Ctrl+K).
 
 ## Quick start
@@ -30,7 +30,7 @@ and open http://127.0.0.1:8080/. See [Running cfedit](docs/running.md) for the o
 - [Features](docs/features.md): everything cfedit does, in detail.
 - [Running cfedit](docs/running.md): running it locally, signing in with OpenID Connect or GitHub, API tokens.
 - [Syncing to your own server](docs/sync.md): sync profiles, `cfsync`, test servers.
-- [Map and arch diffs in git](docs/cfdiff.md): `cfdiff`, git's diff driver for maps and arch files.
+- [Map and arch diffs and merges in git](docs/cfdiff.md): `cfdiff`, a diff and merge driver for git.
 - [Installing on a server](docs/install.md): a service behind nginx, and updates.
 - [Running in a podman container](docs/podman.md): the image, a Quadlet unit for systemd, and updates.
 - [Keeping the GitHub forks in step](docs/forks.md): the workflow that copies SourceForge to the forks, and its deploy keys.

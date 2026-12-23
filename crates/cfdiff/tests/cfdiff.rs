@@ -395,3 +395,131 @@ fn renames_and_conflicts_through_git_diff() {
     let out = r.git(&["diff", "--cached"]);
     assert_eq!(out, "* Unmerged path den\n");
 }
+
+/// Runs the merge driver on three texts. Returns what is left in ours, the
+/// messages and the exit status.
+fn merge(
+    base: impl AsRef<[u8]>,
+    ours: impl AsRef<[u8]>,
+    theirs: impl AsRef<[u8]>,
+) -> (String, String, i32) {
+    let d = two(ours, theirs);
+    write(d.path(), "base", base);
+    let o = command(d.path(), BIN)
+        .args(["--merge", "base", "old", "new", "9", "maps/cave"])
+        .output()
+        .unwrap();
+    assert!(o.stdout.is_empty());
+    (
+        String::from_utf8_lossy(&std::fs::read(d.path().join("old")).unwrap()).into_owned(),
+        String::from_utf8(o.stderr).unwrap(),
+        o.status.code().unwrap(),
+    )
+}
+
+#[test]
+fn merge_of_neighbouring_lines_in_a_map() {
+    // Next to each other: a conflict for git.
+    let ours = MAP.replace("width 3", "width 4");
+    let theirs = MAP.replace("height 3", "height 4");
+    let both = ours.replace("height 3", "height 4");
+    assert_eq!(merge(MAP, &ours, &theirs), (both, String::new(), 0));
+    // The same in an arch file, which is only merged line by line.
+    let ours = ARC.replace("hp 50", "hp 51");
+    let theirs = ARC.replace("hp 50\n", "hp 50\nsp 1\n");
+    let (out, err, code) = merge(ARC, ours, theirs);
+    assert_eq!((err.as_str(), code), ("", 1));
+    assert!(out.contains("<<<<<<<<< ours\nhp 51\n=========\n"), "{out}");
+}
+
+#[test]
+fn merge_conflicts_are_marked_and_explained() {
+    let (out, err, code) = merge(
+        MAP,
+        MAP.replace("hp 5", "hp 6"),
+        MAP.replace("hp 5", "hp 7"),
+    );
+    assert_eq!(code, 1);
+    assert_eq!(
+        err,
+        "cfdiff: maps/cave: orc at 1,1 was changed on both sides\n"
+    );
+    assert!(
+        out.contains("<<<<<<<<< ours\nhp 6\n=========\nhp 7\n>>>>>>>>> theirs\n"),
+        "{out}"
+    );
+    // Both added the file: there is no base.
+    let (out, _, code) = merge("", MAP, MAP.replace("hp 5", "hp 7"));
+    assert_eq!(code, 1);
+    assert!(out.contains("<<<<<<<<< ours\n"), "{out}");
+}
+
+#[test]
+fn merge_of_other_files_and_trouble() {
+    let (base, ours, theirs) = ("a\nb\nc\nd\ne\n", "A\nb\nc\nd\ne\n", "a\nb\nc\nd\nE\n");
+    assert_eq!(
+        merge(base, ours, theirs),
+        ("A\nb\nc\nd\nE\n".into(), String::new(), 0)
+    );
+    // Binary: ours stays.
+    let (out, err, code) = merge(b"\0a", b"\0b", b"\0c");
+    assert_eq!((out.as_str(), code), ("\0b", 1));
+    assert!(err.contains("binary"), "{err}");
+    // A failure is not a conflict.
+    let d = two(MAP, MAP);
+    for args in [
+        &["--merge", "old", "new"][..],
+        &["--merge", "missing", "old", "new"],
+    ] {
+        let o = command(d.path(), BIN).args(args).output().unwrap();
+        assert_eq!(o.status.code(), Some(129), "{args:?}");
+    }
+}
+
+#[test]
+fn through_git_merge() {
+    let r = Repo::new();
+    r.git(&[
+        "config",
+        "merge.crossfire.driver",
+        &format!("'{BIN}' --merge %O %A %B %L %P"),
+    ]);
+    write(r.path(), ".git/info/attributes", "* merge=crossfire\n");
+    let name = "the cave's map";
+    let try_merge = |ours: &str, theirs: &str| {
+        write(r.path(), name, MAP);
+        r.git(&["add", "-A"]);
+        r.git(&["commit", "-q", "--allow-empty", "-m", "base"]);
+        r.git(&["checkout", "-q", "-B", "other"]);
+        write(r.path(), name, theirs);
+        r.commit();
+        r.git(&["checkout", "-q", "main"]);
+        write(r.path(), name, ours);
+        r.commit();
+        let o = command(r.path(), "git")
+            .args(["merge", "-q", "--no-edit", "other"])
+            .output()
+            .unwrap();
+        let result = std::fs::read_to_string(r.path().join(name)).unwrap();
+        (
+            o.status.success(),
+            result,
+            String::from_utf8(o.stderr).unwrap(),
+        )
+    };
+    let ours = MAP.replace("width 3", "width 4");
+    let theirs = MAP.replace("height 3", "height 4");
+    let (ok, result, _) = try_merge(&ours, &theirs);
+    assert!(ok);
+    assert_eq!(result, ours.replace("height 3", "height 4"));
+    assert_eq!(r.git(&["status", "--porcelain"]), "");
+
+    let (ok, result, err) = try_merge(&MAP.replace("hp 5", "hp 6"), &MAP.replace("hp 5", "hp 7"));
+    assert!(!ok);
+    assert!(result.contains("<<<<<<< ours\nhp 6\n"), "{result}");
+    assert!(
+        err.contains("cfdiff: the cave's map: orc at 1,1 was changed"),
+        "{err}"
+    );
+    assert!(r.git(&["status", "--porcelain"]).starts_with("UU "));
+}

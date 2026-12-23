@@ -1,6 +1,6 @@
-# Map and arch diffs in git
+# Map and arch diffs and merges in git
 
-`cfdiff` (`crates/cfdiff`) shows what changed in Crossfire maps and arch files, tile by tile and object by object, as cfedit does. It runs by itself or as git's diff driver, and needs neither the cfedit server nor the web app:
+`cfdiff` (`crates/cfdiff`) shows what changed in Crossfire maps and arch files, tile by tile and object by object, as cfedit does. It runs by itself or as git's diff driver, and can merge maps as git's [merge driver](#merging-maps). It needs neither the cfedit server nor the web app:
 
 ```
 $ git diff
@@ -82,3 +82,31 @@ The exit status is 0 when they are the same, 1 when they differ and 2 when somet
 - Three things do not count as such a change: where in its tile's stack an added or removed object is, the order of the lines in it, and where in the object or file an added or removed comment is. `--text` always shows the changed lines too.
 
 Options go in the setting: `cfdiff --text`, or `cfdiff --color=always` for when git's output goes to another program. Without `--color`, it uses colour when git would (`color.diff`, and git's pager); `NO_COLOR` turns it off.
+
+## Merging maps
+
+Git merges line by line, so two people who changed neighbouring lines, or put objects on nearby tiles, often get a conflict in a map. As git's merge driver, `cfdiff` lets git merge the lines first, and when that has conflicts merges the map tile by tile. Set it up beside the diff driver:
+
+```bash
+git config --global merge.crossfire.name "Crossfire maps, tile by tile"
+```
+
+```bash
+git config --global merge.crossfire.driver 'cfdiff --merge %O %A %B %L %P'
+```
+
+and in crossfire-maps:
+
+```bash
+echo '* merge=crossfire' >> .git/info/attributes
+```
+
+`git merge`, `git rebase`, `git cherry-pick` and `git stash pop` then use it.
+
+- When the lines merge without a conflict, that is the result, as without the driver.
+- Otherwise a tile that only one side changed is taken from that side, with the order of its stack. On a tile that both changed, objects added on either side are kept (theirs on top), and an object changed on both sides is merged attribute by attribute.
+- What cannot be decided stays a conflict, with git's usual markers in the whole file, and a line for each reason, such as `cfdiff: scorn/taverns/inn: orc at 1,1 was changed on both sides`. That is so when both sides changed the same attribute, replaced the same object or restacked the same tile; when one changed what the other removed; when both changed an object and either changed its text or inventory; and when theirs changed comments between objects.
+- Arch files and all others are merged line by line only.
+- `git merge -Xours` and `-Xtheirs` do not reach it, as git does not pass them on.
+
+As with any merge, look at the map before you push it: two changes can fit together and still not make sense in the game.

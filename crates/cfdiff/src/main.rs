@@ -1,5 +1,6 @@
-//! `cfdiff OLD NEW`, or git's external diff driver: see docs/cfdiff.md.
+//! `cfdiff OLD NEW`, or git's diff and merge drivers: see docs/cfdiff.md.
 
+mod merge;
 mod render;
 mod text;
 
@@ -13,6 +14,7 @@ use std::process::{Command, ExitCode, Stdio};
 const USAGE: &str = "\
 usage:
   cfdiff [--color=WHEN] [--text] OLD NEW
+  cfdiff --merge BASE OURS THEIRS [MARKER-SIZE [PATH]]
 
 Shows what changed in a Crossfire map or arch file, object by object, and
 in any other file line by line. /dev/null as OLD or NEW is a file that is
@@ -25,7 +27,14 @@ differ and 2 when something went wrong.
 As git's diff driver (the exit status is then 0, also for changes):
 
   git config diff.crossfire.command cfdiff
-  echo '*.arc diff=crossfire' >> .git/info/attributes";
+  echo '*.arc diff=crossfire' >> .git/info/attributes
+
+--merge merges what changed from BASE to THEIRS into OURS: line by line
+as git does and, if that has conflicts, tile by tile for maps. The exit
+status is 0, 1 for conflicts (which OURS then has marked) and 129 when
+something went wrong. As git's merge driver:
+
+  git config merge.crossfire.driver 'cfdiff --merge %O %A %B %L %P'";
 
 /// What to compare, from the command line.
 #[derive(Default)]
@@ -57,6 +66,7 @@ fn main() -> ExitCode {
                 println!("cfdiff {}", env!("CARGO_PKG_VERSION"));
                 return ExitCode::SUCCESS;
             }
+            "--merge" => return merge::run(&args[1..]),
             "--text" => with_text = true,
             "--color=always" | "--color=never" | "--color=auto" => {
                 color = a["--color=".len()..].to_string();

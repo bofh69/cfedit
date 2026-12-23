@@ -1,6 +1,6 @@
 [package]
 name = "cfdiff"
-description = "Shows what changed in Crossfire maps and arch files, by itself or as git's diff driver"
+description = "Shows what changed in Crossfire maps and arch files, by itself or in git, and merges maps"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
