@@ -308,11 +308,10 @@
       />
       <ul class="questlist">
         {#each shown as { at, quest } (at)}
-          {@const bad = problems.filter((p) => p.at === at)}
+          {const bad = $derived(problems.filter((p) => p.at === at))}
           <li>
             <button
-              class="pick"
-              class:current={current?.at === at}
+              class={["pick", { current: current?.at === at }]}
               aria-current={current?.at === at ? "true" : undefined}
               onclick={() => (chosen = at)}
             >
@@ -359,10 +358,10 @@
     </nav>
 
     {#if current}
-      {@const { at, quest } = current}
-      {@const steps = stepsOf(quest)}
-      {@const face = questField(quest, "face")}
-      {@const parent = questField(quest, "parent")}
+      {const { at, quest } = $derived(current)}
+      {const steps = $derived(stepsOf(quest))}
+      {const face = $derived(questField(quest, "face"))}
+      {const parent = $derived(questField(quest, "parent"))}
       <section class="quest" aria-label={`Quest ${quest.name}`}>
         <div class="head">
           <FacePreview
@@ -402,7 +401,7 @@
           </p>{/each}
         <div class="fields">
           {#each QUEST_FIELDS as f (f.key)}
-            {@const v = questField(quest, f.key)}
+            {const v = $derived(questField(quest, f.key))}
             {#if f.number}
               <label class="check" title={f.about}>
                 <input
@@ -426,7 +425,7 @@
               <label class="field" title={f.about}>
                 <span class="label">{f.label}</span>
                 <input
-                  class:wide={f.key === "title"}
+                  class={{ wide: f.key === "title" }}
                   value={v ?? ""}
                   aria-label={f.label}
                   placeholder={f.key === "face" ? "quest_generic.111" : ""}
@@ -444,7 +443,7 @@
                   }}
                 />
                 {#if f.key === "parent" && parent}
-                  {@const pq = quests?.[parent]}
+                  {const pq = $derived(quests?.[parent])}
                   {#if pq && pq.file !== path}<a
                       class="small"
                       href={fileHref(pq.file)}
@@ -457,7 +456,7 @@
           {/each}
         </div>
         {#each ["description", "comment"] as const as kind (kind)}
-          {@const t = questText(quest, kind)}
+          {const t = $derived(questText(quest, kind))}
           <label class="block">
             <span
               class="label"
@@ -506,10 +505,10 @@
         </h3>
         <ol class="steps">
           {#each steps as s, k (k)}
-            {@const desc = stepText(s)}
-            {@const cond = setwhenOf(s)}
-            {@const setBy = found?.sets.get(s.number) ?? []}
-            {@const readBy = found?.reads.get(s.number) ?? []}
+            {const desc = $derived(stepText(s))}
+            {const cond = $derived(setwhenOf(s))}
+            {const setBy = $derived(found?.sets.get(s.number) ?? [])}
+            {const readBy = $derived(found?.reads.get(s.number) ?? [])}
             <li class="card" aria-label={`Step ${k + 1}`}>
               <div class="head">
                 <label class="field">
@@ -637,7 +636,7 @@
                 </h4>
                 <ul class="conds">
                   {#each cond as line, c (c)}
-                    {@const [cq, cs] = splitCondition(line)}
+                    {const [cq, cs] = $derived(splitCondition(line))}
                     <li>
                       <input
                         class="wide"

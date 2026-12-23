@@ -183,7 +183,7 @@
 {/if}
 
 <div class="table-wrap">
-  <table use:tableKeys>
+  <table {@attach tableKeys}>
     <thead>
       <tr>
         <th>User</th>
@@ -271,7 +271,7 @@
 </div>
 
 {#if editing}
-  <form class="box" onsubmit={save} use:takeFocus>
+  <form class="box" onsubmit={save} {@attach takeFocus()}>
     <h3>Edit {editing.name}</h3>
     <div class="row">
       <label>User name <input bind:value={editing.name} required /></label>

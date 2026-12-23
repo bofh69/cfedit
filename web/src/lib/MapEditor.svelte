@@ -3061,7 +3061,7 @@
       {/if}
       {#if toast}
         {#key toast.key}
-          <div class="toast" class:raised={notice} role="status">
+          <div class={["toast", { raised: notice }]} role="status">
             {toast.text}
           </div>
         {/key}

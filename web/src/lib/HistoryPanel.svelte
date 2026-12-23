@@ -54,11 +54,16 @@
       {undo.length} to undo{redo.length ? `, ${redo.length} to redo` : ""}
     </span>
   </h3>
-  <ol class="pane-scroll" bind:this={list} use:listKeys aria-label="Edits">
+  <ol
+    class="pane-scroll"
+    bind:this={list}
+    {@attach listKeys()}
+    aria-label="Edits"
+  >
     {#each entries as e, i (i)}
       <li>
         <button
-          class:undone={!e.done}
+          class={{ undone: !e.done }}
           aria-current={i === at ? "step" : undefined}
           title={i === at
             ? "The map is as it was after this"

@@ -26,7 +26,7 @@
     class="heads"
     role="group"
     aria-label={label}
-    use:listKeys={{ grid: true }}
+    {@attach listKeys({ grid: true })}
   >
     {#each list as e (e.uid)}
       <!-- Something dragged over a tab brings it to the front, so it can

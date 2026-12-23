@@ -141,11 +141,11 @@
   <p class="muted">No arches in this file.</p>
 {:else}
   <div class="arches">
-    <ul class="list" aria-label="Arches in this file" use:listKeys>
+    <ul class="list" aria-label="Arches in this file" {@attach listKeys()}>
       {#each arches as a, i (i)}
         <li>
           <button
-            class:selected={chosen.arch === i && chosen.part === 0}
+            class={{ selected: chosen.arch === i && chosen.part === 0 }}
             aria-pressed={chosen.arch === i && chosen.part === 0}
             onclick={() => (chosen = { arch: i, part: 0 })}
           >
@@ -167,7 +167,9 @@
               {#each a.parts as p, j (j)}
                 <li>
                   <button
-                    class:selected={chosen.arch === i && chosen.part === j + 1}
+                    class={{
+                      selected: chosen.arch === i && chosen.part === j + 1,
+                    }}
                     aria-pressed={chosen.arch === i && chosen.part === j + 1}
                     onclick={() => (chosen = { arch: i, part: j + 1 })}
                   >
@@ -204,7 +206,7 @@
             </div>
           {/if}
           {#if attr(object, "animation")}
-            {@const frames = framesOf(object)}
+            {const frames = $derived(framesOf(object))}
             <div>
               <h4>Animation <code>{attr(object, "animation")}</code></h4>
               {#if frames}
@@ -259,7 +261,7 @@
           class="seg"
           role="group"
           aria-label="Attribute view"
-          use:listKeys={{ grid: true }}
+          {@attach listKeys({ grid: true })}
         >
           <button
             aria-pressed={view === "form"}
@@ -283,7 +285,7 @@
             onopenfile={(p) => go({ kind: "file", path: p })}
           />
         {:else}
-          <table use:tableKeys class="raw">
+          <table {@attach tableKeys} class="raw">
             <tbody>
               {#each object.view.attrs as [k, v], i (i)}
                 <tr>
@@ -340,7 +342,7 @@
         {/if}
 
         {#each [["msg", "Message", "What the player reads when examining it"], ["lore", "Lore", "Background for the lore books"]] as [key, label, about] (key)}
-          {@const block = object.block(key!)}
+          {const block = $derived(object.block(key!))}
           {#if block !== undefined || !readonly}
             <details class="block" open={block !== undefined}>
               <summary>

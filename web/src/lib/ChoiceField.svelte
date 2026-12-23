@@ -87,7 +87,7 @@
       value={value ?? ""}
       placeholder={inherited ?? ""}
       {readonly}
-      class:invalid={unknown}
+      class={{ invalid: unknown }}
       aria-invalid={unknown}
       onfocus={() => (typing = true)}
       onchange={(e) => {
@@ -117,9 +117,9 @@
       {id}
       value={value ?? ""}
       disabled={readonly}
-      class:invalid={unknown}
+      class={{ invalid: unknown }}
       aria-invalid={unknown}
-      use:settle
+      {@attach settle}
       onchange={(e) => choose(e.currentTarget)}
     >
       <option value="">

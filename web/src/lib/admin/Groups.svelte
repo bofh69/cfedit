@@ -89,7 +89,7 @@
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 
 <div class="table-wrap">
-  <table use:tableKeys>
+  <table {@attach tableKeys}>
     <thead>
       <tr>
         <th>Group</th>
@@ -125,7 +125,7 @@
 </div>
 
 {#if editing}
-  <form class="box" onsubmit={save} use:takeFocus={"[data-new]"}>
+  <form class="box" onsubmit={save} {@attach takeFocus("[data-new]")}>
     <h3>{editing.id ? `Edit ${editing.name}` : "New group"}</h3>
     <div class="row">
       <label>

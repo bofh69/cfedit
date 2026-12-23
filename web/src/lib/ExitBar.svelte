@@ -46,7 +46,7 @@
   {/if}
 </div>
 {#if destination.value}
-  {@const d = destination.value}
+  {const d = $derived(destination.value)}
   <p class="destination">
     {#if d.back}
       Way back to {d.back.path === path ? "" : `${d.back.path} `}{d.back.x}, {d

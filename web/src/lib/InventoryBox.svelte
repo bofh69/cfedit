@@ -64,13 +64,12 @@
 {#snippet tree(o: MapObject, base: number[])}
   <ul class="inv">
     {#each o.items() as it, i (i)}
-      {@const p = [...base, i]}
-      {@const src = thumb(it.arch)}
-      {@const name = it.view.attrs.find(([k]) => k === "name")?.[1]}
+      {const p = $derived([...base, i])}
+      {const src = $derived(thumb(it.arch))}
+      {const name = $derived(it.view.attrs.find(([k]) => k === "name")?.[1])}
       <li>
         <button
-          class="invrow"
-          class:selected={samePath(p, itemPath)}
+          class={["invrow", { selected: samePath(p, itemPath) }]}
           draggable={!readonly}
           ondragstart={(e) => drag.start(e, { id: object.id, path: p })}
           ondragover={drag.over}
@@ -86,7 +85,7 @@
   </ul>
 {/snippet}
 
-<div class="invbox" use:listKeys={{ items: ".invrow" }}>
+<div class="invbox" {@attach listKeys({ items: ".invrow" })}>
   <h4
     ondragover={drag.over}
     ondrop={(e) => drag.drop(e, { id: object.id, path: [] })}

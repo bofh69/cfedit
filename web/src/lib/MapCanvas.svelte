@@ -1920,7 +1920,7 @@
 {#if lost.length > 0}
   <p class="warn">{lost.length} object(s) lie outside the map.</p>
 {/if}
-<div class="layout" class:fill>
+<div class={["layout", { fill }]}>
   <div class="viewport">
     <div
       class="scroll"
@@ -2050,7 +2050,7 @@
           {/if}
           <ol reversed class="stack" aria-label="Objects on the tile">
             {#each [...shown.stack].reverse() as o, i (i)}
-              {@const src = thumb(o)}
+              {const src = $derived(thumb(o))}
               <li>
                 <button
                   class="pick"
@@ -2100,7 +2100,7 @@
                     {:else if exit.kind === "random"}
                       leads to {randomText(exit)}{#if exit.final}, ending at
                         {#if onfollow && exists[exit.final] !== false}
-                          {@const final = exit.final}
+                          {const final = $derived(exit.final)}
                           <button
                             class="link"
                             onclick={() => follow({ kind: "map", path: final })}

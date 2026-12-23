@@ -140,7 +140,7 @@
 </label>
 
 <div class="table-wrap">
-  <table use:tableKeys>
+  <table {@attach tableKeys}>
     <thead>
       <tr>
         <th>Pattern</th>
@@ -155,9 +155,9 @@
       {#each shown as g (g.id)}
         <tr>
           <td><code>{g.pattern}</code></td>
-          <td class:muted={g.kinds.length === 0}>{kindsText(g.kinds)}</td>
+          <td class={{ muted: g.kinds.length === 0 }}>{kindsText(g.kinds)}</td>
           <td>{g.group_id !== null ? "group" : "user"} {g.principal}</td>
-          <td class:deny={g.effect === "deny"}>
+          <td class={{ deny: g.effect === "deny" }}>
             {g.effect === "deny" ? "deny" : ""}
             {g.permissions.join(", ")}
           </td>

@@ -159,8 +159,7 @@
 
 {#if current && index !== null}
   <div
-    class="dim"
-    class:whole={!spot}
+    class={["dim", { whole: !spot }]}
     style:left={spot ? `${spot.left}px` : undefined}
     style:top={spot ? `${spot.top}px` : undefined}
     style:width={spot ? `${spot.width}px` : undefined}

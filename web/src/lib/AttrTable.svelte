@@ -93,9 +93,9 @@
 </script>
 
 <table
-  use:tableKeys
+  {@attach tableKeys}
   class="attrs"
-  use:keepFocus={'button[aria-label^="Remove"]'}
+  {@attach keepFocus('button[aria-label^="Remove"]')}
 >
   <tbody>
     {#each object.view.attrs as [k, v], i (i)}

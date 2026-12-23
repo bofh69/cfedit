@@ -338,11 +338,13 @@
     <h3>Settings</h3>
     <div class="fields">
       {#each CONFIG_FIELDS as f (f.key)}
-        {@const v = file.setting(f.key)}
-        {@const line = file
-          .settings()
-          .filter((s) => s.key === f.key)
-          .at(-1)?.line}
+        {const v = $derived(file.setting(f.key))}
+        {const line = $derived(
+          file
+            .settings()
+            .filter((s) => s.key === f.key)
+            .at(-1)?.line,
+        )}
         <label class="field" title={f.about}>
           <span class="label">{f.label}</span>
           {#if f.kind === "bool"}
@@ -443,7 +445,7 @@
   {:else}
     <ul class="refs" aria-label="What starts this scene">
       {#each starters as r, k (k)}
-        {@const scene = sceneOf(r)}
+        {const scene = $derived(sceneOf(r))}
         <li>
           <span class="badge">{r.kind}</span>
           <a href={refHref(r)} title={r.file}>
@@ -481,13 +483,14 @@
     <h3>Scenes</h3>
     <ul class="list">
       {#each blocks as b (b.head)}
-        {@const bad = problems.filter(
-          (p) => p.line !== null && p.line >= b.head && p.line < b.end,
+        {const bad = $derived(
+          problems.filter(
+            (p) => p.line !== null && p.line >= b.head && p.line < b.end,
+          ),
         )}
         <li>
           <button
-            class="pick"
-            class:current={current?.head === b.head}
+            class={["pick", { current: current?.head === b.head }]}
             aria-current={current?.head === b.head ? "true" : undefined}
             onclick={() => (chosen = b.head)}
           >
@@ -529,8 +532,8 @@
   </nav>
 
   {#if current}
-    {@const b = current}
-    {@const k0 = blocks.findIndex((x) => x.head === b.head)}
+    {const b = $derived(current)}
+    {const k0 = $derived(blocks.findIndex((x) => x.head === b.head))}
     <section class="scene" aria-label={`Scene ${b.name}`}>
       <div class="head">
         <label class="field grow">
@@ -631,7 +634,7 @@
         {#each rows as r, k (r.line)}
           <li class="row" aria-label={`Row ${k + 1}`}>
             {#if r.kind === "move"}
-              {@const c = r.command}
+              {const c = $derived(r.command)}
               <span
                 class="start small muted"
                 title="When it starts, from the start of the scene"
@@ -718,8 +721,8 @@
                     setRow(r.line, r.time, c.name, e.currentTarget.value)}
                 />
               {:else if c.params === "xy" || c.params === "teleport"}
-                {@const w = words(r.params, c.params === "xy" ? 2 : 3)}
-                {@const on = mapOf(c.params, w[2])}
+                {const w = $derived(words(r.params, c.params === "xy" ? 2 : 3))}
+                {const on = $derived(mapOf(c.params, w[2]))}
                 <span class="tile">
                   <TileField
                     value={tileOf(w)}

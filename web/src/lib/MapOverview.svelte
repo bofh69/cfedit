@@ -56,8 +56,7 @@
 
 {#snippet row(e: Entry)}
   <button
-    class="row"
-    class:selected={e.object === selected}
+    class={["row", { selected: e.object === selected }]}
     onclick={() => onshow(e)}
     title="Show it on the map"
   >
@@ -72,7 +71,7 @@
     class="tabs"
     role="group"
     aria-label="Map overview"
-    use:listKeys={{ grid: true }}
+    {@attach listKeys({ grid: true })}
   >
     {#each TABS as [k, label] (k)}
       <button aria-pressed={tab === k} onclick={() => (tab = k)}>
@@ -81,7 +80,7 @@
     {/each}
   </div>
 
-  <div class="list pane-scroll" use:listKeys={{ items: ".row" }}>
+  <div class="list pane-scroll" {@attach listKeys({ items: ".row" })}>
     {#if tab === "connections"}
       {#each wires as w (w.value)}
         <h4>
@@ -104,7 +103,7 @@
           <li class="exit">
             {@render row(e)}
             {#if onfollow && e.exit.kind === "map"}
-              {@const to = e.exit}
+              {const to = $derived(e.exit)}
               <button
                 class="glyph go"
                 onclick={() => onfollow(to)}

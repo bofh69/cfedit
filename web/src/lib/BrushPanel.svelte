@@ -438,14 +438,14 @@
 {#snippet thumbs(arches: string[])}
   <span class="thumbs">
     {#each arches as a, i (i)}
-      {@const src = archThumb(a, index)}
+      {const src = $derived(archThumb(a, index))}
       {#if src}<img {src} alt="" loading="lazy" />{/if}
     {/each}
   </span>
 {/snippet}
 
 {#snippet row(o: EditorObject, b: Brush, detail: string)}
-  <li class:selected={sameBrush(brush, b)}>
+  <li class={{ selected: sameBrush(brush, b) }}>
     <button class="pick" onclick={() => onchoose(b)} title={o.name}>
       {@render thumbs(previewArches(o))}
       <span class="name">{o.name}</span>
@@ -495,7 +495,7 @@
   class="tabs"
   role="group"
   aria-label="Brushes"
-  use:listKeys={{ grid: true }}
+  {@attach listKeys({ grid: true })}
 >
   <button aria-pressed={tab === "arches"} onclick={() => (tab = "arches")}>
     Arches
@@ -528,10 +528,13 @@
     <button onclick={newType}>New content type</button>
   </div>
   {#if library.error}<p class="error">{library.error}</p>{/if}
-  <ul class="pane-scroll" use:listKeys={{ items: "li > button:first-child" }}>
+  <ul
+    class="pane-scroll"
+    {@attach listKeys({ items: "li > button:first-child" })}
+  >
     {#each typeTree as { o, depth } (o.id)}
-      {@const b = contentBrush(o.id)}
-      <li class:selected={sameBrush(brush, b)}>
+      {const b = $derived(contentBrush(o.id))}
+      <li class={{ selected: sameBrush(brush, b) }}>
         <button
           class="pick"
           onclick={() => onchoose(b)}
@@ -562,8 +565,8 @@
       </li>
     {/each}
     {#if typeTree.length > 0}
-      {@const clear = contentBrush(0)}
-      <li class:selected={sameBrush(brush, clear)}>
+      {const clear = $derived(contentBrush(0))}
+      <li class={{ selected: sameBrush(brush, clear) }}>
         <button
           class="pick"
           onclick={() => onchoose(clear)}
@@ -573,8 +576,8 @@
           <span class="name">Clear</span>
         </button>
       </li>
-      {@const lock = contentBrush(-1)}
-      <li class:selected={sameBrush(brush, lock)}>
+      {const lock = $derived(contentBrush(-1))}
+      <li class={{ selected: sameBrush(brush, lock) }}>
         <button
           class="pick"
           onclick={() => onchoose(lock)}
@@ -594,9 +597,12 @@
   {/if}
   {#if examples.length > 0}
     <h4>Examples</h4>
-    <ul class="pane-scroll" use:listKeys={{ items: "li > button:first-child" }}>
+    <ul
+      class="pane-scroll"
+      {@attach listKeys({ items: "li > button:first-child" })}
+    >
       {#each examples as o (o.id)}
-        {@const ex = o.data as Example}
+        {const ex = $derived(o.data as Example)}
         <li>
           <span class="pick static" title={ex.source ?? ""}>
             <span class="name">{o.name}</span>
@@ -714,11 +720,10 @@
     {/if}
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
-      class="grid pane-scroll"
-      class:dropping={dropAt !== null}
+      class={["grid pane-scroll", { dropping: dropAt !== null }]}
       bind:this={gridEl}
-      use:keepFocus={".cell"}
-      use:listKeys={{ items: ".cell", grid: true }}
+      {@attach keepFocus(".cell")}
+      {@attach listKeys({ items: ".cell", grid: true })}
       ondragover={(e) => dragOver(e, null)}
       ondragleave={(e) => {
         if (!(e.currentTarget as Node).contains(e.relatedTarget as Node))
@@ -727,10 +732,16 @@
       ondrop={(e) => drop(e, null)}
     >
       {#each current.items as item, i (i)}
-        {@const src = itemThumb(item)}
+        {const src = $derived(itemThumb(item))}
         <button
-          class="cell"
-          class:drop-before={dropAt === i}
+          class={[
+            "cell",
+            {
+              "drop-before": dropAt === i,
+              selected: sameBrush(brush, item),
+              removing: removing && current.own?.mine,
+            },
+          ]}
           ondragover={(e) => dragOver(e, i)}
           ondrop={(e) => drop(e, i)}
           onkeydown={(e) => {
@@ -739,8 +750,6 @@
             e.preventDefault();
             void moveItem(i, e.key === "ArrowLeft" ? -1 : 1, true);
           }}
-          class:selected={sameBrush(brush, item)}
-          class:removing={removing && current.own?.mine}
           title={removing && current.own?.mine
             ? `Remove ${itemTitle(item)}`
             : itemTitle(item)}
@@ -793,9 +802,12 @@
       <button onclick={() => newGroup("random")}>New random group</button>
       <button onclick={() => newGroup("shape")}>New shape group</button>
     </div>
-    <ul class="pane-scroll" use:listKeys={{ items: "li > button:first-child" }}>
+    <ul
+      class="pane-scroll"
+      {@attach listKeys({ items: "li > button:first-child" })}
+    >
       {#each randoms as o (o.id)}
-        {@const n = (o.data as RandomGroup).entries.length}
+        {const n = $derived((o.data as RandomGroup).entries.length)}
         {@render row(
           o,
           { kind: "random", id: o.id },
@@ -816,11 +828,11 @@
       <h4>Built-in shape groups</h4>
       <ul
         class="pane-scroll"
-        use:listKeys={{ items: "li > button:first-child" }}
+        {@attach listKeys({ items: "li > button:first-child" })}
       >
         {#each shownBuiltins as b (b.family)}
-          {@const brushOf = familyBrush(b.family)}
-          <li class:selected={sameBrush(brush, brushOf)}>
+          {const brushOf = $derived(familyBrush(b.family))}
+          <li class={{ selected: sameBrush(brush, brushOf) }}>
             <button
               class="pick"
               onclick={() => onchoose(brushOf)}
@@ -848,9 +860,12 @@
       </ul>
     {/if}
   {:else}
-    <ul class="pane-scroll" use:listKeys={{ items: "li > button:first-child" }}>
+    <ul
+      class="pane-scroll"
+      {@attach listKeys({ items: "li > button:first-child" })}
+    >
       {#each prefabs as o (o.id)}
-        {@const c = o.data as { width: number; height: number }}
+        {const c = $derived(o.data as { width: number; height: number })}
         {@render row(
           o,
           { kind: "prefab", id: o.id },

@@ -37,9 +37,13 @@
   } = $props();
 </script>
 
-<ol class="stack" aria-label="Objects on the tile, top first" use:listKeys>
+<ol
+  class="stack"
+  aria-label="Objects on the tile, top first"
+  {@attach listKeys()}
+>
   {#each stack as o (o.id)}
-    {@const src = thumb(o.arch)}
+    {const src = $derived(thumb(o.arch))}
     <li>
       {#if !readonly && stack.length > 1}
         <input
@@ -51,7 +55,7 @@
         />
       {/if}
       <button
-        class:selected={chosen.has(o.id)}
+        class={{ selected: chosen.has(o.id) }}
         aria-pressed={chosen.has(o.id)}
         onclick={(e) => onchoose(o.id, e)}
         onkeydown={(e) => {

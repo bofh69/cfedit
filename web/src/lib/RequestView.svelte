@@ -441,7 +441,7 @@
 {:else if !detail}
   <p class="muted">Loading…</p>
 {:else}
-  {@const d = detail}
+  {const d = $derived(detail)}
   <div class="page" tabindex="-1">
     <div class="title">
       <h2>{d.title}</h2>
@@ -484,7 +484,7 @@
           <h3 id={`files-${id}`}>Files</h3>
           <ul>
             {#each d.files as f (f.position)}
-              <li class:picked={f.position === file?.position}>
+              <li class={{ picked: f.position === file?.position }}>
                 <button
                   class="link"
                   aria-current={f.position === file?.position}
@@ -546,7 +546,7 @@
     {/if}
 
     {#if file}
-      {@const f = file}
+      {const f = $derived(file)}
       {#if many}<h3><code>{f.path}</code></h3>{/if}
       <p class="provenance">
         {d.mine ? "Your" : `${d.author}'s`} copy →
@@ -744,8 +744,7 @@
             </div>
           {/if}
           <div
-            class="pair"
-            class:both={view === "both"}
+            class={["pair", { both: view === "both" }]}
             hidden={view === "three"}
           >
             {#if view !== "old"}
@@ -851,8 +850,10 @@
       <ol class="timeline pane-scroll">
         {#each entries as e (e.comment.id)}
           <li
-            class:event={e.comment.kind !== "comment"}
-            class:resolved={e.comment.resolved}
+            class={{
+              event: e.comment.kind !== "comment",
+              resolved: e.comment.resolved,
+            }}
           >
             {@render comment(e.comment)}
             {#if e.replies.length}
@@ -918,13 +919,13 @@
             class="about"
             role="radiogroup"
             aria-labelledby={`about-${id}`}
-            use:listKeys
+            {@attach listKeys()}
           >
             <label>
               <input type="radio" bind:group={anchor} value="request" />
               the whole request
             </label>
-            <label class:disabled={!focus}>
+            <label class={{ disabled: !focus }}>
               <input
                 type="radio"
                 bind:group={anchor}
@@ -934,7 +935,7 @@
               {focus ? `tile ${focus.x}, ${focus.y}` : "a tile (click one)"}
             </label>
             {#if focus && tileObjects.length}
-              <label class="object" class:disabled={anchor !== "tile"}>
+              <label class={["object", { disabled: anchor !== "tile" }]}>
                 on
                 <select
                   bind:value={object}
@@ -954,7 +955,7 @@
                 </select>
               </label>
             {/if}
-            <label class:disabled={line === null}>
+            <label class={{ disabled: line === null }}>
               <input
                 type="radio"
                 bind:group={anchor}
@@ -1040,7 +1041,7 @@
                 Withdraw
               </button>
               {#if d.state !== "approved" && file?.copy_id != null}
-                {@const copy = file.copy_id}
+                {const copy = $derived(file.copy_id)}
                 <button
                   class="minor"
                   onclick={() => go({ kind: "copy", id: copy })}

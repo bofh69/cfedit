@@ -535,9 +535,7 @@
   <!-- While the next file loads, the last one stays (dimmed), so the page
      does not jump; a note floats over it. -->
   <div
-    class="shown"
-    class:fills={shown.kind === "map"}
-    class:stale={loading}
+    class={["shown", { fills: shown.kind === "map", stale: loading }]}
     aria-busy={loading}
   >
     {#if loading}<p class="loading" role="status">Loading…</p>{/if}
@@ -581,11 +579,11 @@
         <section class="problems pane-fill">
           <h3>Problems: {summaryOf(checks.problems)}</h3>
           {#if checks.problems.length}
-            <ul class="pane-scroll" use:listKeys>
+            <ul class="pane-scroll" {@attach listKeys()}>
               {#each checks.problems as p, i (i)}
                 <li>
                   <button
-                    class:error={p.level === "error"}
+                    class={{ error: p.level === "error" }}
                     onclick={() => viewer?.inspect({ x: p.x, y: p.y })}
                   >
                     <span class="muted">{p.x}, {p.y}</span>
@@ -708,7 +706,7 @@
         <span class="muted">Pick one in each of the From and To columns.</span>
       </p>
     {/if}
-    <table use:tableKeys class="history">
+    <table {@attach tableKeys} class="history">
       <thead>
         <tr>
           {#if history.length > 1}
@@ -724,9 +722,9 @@
       </thead>
       <tbody>
         {#each history as h, i (h.commit)}
-          {@const current = at ? h === viewing : i === 0}
-          {@const changes = changesOf(i)}
-          <tr class:current>
+          {const current = $derived(at ? h === viewing : i === 0)}
+          {const changes = $derived(changesOf(i))}
+          <tr class={{ current }}>
             {#if history.length > 1}
               <td class="pick">
                 <input
@@ -766,7 +764,7 @@
                 </a>
               {/if}
               {#if changes}
-                {@const open = diff && sameDiff(diff, changes)}
+                {const open = $derived(diff && sameDiff(diff, changes))}
                 <a
                   href={formatRoute({ kind: "file", path, at, diff: changes })}
                   aria-current={open ? "page" : undefined}

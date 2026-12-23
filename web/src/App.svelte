@@ -307,7 +307,7 @@
             class="tabs"
             role="group"
             aria-label="Side panel"
-            use:listKeys={{ grid: true }}
+            {@attach listKeys({ grid: true })}
           >
             <span class="newfile" data-tour="newfile">
               <IconButton
@@ -368,11 +368,11 @@
             {#each tabs.list as t (t.key)}
               <TabPage key={t.key}>
                 <!-- The route is replaced when the tab is gone to again (at a
-                     tile, say): {@const} keeps the same file or copy from
+                     tile, say): $derived keeps the same file or copy from
                      loading anew, which would lose a copy's unsaved edits. -->
                 {#if t.route.kind === "file"}
-                  {@const path = t.route.path}
-                  {@const at = t.route.at}
+                  {const path = $derived(t.route.path)}
+                  {const at = $derived(t.route.at)}
                   <FileView
                     {path}
                     {at}
@@ -381,7 +381,7 @@
                     {index}
                   />
                 {:else if t.route.kind === "copy"}
-                  {@const id = t.route.id}
+                  {const id = $derived(t.route.id)}
                   <CopyEditor
                     {id}
                     tile={t.route.tile}
@@ -392,7 +392,7 @@
                     }}
                   />
                 {:else}
-                  {@const id = t.route.id}
+                  {const id = $derived(t.route.id)}
                   <RequestView
                     {id}
                     tile={t.route.tile}

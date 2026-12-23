@@ -104,7 +104,7 @@
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 
 <div class="table-wrap">
-  <table use:tableKeys>
+  <table {@attach tableKeys}>
     <thead>
       <tr>
         <th>Role</th>
@@ -127,7 +127,7 @@
                 {#if rule.kinds.length}<span class="muted">
                     ({rule.kinds.join(", ")})
                   </span>{/if}
-                <span class:deny={rule.effect === "deny"}>
+                <span class={{ deny: rule.effect === "deny" }}>
                   {rule.effect === "deny" ? "deny" : ""}
                   {rule.permissions.join(", ")}
                 </span>
@@ -152,7 +152,7 @@
 </div>
 
 {#if editing}
-  <form class="box" onsubmit={save} use:takeFocus={"[data-new]"}>
+  <form class="box" onsubmit={save} {@attach takeFocus("[data-new]")}>
     <h3>{editing.id ? `Edit ${editing.name}` : "New role"}</h3>
     <div class="row">
       <label>Name <input bind:value={editing.name} required /></label>
@@ -166,7 +166,7 @@
       <code>?</code> and <code>**</code> (any depth), such as
       <code>maps/scorn/**</code> or <code>lib/config/motd</code>.
     </p>
-    <div class="rules" use:keepFocus={'button[aria-label="Remove rule"]'}>
+    <div class="rules" {@attach keepFocus('button[aria-label="Remove rule"]')}>
       {#each editing.rules as rule, i (i)}
         <div class="row rule">
           <input

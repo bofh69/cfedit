@@ -270,8 +270,8 @@
 </datalist>
 
 {#snippet steps(i: number, key: "pre" | "post", list: Step[])}
-  {@const specs = key === "pre" ? CONDITIONS : EFFECTS}
-  {@const what = key === "pre" ? "condition" : "effect"}
+  {const specs = $derived(key === "pre" ? CONDITIONS : EFFECTS)}
+  {const what = $derived(key === "pre" ? "condition" : "effect")}
   <div class="section">
     <h4>
       {key === "pre" ? "Only when" : "Then"}
@@ -287,12 +287,12 @@
     </h4>
     <ul class="steps">
       {#each list as step, s (s)}
-        {@const spec = specs[step[0] ?? ""]}
-        {@const args = argsOf(step, spec)}
-        {@const q = questOf(step, spec)}
+        {const spec = $derived(specs[step[0] ?? ""])}
+        {const args = $derived(argsOf(step, spec))}
+        {const q = $derived(questOf(step, spec))}
         <li>
           <select
-            use:settle
+            {@attach settle}
             aria-label={`Kind of ${what} ${s + 1} of rule ${i + 1}`}
             value={step[0]}
             title={spec?.about}
@@ -305,14 +305,17 @@
             {#if !spec}<option value={step[0]}>{step[0]} (unknown)</option>{/if}
           </select>
           {#each args as a, k (k)}
-            {@const label = argName(spec, k)}
-            {@const isQuest = spec?.quest?.name === k}
-            {@const isStep = spec?.quest?.step === k}
+            {const label = $derived(argName(spec, k))}
+            {const isQuest = $derived(spec?.quest?.name === k)}
+            {const isStep = $derived(spec?.quest?.step === k)}
             <input
-              class:wide={!isStep &&
-                !/number|level|years|months|days|hours|minutes|connection/.test(
-                  label,
-                )}
+              class={{
+                wide:
+                  !isStep &&
+                  !/number|level|years|months|days|hours|minutes|connection/.test(
+                    label,
+                  ),
+              }}
               value={a}
               placeholder={label}
               title={label}
@@ -433,10 +436,9 @@
 
   <ol class="rules">
     {#each shown as { i, rule, text: raw } (i)}
-      {@const ps = problemsOf(i)}
+      {const ps = $derived(problemsOf(i))}
       <li
-        class="card"
-        class:hit={answering[0]?.i === i}
+        class={["card", { hit: answering[0]?.i === i }]}
         aria-label={`Rule ${i + 1}`}
         id={`${uid}-rule-${i}`}
         tabindex="-1"
@@ -643,7 +645,7 @@
                       )}
                   />
                   <select
-                    use:settle
+                    {@attach settle}
                     aria-label={`Type of reply ${k + 1} of rule ${i + 1}`}
                     value={rep[2] ?? ""}
                     disabled={readonly}

@@ -337,7 +337,7 @@
       <ol class="steps" aria-label="What the scene does">
         {#each played.steps as s, k (k)}
           <li
-            class:past={s.at <= time}
+            class={{ past: s.at <= time }}
             aria-current={done.at(-1) === s ? "step" : undefined}
           >
             <button

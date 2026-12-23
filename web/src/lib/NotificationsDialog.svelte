@@ -82,7 +82,7 @@
       {#if list.length}
         <ul aria-label="Notifications, newest first">
           {#each list as n (n.id)}
-            <li class:unread={!n.read}>
+            <li class={{ unread: !n.read }}>
               <button class="item" onclick={() => show(n)}>
                 <span class="what">
                   {#if !n.read}<span class="sr-only">Unread: </span>{/if}

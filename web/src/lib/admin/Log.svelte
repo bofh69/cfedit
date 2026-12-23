@@ -60,7 +60,7 @@
 {#if error}<p class="error" role="alert">{error}</p>{/if}
 
 <div class="table-wrap">
-  <table use:tableKeys>
+  <table {@attach tableKeys}>
     <thead>
       <tr>
         <th>When (UTC)</th>

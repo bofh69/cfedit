@@ -79,7 +79,7 @@
           </details>
         {:else}
           <code>{a.key}</code>:
-          <span class:was={a.from !== null}>{a.from ?? "(none)"}</span>
+          <span class={{ was: a.from !== null }}>{a.from ?? "(none)"}</span>
           →
           <span>{a.to ?? "(none)"}</span>
         {/if}
@@ -140,7 +140,7 @@
   {/if}
 
   {#if r.structure?.kind === "map"}
-    {@const s = r.structure}
+    {const s = $derived(r.structure)}
     {#if s.header.length}
       <h4>Map header</h4>
       {@render attrs(s.header)}
@@ -184,7 +184,7 @@
                   </td>
                 </tr>
               {:else}
-                <tr class:del={row.kind === "-"} class:add={row.kind === "+"}>
+                <tr class={{ del: row.kind === "-", add: row.kind === "+" }}>
                   <td class="no">{row.old ?? ""}</td>
                   <td class="no">
                     {#if online && row.new !== undefined}

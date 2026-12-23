@@ -179,7 +179,7 @@
       {/if}
     </p>
     {#if found.length}
-      <ul class="found pane-scroll" use:listKeys>
+      <ul class="found pane-scroll" {@attach listKeys()}>
         {#each found.slice(0, 500) as f, i (i)}
           <li>
             <button

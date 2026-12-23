@@ -62,7 +62,7 @@
 
 {#if rows.length}
   <div class="table-wrap">
-    <table use:tableKeys aria-label="Where review is optional">
+    <table {@attach tableKeys} aria-label="Where review is optional">
       <thead>
         <tr><th>Pattern</th><th>Since</th><th></th></tr>
       </thead>

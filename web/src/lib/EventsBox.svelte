@@ -62,7 +62,7 @@
         </thead>
         <tbody>
           {#each events as ev (ev.path[0])}
-            {@const file = scriptFile(ev.script, mapPath)}
+            {const file = $derived(scriptFile(ev.script, mapPath))}
             <tr>
               <td class="kind">{ev.kind}</td>
               <td>

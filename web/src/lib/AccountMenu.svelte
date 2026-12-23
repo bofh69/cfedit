@@ -222,7 +222,7 @@
           class="menu"
           role="group"
           aria-label="Account and settings"
-          use:listKeys
+          {@attach listKeys()}
           onclick={(e) => {
             if ((e.target as Element).closest("button")) menuOpen = false;
           }}

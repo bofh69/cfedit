@@ -225,9 +225,14 @@
   <ol class="log pane-scroll" bind:this={logEl} aria-label="Conversation">
     {#each log as e, i (i)}
       <li
-        class={e.kind}
-        class:problem={(e.kind === "effect" && e.problem) ||
-          (e.kind === "note" && e.rule !== undefined)}
+        class={[
+          e.kind,
+          {
+            problem:
+              (e.kind === "effect" && e.problem) ||
+              (e.kind === "note" && e.rule !== undefined),
+          },
+        ]}
       >
         {#if e.kind === "player"}
           <span class="who">You {VERBS[e.type] ?? "say"}:</span>

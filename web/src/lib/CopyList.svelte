@@ -35,11 +35,11 @@
       copy)”.
     </p>
   {/if}
-  <ul use:listKeys>
+  <ul {@attach listKeys()}>
     {#each copies as c (c.id)}
       <li>
         <button
-          class:selected={c.id === selected}
+          class={{ selected: c.id === selected }}
           onclick={() => go({ kind: "copy", id: c.id })}
           title={c.can_edit
             ? undefined

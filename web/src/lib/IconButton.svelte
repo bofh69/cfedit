@@ -51,11 +51,10 @@
   const id = `tip-${Math.random().toString(36).slice(2, 10)}`;
 </script>
 
-<span class="wrap" class:end={tip === "end"} class:left={tip === "left"}>
+<span class={["wrap", { end: tip === "end", left: tip === "left" }]}>
   <button
     type="button"
-    class:active
-    class:flat
+    class={{ active, flat }}
     aria-label={label}
     aria-pressed={active}
     aria-expanded={expanded}
@@ -78,8 +77,7 @@
       <path d={ICONS[icon]} />
     </svg>
     {#if badge}<span
-        class="badge"
-        class:dot={badge === true}
+        class={["badge", { dot: badge === true }]}
         aria-hidden="true"
       >
         {badge === true ? "" : badge}

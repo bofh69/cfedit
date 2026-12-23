@@ -58,11 +58,11 @@
         : "No closed review requests."}
     </p>
   {/if}
-  <ul use:listKeys>
+  <ul {@attach listKeys()}>
     {#each requests as r (r.id)}
       <li>
         <button
-          class:selected={r.id === selected}
+          class={{ selected: r.id === selected }}
           onclick={() => go({ kind: "request", id: r.id })}
         >
           <span class="title">

@@ -249,7 +249,7 @@
   </p>
   <ul class="cards">
     {#each faces as { at, block: f } (at)}
-      {@const colour = has(f, "magicmap")}
+      {const colour = $derived(has(f, "magicmap"))}
       <li class="card">
         <FacePreview face={f.name} {index} caption={false} />
         <div class="fields">
@@ -280,7 +280,7 @@
                       : "transparent"}
                   ></span>
                   <select
-                    use:settle
+                    {@attach settle}
                     id={`${listId}-${at}-${field.key}`}
                     value={colour ?? ""}
                     disabled={readonly}
@@ -377,7 +377,7 @@
   </p>
   <ul class="cards">
     {#each animations as { at, block: a } (at)}
-      {@const fr = animationFrames(a)}
+      {const fr = $derived(animationFrames(a))}
       <li class="card anim">
         <FacePreview frames={fr.frames} {index} caption={false} />
         <div class="fields">

@@ -161,7 +161,7 @@
 </script>
 
 {#snippet table(fields: HeaderField[])}
-  <table use:tableKeys class="attrs">
+  <table {@attach tableKeys} class="attrs">
     <tbody>
       {#each fields as f (f.key)}
         <tr>
@@ -214,7 +214,7 @@
               />
             {/if}
             {#if f.key.startsWith("tile_path_") && path}
-              {@const to = tilePath(path, view, sideOf(f))}
+              {const to = $derived(tilePath(path, view, sideOf(f)))}
               {#if has(f.key)}
                 <button
                   class="minor"
@@ -306,7 +306,7 @@
   <h3>Map</h3>
   {#key `${refresh}/${used}`}
     {#each HEADER_GROUPS as group (group.title)}
-      {@const fields = shownOf(group.fields)}
+      {const fields = $derived(shownOf(group.fields))}
       {#if fields.length}
         {#if group.foldable}
           <details open={group.fields.some(hasField)}>
@@ -324,7 +324,7 @@
     {/each}
     {#if others.length}
       <h4>Other keys</h4>
-      <table use:tableKeys class="attrs">
+      <table {@attach tableKeys} class="attrs">
         <tbody>
           {#each others as key (key)}
             <tr>

@@ -153,7 +153,7 @@
       class="seg"
       role="group"
       aria-label="Attribute view"
-      use:listKeys={{ grid: true }}
+      {@attach listKeys({ grid: true })}
     >
       <button
         aria-pressed={attrView === "form"}

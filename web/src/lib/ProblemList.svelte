@@ -23,11 +23,11 @@
     <span class="muted small">{summary}</span>
   </h3>
   {#if problems.length}
-    <ul class="pane-scroll" use:listKeys>
+    <ul class="pane-scroll" {@attach listKeys()}>
       {#each problems as p, i (i)}
         <li>
           <button
-            class:error={p.level === "error"}
+            class={{ error: p.level === "error" }}
             onclick={() => onshow(p, i)}
             title="Select its tile and object (F8 goes to the next)"
           >

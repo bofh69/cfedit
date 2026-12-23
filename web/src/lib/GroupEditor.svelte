@@ -371,16 +371,16 @@
         weight to make it twice as likely.
       </p>
       <table
-        use:tableKeys
+        {@attach tableKeys}
         class="entries"
-        use:keepFocus={'button[aria-label^="Remove"]'}
+        {@attach keepFocus('button[aria-label^="Remove"]')}
       >
         <thead>
           <tr><th></th><th>Arch</th><th>Weight</th><th>Share</th><th></th></tr>
         </thead>
         <tbody>
           {#each random.entries as e, i (i)}
-            {@const src = archThumb(e.arch, index)}
+            {const src = $derived(archThumb(e.arch, index))}
             <tr>
               <td class="thumb">
                 {#if src}<img {src} alt="" />{/if}
@@ -435,7 +435,7 @@
         <label>
           Fill the slots from a wall family
           <select
-            use:settle
+            {@attach settle}
             onchange={(e) => {
               fromFamily(e.currentTarget.value);
               e.currentTarget.value = "";
@@ -450,8 +450,10 @@
       {/if}
       <div class="slots">
         {#each ORDER as m (m)}
-          {@const p = shape.slots[m] ?? null}
-          {@const src = typeof p === "string" ? archThumb(p, index) : null}
+          {const p = $derived(shape.slots[m] ?? null)}
+          {const src = $derived(
+            typeof p === "string" ? archThumb(p, index) : null,
+          )}
           <div class="slot">
             <div class="head" title={SLOT_NAMES[m]}>
               <span class="glyph">{SLOT_GLYPHS[m]}</span>
@@ -469,7 +471,7 @@
             {/if}
             {#if randoms.length > 0}
               <select
-                use:settle
+                {@attach settle}
                 aria-label={`${SLOT_NAMES[m]}: random group`}
                 value={p && typeof p === "object" ? String(p.random) : ""}
                 onchange={(e) => {
@@ -500,7 +502,7 @@
         >
           Inside filled rectangles
           <select
-            use:settle
+            {@attach settle}
             value={interiorKind()}
             onchange={(e) => setInteriorKind(e.currentTarget.value)}
           >
@@ -523,7 +525,7 @@
           />
         {:else if shape.interior && "random" in shape.interior}
           <select
-            use:settle
+            {@attach settle}
             aria-label="Interior random group"
             value={String(shape.interior.random)}
             onchange={(e) =>
@@ -535,7 +537,7 @@
           </select>
         {:else if shape.interior && "content" in shape.interior}
           <select
-            use:settle
+            {@attach settle}
             aria-label="Interior content type"
             value={String(shape.interior.content)}
             onchange={(e) =>
@@ -561,7 +563,7 @@
         <label>
           Sub-type of
           <select
-            use:settle
+            {@attach settle}
             value={content.parent === null ? "" : String(content.parent)}
             onchange={(e) =>
               (content.parent = e.currentTarget.value
@@ -608,7 +610,7 @@
                   <dl>
                     {#each DIRECTIONS as dir, d (dir)}
                       <dt>{dir}</dt>
-                      <dd class:muted={!t.sides[d]}>
+                      <dd class={{ muted: !t.sides[d] }}>
                         {t.sides[d] ?? "anything"}
                       </dd>
                     {/each}
@@ -620,7 +622,7 @@
         </details>
       {/if}
     {:else if editing.kind === "example"}
-      {@const ex = editing.data as Example}
+      {const ex = $derived(editing.data as Example)}
       <p class="muted">
         {ex.width} × {ex.height} tiles{ex.source ? ` from ${ex.source}` : ""}, {ex.cells.filter(
           (c) => c.label !== null,

@@ -133,14 +133,13 @@
 </script>
 
 {#snippet item(arch: string, showFolder = false)}
-  {@const src = thumb(arch)}
-  {@const info = index?.arches[arch]}
-  {@const foot = footprint(info)}
-  {@const fav = favourites.includes(arch)}
+  {const src = $derived(thumb(arch))}
+  {const info = $derived(index?.arches[arch])}
+  {const foot = $derived(footprint(info))}
+  {const fav = $derived(favourites.includes(arch))}
   <li>
     <button
-      class="pick"
-      class:selected={arch === selected}
+      class={["pick", { selected: arch === selected }]}
       data-arch={arch}
       onclick={() => onselect(arch)}
       title={`${arch}${info?.folder ? ` (${info.folder})` : ""}. F: ${fav ? "unmark as" : "mark as a"} favourite`}
@@ -163,7 +162,7 @@
           >
             {#each foot.cells as row, y (y)}
               {#each row as on, x (x)}
-                <span class:on class:head={x === foot.headX && y === foot.headY}
+                <span class={{ on, head: x === foot.headX && y === foot.headY }}
                 ></span>
               {/each}
             {/each}
@@ -173,8 +172,7 @@
       {/if}
     </button>
     <button
-      class="star"
-      class:fav
+      class={["star", { fav }]}
       tabindex="-1"
       aria-pressed={fav}
       aria-label={`Favourite ${arch}`}
@@ -193,7 +191,7 @@
   class="palette pane-fill"
   bind:this={root}
   onkeydowncapture={listKeysExtra}
-  use:listKeys={{ items: "ul button.pick" }}
+  {@attach listKeys({ items: "ul button.pick" })}
 >
   <input
     type="search"

@@ -175,7 +175,7 @@
         id={`palette-${i}`}
         role="option"
         aria-selected={i === active}
-        class:active={i === active}
+        class={{ active: i === active }}
         onclick={() => run(c)}
         onpointermove={() => (active = i)}
       >

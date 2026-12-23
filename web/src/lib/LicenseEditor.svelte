@@ -181,8 +181,8 @@
     {#each problemsAt(null) as p, k (k)}<p class={cls(p)}>{p.message}</p>{/each}
     <ol class="rows">
       {#each rows as r, k (r.line)}
-        {@const n = k + 1}
-        {@const info = r.key === null ? null : FIELD.get(r.key)}
+        {const n = $derived(k + 1)}
+        {const info = $derived(r.key === null ? null : FIELD.get(r.key))}
         <li aria-label={`Row ${n}`}>
           <div class="row">
             {#if r.key === null}
@@ -213,7 +213,7 @@
                 {#if !info}<option value={r.key}>{r.key}</option>{/if}
               </select>
               {#if r.key === "license"}
-                {@const known = findLicence(r.value)}
+                {const known = $derived(findLicence(r.value))}
                 {#if typing.has(r.line) || (!known && r.value.trim())}
                   <input
                     class="grow"
@@ -306,10 +306,10 @@
                   </a>
                 {/if}
                 {#if r.key === "licenseurl" && !readonly}
-                  {@const lic = file.licenceOf(r.line)}
-                  {@const want = lic
-                    ? findLicence(lic.value)?.urls[0]
-                    : undefined}
+                  {const lic = $derived(file.licenceOf(r.line))}
+                  {const want = $derived(
+                    lic ? findLicence(lic.value)?.urls[0] : undefined,
+                  )}
                   {#if want && want !== r.value.trim() && !findLicence(lic!.value)!.urls.includes(r.value.trim())}
                     <button
                       class="minor"

@@ -53,7 +53,7 @@
     class="tabs"
     role="tablist"
     aria-label="Administration"
-    use:listKeys={{ grid: true }}
+    {@attach listKeys({ grid: true })}
   >
     {#each tabs as t (t)}
       <button

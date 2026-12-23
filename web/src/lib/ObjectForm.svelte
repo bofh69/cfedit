@@ -485,10 +485,10 @@
 {/snippet}
 
 {#snippet pairRow(p: Pair)}
-  {@const mine = p.pair.some((r) => own.has(r.key))}
-  {@const shown = tileOf(p, (k) => own.get(k) ?? inherited.get(k))}
-  {@const keys = p.pair.map((r) => r.key) as [string, string]}
-  <tr class:mine data-help={p.text}>
+  {const mine = $derived(p.pair.some((r) => own.has(r.key)))}
+  {const shown = $derived(tileOf(p, (k) => own.get(k) ?? inherited.get(k)))}
+  {const keys = $derived(p.pair.map((r) => r.key) as [string, string])}
+  <tr class={{ mine }} data-help={p.text}>
     <th title={p.text}>{p.label}</th>
     <td>
       <TileField
@@ -524,14 +524,18 @@
 {/snippet}
 
 {#snippet flagsRow(f: Flags)}
-  {@const mine = f.flags.filter((r) => own.has(r.key))}
-  <tr class:mine={mine.length > 0}>
+  {const mine = $derived(f.flags.filter((r) => own.has(r.key)))}
+  <tr class={{ mine: mine.length > 0 }}>
     <th>{f.label}</th>
     <td>
       <details class="bits">
         <summary>{flagNames(f)}</summary>
         {#each f.flags as r (r.key)}
-          <label title={r.text} data-help={r.text} class:mine={own.has(r.key)}>
+          <label
+            title={r.text}
+            data-help={r.text}
+            class={{ mine: own.has(r.key) }}
+          >
             <input
               id={`f-${r.key}`}
               type="checkbox"
@@ -562,9 +566,9 @@
 {/snippet}
 
 {#snippet row(r: Row)}
-  {@const v = value(r.key)}
-  {@const mine = own.has(r.key)}
-  <tr class:mine data-help={r.text}>
+  {const v = $derived(value(r.key))}
+  {const mine = $derived(own.has(r.key))}
+  <tr class={{ mine }} data-help={r.text}>
     <th title={r.text}>
       <label for={`f-${r.key}`}>{r.label}</label>
     </th>
@@ -578,7 +582,7 @@
           onchange={(e) => set(r.key, e.currentTarget.checked ? "1" : "0")}
         />
       {:else if r.field.kind === "move"}
-        {@const moves = parseMoves(v)}
+        {const moves = $derived(parseMoves(v))}
         <details class="bits" id={`f-${r.key}`}>
           <summary>{bitNames(r)}</summary>
           {#each MOVES as m (m)}
@@ -620,10 +624,10 @@
           {/each}
         </details>
       {:else if r.field.parts}
-        {@const n = bitsOf(v)}
+        {const n = $derived(bitsOf(v))}
         <span class="parts" id={`f-${r.key}`}>
           {#each r.field.parts as p (p.mask)}
-            {@const cur = n & p.mask}
+            {const cur = $derived(n & p.mask)}
             <label>
               <span class="muted">{p.name}</span>
               <select
@@ -646,9 +650,9 @@
           {/each}
         </span>
       {:else if CHOICES[r.key]}
-        {@const kind = CHOICES[r.key]!}
-        {@const c = choiceFor(kind)}
-        {@const list = kind === "treasure" ? treasureFile(v) : null}
+        {const kind = $derived(CHOICES[r.key]!)}
+        {const c = $derived(choiceFor(kind))}
+        {const list = $derived(kind === "treasure" ? treasureFile(v) : null)}
         <ChoiceField
           id={`f-${r.key}`}
           value={own.get(r.key)}
@@ -731,7 +735,7 @@
       </summary>
       <p class="small">{def.desc}</p>
       {#if arch}
-        {@const file = `arch/${arch.source}`}
+        {const file = $derived(`arch/${arch.source}`)}
         <p class="muted small">
           Arch defined in
           <a
@@ -771,9 +775,11 @@
     />
     {#if error}<p class="error small">{error}</p>{/if}
     <table
-      use:tableKeys
+      {@attach tableKeys}
       class="form"
-      use:keepFocus={'button[aria-label^="Remove"], button[aria-label^="Use the arch"]'}
+      {@attach keepFocus(
+        'button[aria-label^="Remove"], button[aria-label^="Use the arch"]',
+      )}
     >
       <colgroup><col class="label" /><col /><col class="button" /></colgroup>
       <tbody>
@@ -803,9 +809,11 @@
       <details open={query.trim() !== ""}>
         <summary class="group">Other attributes ({others.length})</summary>
         <table
-          use:tableKeys
+          {@attach tableKeys}
           class="form"
-          use:keepFocus={'button[aria-label^="Remove"], button[aria-label^="Use the arch"]'}
+          {@attach keepFocus(
+            'button[aria-label^="Remove"], button[aria-label^="Use the arch"]',
+          )}
         >
           <colgroup>
             <col class="label" /><col /><col class="button" />

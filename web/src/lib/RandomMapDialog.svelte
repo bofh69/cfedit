@@ -128,9 +128,9 @@
           <legend>{group.label}</legend>
           <p class="muted small">{group.help}</p>
           {#each group.settings as s}
-            {@const id = `random-map-${s.key}`}
-            {@const kind = RANDOM_SETTINGS[s.key]}
-            {@const err = errorOf(s.key)}
+            {const id = $derived(`random-map-${s.key}`)}
+            {const kind = $derived(RANDOM_SETTINGS[s.key])}
+            {const err = $derived(errorOf(s.key))}
             <div class="field">
               <label for={id}>{s.label}</label>
               {#if RANDOM_CHOICES[s.key]}

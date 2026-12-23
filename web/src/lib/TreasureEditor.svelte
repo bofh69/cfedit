@@ -426,17 +426,19 @@
 {/snippet}
 
 {#snippet chainView(at: number, chain: Chain, cp: EntryPath, one: boolean)}
-  {@const sh = shares(chain, one)}
+  {const sh = $derived(shares(chain, one))}
   <ol class="chain">
     {#each chain.entries as e, i (i)}
-      {@const p = [...cp, i]}
-      {@const ref = entryRef(e)}
-      {@const own = problemsAt(at, p)}
-      {@const extra = entryLines(e).filter(
-        ([k]) =>
-          k !== "arch" &&
-          k !== "list" &&
-          !["chance", "magic", "nrof"].includes(k),
+      {const p = $derived([...cp, i])}
+      {const ref = $derived(entryRef(e))}
+      {const own = $derived(problemsAt(at, p))}
+      {const extra = $derived(
+        entryLines(e).filter(
+          ([k]) =>
+            k !== "arch" &&
+            k !== "list" &&
+            !["chance", "magic", "nrof"].includes(k),
+        ),
       )}
       <li class="entry" aria-label={label(p)}>
         <div class="row">
@@ -454,7 +456,7 @@
             </span>
           {/if}
           <select
-            use:settle
+            {@attach settle}
             aria-label={`What ${label(p)} makes`}
             value={ref?.kind ?? "arch"}
             disabled={readonly}
@@ -577,7 +579,7 @@
           </p>
         {/each}
         {#each ["yes", "no"] as const as which (which)}
-          {@const b = entryBranch(e, which)}
+          {const b = $derived(entryBranch(e, which))}
           {#if b}
             <div class="branch">
               <span class="small muted branch-head">
@@ -625,9 +627,9 @@
     {/each}
   </ol>
   {#if !readonly}
-    {@const k = addKey(at, cp)}
-    {@const a = adding[k] ?? { kind: "arch", name: "" }}
-    {@const where = whereOf(cp)}
+    {const k = $derived(addKey(at, cp))}
+    {const a = $derived(adding[k] ?? { kind: "arch" as const, name: "" })}
+    {const where = $derived(whereOf(cp))}
     <div class="add">
       <select
         aria-label={`Kind of new entry in ${where}`}
@@ -675,7 +677,7 @@
   </p>
 {:else if file}
   {#if error}<p class="error" role="alert">{error}</p>{/if}
-  <div class="layout" class:single={lists.length < 2 && readonly}>
+  <div class={["layout", { single: lists.length < 2 && readonly }]}>
     {#if lists.length > 1 || !readonly}
       <nav class="lists" aria-label="Treasure lists">
         <h3>Lists <span class="muted small">({lists.length})</span></h3>
@@ -689,7 +691,7 @@
         {/if}
         <ul>
           {#each shownLists as { at, list } (at)}
-            {@const n = listProblems(at)}
+            {const n = $derived(listProblems(at))}
             <li>
               <button
                 aria-current={current?.at === at ? "true" : undefined}
@@ -735,7 +737,7 @@
     {/if}
 
     {#if current}
-      {@const { at, list } = current}
+      {const { at, list } = $derived(current)}
       <section class="list" aria-label={`The list ${list.name}`}>
         <div class="head">
           <label class="name">
@@ -748,7 +750,7 @@
             />
           </label>
           <select
-            use:settle
+            {@attach settle}
             aria-label="Kind of list"
             value={list.kind}
             disabled={readonly}

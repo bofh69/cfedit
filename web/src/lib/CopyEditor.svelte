@@ -721,7 +721,7 @@
         class="modes"
         role="group"
         aria-label={locked ? "Show as" : "Edit as"}
-        use:listKeys={{ grid: true }}
+        {@attach listKeys({ grid: true })}
       >
         <button
           aria-pressed={mode === "map"}
@@ -1076,7 +1076,7 @@
     {/if}
   {/if}
   {#if isImage}
-    {@const shownVersion = viewing?.number ?? detail.current?.number}
+    {const shownVersion = $derived(viewing?.number ?? detail.current?.number)}
     <div class="image">
       {#if shownVersion !== undefined}
         <img
@@ -1147,8 +1147,8 @@
     <div class="title">
       <span class="badge">private copy</span>
       {#if detail.origin_commit}
-        {@const copyPath = detail.path}
-        {@const gitPath = detail.moved_from ?? detail.path}
+        {const copyPath = $derived(detail.path)}
+        {const gitPath = $derived(detail.moved_from ?? detail.path)}
         <button
           class="minor"
           onclick={() => {
@@ -1210,10 +1210,10 @@
       Current version {detail.current?.number}.
     </p>
     {#if report && report.problems.length}
-      {@const errors = report.problems.filter(
-        (p) => p.level === "error",
-      ).length}
-      {@const warnings = report.problems.length - errors}
+      {const errors = $derived(
+        report.problems.filter((p) => p.level === "error").length,
+      )}
+      {const warnings = $derived(report.problems.length - errors)}
       <details class="report" open={errors > 0}>
         <summary>
           Checks of version {report.version}:
@@ -1242,10 +1242,10 @@
     {/if}
   </PaneTab>
   <PaneTab side="bottom" id="versions" label="Versions" order={1}>
-    <table use:tableKeys>
+    <table {@attach tableKeys}>
       <tbody>
         {#each detail.versions as v (v.number)}
-          <tr class:current={v.number === detail.current?.number}>
+          <tr class={{ current: v.number === detail.current?.number }}>
             <td>{v.number}</td>
             <td>{v.created_at.slice(0, 16).replace("T", " ")}</td>
             <td>{v.message || "—"}</td>

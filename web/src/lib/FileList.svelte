@@ -259,9 +259,9 @@
     label: string,
     remove: ((path: string) => void) | null,
   )}
-    <ul class="quicklist" aria-label={label} use:listKeys>
+    <ul class="quicklist" aria-label={label} {@attach listKeys()}>
       {#each paths as p (p)}
-        {@const [name, dir] = split(p)}
+        {const [name, dir] = $derived(split(p))}
         <li>
           <button
             class="open"
@@ -334,8 +334,7 @@
         aria-level={row.depth + 1}
         data-path={row.node.path}
         tabindex={row.node.path === tabStop ? 0 : -1}
-        class:selected={row.node.path === selected}
-        class:dir={row.node.isDir}
+        class={{ selected: row.node.path === selected, dir: row.node.isDir }}
         style:padding-left={`${8 + row.depth * 14}px`}
         title={row.node.path}
         onfocus={() => (current = row.node.path)}

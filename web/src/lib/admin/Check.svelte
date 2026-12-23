@@ -59,7 +59,7 @@
   <p>
     <code>{result.path}</code> is of the kind <strong>{result.kind}</strong> for rights.
   </p>
-  <table use:tableKeys>
+  <table {@attach tableKeys}>
     <thead>
       <tr>
         <th>Permission</th>
@@ -71,7 +71,7 @@
       {#each result.decisions as d (d.permission)}
         <tr>
           <td>{d.permission}</td>
-          <td class:deny={!d.allowed}>{d.allowed ? "yes" : "no"}</td>
+          <td class={{ deny: !d.allowed }}>{d.allowed ? "yes" : "no"}</td>
           <td>
             {#if d.rule}
               {explainRule(d.rule)}{#if d.admin && !d.rule.allow}

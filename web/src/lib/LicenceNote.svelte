@@ -78,11 +78,12 @@
     {:else}
       <dl>
         {#each found.file.licences() as l (l.line)}
-          {@const known = findLicence(l.value)}
-          {@const url =
-            found.file.urlsOf(l.line)[0]?.value.trim() || known?.urls[0]}
+          {const known = $derived(findLicence(l.value))}
+          {const url = $derived(
+            found.file.urlsOf(l.line)[0]?.value.trim() || known?.urls[0],
+          )}
           <dt>Licence</dt>
-          <dd class:warn={!known || known.unclear}>
+          <dd class={{ warn: !known || known.unclear }}>
             {#if url && /^https?:\/\//.test(url)}<a
                 href={url}
                 target="_blank"

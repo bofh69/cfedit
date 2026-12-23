@@ -109,17 +109,11 @@
   }
 </script>
 
-<div
-  class="pane {side}"
-  class:collapsed
-  class:empty
-  style:--pane-size="{size}px"
->
+<div class={["pane", side, { collapsed, empty }]} style:--pane-size="{size}px">
   <!-- A focusable separator is a control (it resizes the pane). -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
   <div
-    class="grip"
-    class:dragging
+    class={["grip", { dragging }]}
     role="separator"
     aria-orientation={vertical ? "vertical" : "horizontal"}
     aria-label={`Resize ${label}`}

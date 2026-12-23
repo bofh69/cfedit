@@ -208,8 +208,8 @@
     {onwheel}
   >
     {#each tabs.list as t (t.key)}
-      {@const shown = t.key === tabs.active}
-      <div class="tab" class:shown class:preview={!t.kept}>
+      {const shown = $derived(t.key === tabs.active)}
+      <div class={["tab", { shown, preview: !t.kept }]}>
         <button
           type="button"
           role="tab"
