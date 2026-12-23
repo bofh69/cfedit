@@ -1,6 +1,8 @@
 //! The structural diff as text for a terminal, worded as in the web app.
 
-use cf_formats::diff::{AttrChange, Change, ObjectChange, StructureDiff};
+use cf_formats::diff::{
+    AttrChange, Change, CommentChange, DetailedDiff, ObjectChange, StructureDiff,
+};
 
 #[derive(Clone, Copy)]
 pub enum Style {
@@ -80,14 +82,20 @@ fn value(v: &Option<String>) -> String {
 
 /// Writes the changes. `whole`: the file itself was added or removed.
 /// Returns whether there were any.
-pub fn structure(out: &mut Out, s: &StructureDiff, whole: bool) -> bool {
+pub fn structure(out: &mut Out, d: &DetailedDiff, whole: bool) -> bool {
     let many = |n: usize, one: &str, more: &str| {
         format!("{n} {} changed", if n == 1 { one } else { more })
     };
-    match s {
+    if !d.comments.is_empty() {
+        out.title("Comments outside objects");
+        comments(out, 1, &d.comments);
+    }
+    let listed = match &d.structure {
         StructureDiff::Map { header, tiles } => {
-            if !header.is_empty() {
+            let has_header = !header.is_empty() || !d.header_comments.is_empty();
+            if has_header {
                 out.title("Map header");
+                comments(out, 1, &d.header_comments);
                 header.iter().for_each(|a| attribute(out, 1, a, whole));
             }
             if !tiles.is_empty() {
@@ -97,7 +105,7 @@ pub fn structure(out: &mut Out, s: &StructureDiff, whole: bool) -> bool {
                 out.indented(Style::Place, 1, &format!("Tile {}, {}", t.x, t.y));
                 t.objects.iter().for_each(|o| object(out, 2, o));
             }
-            !header.is_empty() || !tiles.is_empty()
+            has_header || !tiles.is_empty()
         }
         StructureDiff::Arch { arches } => {
             if !arches.is_empty() {
@@ -106,6 +114,17 @@ pub fn structure(out: &mut Out, s: &StructureDiff, whole: bool) -> bool {
             arches.iter().for_each(|o| object(out, 1, o));
             !arches.is_empty()
         }
+    };
+    listed || !d.comments.is_empty()
+}
+
+fn comments(out: &mut Out, depth: usize, list: &[CommentChange]) {
+    for c in list {
+        let (style, sign) = match c.change {
+            Change::Removed => (Style::Removed, '-'),
+            _ => (Style::Added, '+'),
+        };
+        out.indented(style, depth, &format!("{sign} {}", shown(&c.text)));
     }
 }
 
@@ -121,10 +140,15 @@ fn object(out: &mut Out, depth: usize, o: &ObjectChange) {
     }
     if o.moved {
         line += " (moved in the stack)";
-    } else if o.change == Change::Changed && o.attrs.is_empty() && o.inventory.is_empty() {
+    } else if o.change == Change::Changed
+        && o.attrs.is_empty()
+        && o.comments.is_empty()
+        && o.inventory.is_empty()
+    {
         line += " (only the layout of its lines)";
     }
     out.indented(style, depth, &line);
+    comments(out, depth + 2, &o.comments);
     let whole = o.change != Change::Changed;
     o.attrs
         .iter()

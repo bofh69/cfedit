@@ -24,6 +24,14 @@ pub enum Change {
     Changed,
 }
 
+/// A comment that was added or removed (one that changed is both).
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct CommentChange {
+    pub change: Change,
+    /// The whole line, with its `#`.
+    pub text: String,
+}
+
 /// An object that was added, removed or changed.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct ObjectChange {
@@ -36,6 +44,10 @@ pub struct ObjectChange {
     /// removed one: all of them, from [`diff_detailed`] only.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub attrs: Vec<AttrChange>,
+    /// The comments in it that were added or removed, from
+    /// [`diff_detailed`] only.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub comments: Vec<CommentChange>,
     /// For a changed object: what changed in its inventory. For an added or
     /// removed one: all of it, from [`diff_detailed`] only.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -125,6 +137,15 @@ impl Differ {
             self.hidden = f();
         }
     }
+
+    /// What changed between two lists of comments, for a detailed diff.
+    fn comments(&self, a: &[&str], b: &[&str]) -> CommentDiff {
+        if self.detailed {
+            comment_diff(a, b)
+        } else {
+            CommentDiff::default()
+        }
+    }
 }
 
 /// An added or removed object. `skip`: attributes shown some other way.
@@ -134,6 +155,7 @@ fn whole(d: &mut Differ, change: Change, o: &Object, skip: &[&str]) -> ObjectCha
         arch: o.name.clone(),
         name: o.attr("name").map(str::to_string),
         attrs: Vec::new(),
+        comments: Vec::new(),
         inventory: Vec::new(),
         moved: false,
     };
@@ -154,30 +176,138 @@ fn whole(d: &mut Differ, change: Change, o: &Object, skip: &[&str]) -> ObjectCha
                 },
             })
             .collect();
+        out.comments = comments(o)
+            .into_iter()
+            .map(|text| CommentChange {
+                change,
+                text: text.to_string(),
+            })
+            .collect();
         out.inventory = o.inventory().map(|i| whole(d, change, i, &[])).collect();
     }
     out
 }
 
-/// Whether an object has comments, or an attribute given twice, which its
-/// list of attributes does not show.
+/// A comment (or other text that is not understood), without its line
+/// ending; `None` for a blank line.
+fn comment(raw: &str) -> Option<&str> {
+    (!raw.trim().is_empty()).then(|| content(raw))
+}
+
+/// The comments in an object, without those in its inventory.
+fn comments(o: &Object) -> Vec<&str> {
+    o.body
+        .iter()
+        .filter_map(|f| match f {
+            Field::Raw(raw) => comment(raw),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The comments outside objects.
+fn stray_comments(doc: &Document) -> Vec<&str> {
+    doc.items
+        .iter()
+        .filter_map(|i| match i {
+            Item::Raw(raw) => comment(raw),
+            _ => None,
+        })
+        .collect()
+}
+
+/// What changed between two lists of comments.
+#[derive(Default)]
+struct CommentDiff {
+    changes: Vec<CommentChange>,
+    /// Which comments of the old and of the new list are in `changes`.
+    gone: BTreeSet<usize>,
+    new: BTreeSet<usize>,
+}
+
+fn comment_diff(a: &[&str], b: &[&str]) -> CommentDiff {
+    let mut out = CommentDiff::default();
+    let pre = a.iter().zip(b).take_while(|(x, y)| x == y).count();
+    let (n, m) = (a.len() - pre, b.len() - pre);
+    // Longest common subsequence of the rest; none when it is too big.
+    let close = n.saturating_mul(m) <= MAX_LCS;
+    let mut len = vec![0u32; if close { (n + 1) * (m + 1) } else { 0 }];
+    let at = |i: usize, j: usize| i * (m + 1) + j;
+    if close {
+        for i in (0..n).rev() {
+            for j in (0..m).rev() {
+                len[at(i, j)] = if a[pre + i] == b[pre + j] {
+                    len[at(i + 1, j + 1)] + 1
+                } else {
+                    len[at(i + 1, j)].max(len[at(i, j + 1)])
+                };
+            }
+        }
+    }
+    let (mut i, mut j) = (0, 0);
+    while i < n || j < m {
+        if close && i < n && j < m && a[pre + i] == b[pre + j] {
+            i += 1;
+            j += 1;
+        } else if i < n && (j == m || !close || len[at(i + 1, j)] >= len[at(i, j + 1)]) {
+            out.gone.insert(pre + i);
+            out.changes.push(CommentChange {
+                change: Change::Removed,
+                text: a[pre + i].to_string(),
+            });
+            i += 1;
+        } else {
+            out.new.insert(pre + j);
+            out.changes.push(CommentChange {
+                change: Change::Added,
+                text: b[pre + j].to_string(),
+            });
+            j += 1;
+        }
+    }
+    out
+}
+
+/// Counts comments as they come, to leave out those that are `listed`.
+struct Unlisted<'a> {
+    listed: &'a BTreeSet<usize>,
+    next: usize,
+}
+
+impl<'a> Unlisted<'a> {
+    fn new(listed: &'a BTreeSet<usize>) -> Self {
+        Unlisted { listed, next: 0 }
+    }
+
+    /// Whether this line is not in the list of changes.
+    fn keep(&mut self, raw: &str) -> bool {
+        if comment(raw).is_none() {
+            return true;
+        }
+        self.next += 1;
+        !self.listed.contains(&(self.next - 1))
+    }
+}
+
+/// Whether an object has an attribute given twice, which its list of
+/// attributes does not show.
 fn has_unlisted_lines(o: &Object) -> bool {
     let mut keys = BTreeSet::new();
     o.body.iter().any(|f| match f {
         Field::Attr { key, .. } | Field::Block { key, .. } => !keys.insert(key),
-        Field::Raw(raw) => !raw.trim().is_empty(),
-        Field::Inventory(_) => false,
+        Field::Raw(_) | Field::Inventory(_) => false,
     })
 }
 
 /// Whether two versions of an object differ in more than the attributes in
-/// `attrs` and what is in their inventories: in comments, the order or
-/// spacing of lines, or an attribute given twice.
-fn differs_otherwise(a: &Object, b: &Object, attrs: &[AttrChange]) -> bool {
+/// `attrs`, the comments in `comments` and what is in their inventories: in
+/// the order or spacing of lines, or an attribute given twice.
+fn differs_otherwise(a: &Object, b: &Object, attrs: &[AttrChange], comments: &CommentDiff) -> bool {
     let listed: BTreeSet<&str> = attrs.iter().map(|c| c.key.as_str()).collect();
     let count = |o: &Object| o.inventory().count();
     let same_count = count(a) == count(b);
-    let rest = |o: &Object| {
+    let rest = |o: &Object, listed_comments: &BTreeSet<usize>| {
+        let mut unlisted = Unlisted::new(listed_comments);
         let (mut out, mut seen) = (vec![o.head.clone()], BTreeSet::new());
         let (mut odd, mut inventory) = (false, false);
         for f in &o.body {
@@ -188,6 +318,7 @@ fn differs_otherwise(a: &Object, b: &Object, attrs: &[AttrChange]) -> bool {
                     // Only its first value is in `attrs`.
                     odd |= !seen.insert(key.clone());
                 }
+                Field::Raw(raw) if !unlisted.keep(raw) => continue,
                 Field::Attr { raw, .. } | Field::Raw(raw) => out.push(raw.clone()),
                 Field::Block {
                     start, lines, end, ..
@@ -210,7 +341,7 @@ fn differs_otherwise(a: &Object, b: &Object, attrs: &[AttrChange]) -> bool {
         out.push(o.end.clone());
         (out, odd)
     };
-    let ((ra, odd_a), (rb, odd_b)) = (rest(a), rest(b));
+    let ((ra, odd_a), (rb, odd_b)) = (rest(a, &comments.gone), rest(b, &comments.new));
     odd_a || odd_b || ra != rb
 }
 
@@ -218,12 +349,14 @@ fn changed(d: &mut Differ, a: &Object, b: &Object, skip: &[&str]) -> ObjectChang
     let ia: Vec<&Object> = a.inventory().collect();
     let ib: Vec<&Object> = b.inventory().collect();
     let attrs = attr_changes(a, b, skip);
-    d.hides(|| differs_otherwise(a, b, &attrs));
+    let comments = d.comments(&comments(a), &comments(b));
+    d.hides(|| differs_otherwise(a, b, &attrs, &comments));
     ObjectChange {
         change: Change::Changed,
         arch: b.name.clone(),
         name: b.attr("name").or(a.attr("name")).map(str::to_string),
         attrs,
+        comments: comments.changes,
         inventory: sequence(d, &ia, &ib, &[]),
         moved: false,
     }
@@ -347,43 +480,65 @@ fn tile_order(doc: &Document, other: &BTreeMap<(i64, i64), Vec<&Object>>) -> Vec
 }
 
 /// The lines outside objects (comments, blank lines, stray text), each with
-/// the number of objects before it when `placed`.
-fn stray_lines(doc: &Document, placed: bool) -> Vec<(usize, &str)> {
+/// the number of objects before it when `placed`. Not the comments in
+/// `listed`.
+fn stray_lines<'a>(
+    doc: &'a Document,
+    placed: bool,
+    listed: &BTreeSet<usize>,
+) -> Vec<(usize, &'a str)> {
+    let mut unlisted = Unlisted::new(listed);
     let (mut before, mut out) = (0, Vec::new());
     for item in &doc.items {
         match item {
             Item::Object(_) => before += 1,
+            Item::Raw(raw) if !unlisted.keep(raw) => {}
             Item::More(raw) | Item::Raw(raw) => out.push((if placed { before } else { 0 }, &**raw)),
         }
     }
     out
 }
 
-fn diff_maps(d: &mut Differ, a: &Document, b: &Document) -> StructureDiff {
+/// `stray`: what changed in the comments outside objects. Also gives what
+/// changed in the header's comments.
+fn diff_maps(
+    d: &mut Differ,
+    a: &Document,
+    b: &Document,
+    stray: &CommentDiff,
+) -> (StructureDiff, Vec<CommentChange>) {
+    let mut header_comments = Vec::new();
     let header = match (a.objects().next(), b.objects().next()) {
         (Some(ha), Some(hb)) => {
             let attrs = attr_changes(ha, hb, &[]);
+            let comments = d.comments(&comments(ha), &comments(hb));
             d.hides(|| {
-                differs_otherwise(ha, hb, &attrs)
+                differs_otherwise(ha, hb, &attrs, &comments)
                     // Nothing says what changed in a header's inventory.
                     || !ha.inventory().eq(hb.inventory())
             });
+            header_comments = comments.changes;
             attrs
         }
         (Some(h), None) if d.detailed => {
             d.hides(|| h.inventory().next().is_some());
-            whole(d, Change::Removed, h, &[]).attrs
+            let h = whole(d, Change::Removed, h, &[]);
+            header_comments = h.comments;
+            h.attrs
         }
         (None, Some(h)) if d.detailed => {
             d.hides(|| h.inventory().next().is_some());
-            whole(d, Change::Added, h, &[]).attrs
+            let h = whole(d, Change::Added, h, &[]);
+            header_comments = h.comments;
+            h.attrs
         }
         _ => Vec::new(),
     };
     let (ta, tb) = (tiles(a), tiles(b));
     d.hides(|| {
         let placed = a.objects().count() == b.objects().count();
-        tile_order(a, &tb) != tile_order(b, &ta) || stray_lines(a, placed) != stray_lines(b, placed)
+        tile_order(a, &tb) != tile_order(b, &ta)
+            || stray_lines(a, placed, &stray.gone) != stray_lines(b, placed, &stray.new)
     });
     let mut keys: Vec<&(i64, i64)> = ta.keys().chain(tb.keys()).collect();
     keys.sort();
@@ -405,17 +560,23 @@ fn diff_maps(d: &mut Differ, a: &Document, b: &Document) -> StructureDiff {
             })
         })
         .collect();
-    StructureDiff::Map { header, tiles }
+    (StructureDiff::Map { header, tiles }, header_comments)
 }
 
 /// The arches of a file in order, each with the lines before it (comments,
 /// `More`), then any lines after the last. Arches not in `other` are left
 /// out, with the `More` and blank lines before them. `None` when an arch is
-/// there twice, as only the first is compared.
-fn arch_order<'a>(doc: &'a Document, other: &BTreeSet<&str>) -> Option<Vec<&'a str>> {
+/// there twice, as only the first is compared. Not the comments in `listed`.
+fn arch_order<'a>(
+    doc: &'a Document,
+    other: &BTreeSet<&str>,
+    listed: &BTreeSet<usize>,
+) -> Option<Vec<&'a str>> {
+    let mut unlisted = Unlisted::new(listed);
     let (mut out, mut before, mut seen) = (Vec::new(), Vec::new(), BTreeSet::new());
     for item in &doc.items {
         match item {
+            Item::Raw(raw) if !unlisted.keep(raw) => {}
             Item::More(raw) | Item::Raw(raw) => before.push((item, raw.as_str())),
             Item::Object(o) => {
                 if !seen.insert(o.name.as_str()) {
@@ -436,11 +597,14 @@ fn arch_order<'a>(doc: &'a Document, other: &BTreeSet<&str>) -> Option<Vec<&'a s
     Some(out)
 }
 
-fn diff_arches(d: &mut Differ, a: &Document, b: &Document) -> StructureDiff {
+fn diff_arches(d: &mut Differ, a: &Document, b: &Document, stray: &CommentDiff) -> StructureDiff {
     d.hides(|| {
         let na: BTreeSet<&str> = a.objects().map(|o| o.name.as_str()).collect();
         let nb: BTreeSet<&str> = b.objects().map(|o| o.name.as_str()).collect();
-        match (arch_order(a, &nb), arch_order(b, &na)) {
+        match (
+            arch_order(a, &nb, &stray.gone),
+            arch_order(b, &na, &stray.new),
+        ) {
             (Some(x), Some(y)) => x != y,
             _ => true,
         }
@@ -459,8 +623,9 @@ fn diff_arches(d: &mut Differ, a: &Document, b: &Document) -> StructureDiff {
             None => arches.push(whole(d, Change::Added, o, &[])),
             Some(p) if p.to_text() != o.to_text() => {
                 let c = changed(d, p, o, &[]);
-                // Only blank lines or comments changed: nothing to say.
-                if !c.attrs.is_empty() || !c.inventory.is_empty() {
+                // Only blank lines (or comments, when not detailed)
+                // changed: nothing to say.
+                if !c.attrs.is_empty() || !c.comments.is_empty() || !c.inventory.is_empty() {
                     arches.push(c);
                 }
             }
@@ -479,29 +644,31 @@ fn diff_arches(d: &mut Differ, a: &Document, b: &Document) -> StructureDiff {
 /// What changed from `a` to `b`, when both are maps or both arch files.
 /// A missing side (the file was added or deleted) counts as empty.
 pub fn diff(a: Option<&Document>, b: Option<&Document>) -> Option<StructureDiff> {
-    run(a, b, false).map(|(s, _)| s)
+    run(a, b, false).map(|d| d.structure)
 }
 
 /// A diff that is shown by itself, without the text diff beside it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DetailedDiff {
     /// As from [`diff`], but added and removed objects (and the header of
-    /// an added or removed map) list their attributes and inventory.
+    /// an added or removed map) list their attributes and inventory, and
+    /// objects list the comments in them that changed.
     pub structure: StructureDiff,
-    /// Whether `structure` shows every change. It does not when comments,
-    /// the order or spacing of lines, line endings, an attribute or arch
-    /// given twice, or the order of arches or tiles in the file changed.
-    /// Two things are never counted: where in its stack an added or removed
-    /// object is, and the order of the lines in it.
+    /// The comments that changed in a map's header.
+    pub header_comments: Vec<CommentChange>,
+    /// The comments that changed outside objects.
+    pub comments: Vec<CommentChange>,
+    /// Whether all this shows every change. It does not when the order or
+    /// spacing of lines, line endings, an attribute or arch given twice, or
+    /// the order of arches or tiles in the file changed. Never counted are
+    /// where in its stack an added or removed object is, the order of the
+    /// lines in it, and where an added or removed comment is.
     pub complete: bool,
 }
 
 /// Like [`diff`], for use without a text diff: see [`DetailedDiff`].
 pub fn diff_detailed(a: Option<&Document>, b: Option<&Document>) -> Option<DetailedDiff> {
-    run(a, b, true).map(|(structure, hidden)| DetailedDiff {
-        structure,
-        complete: !hidden,
-    })
+    run(a, b, true)
 }
 
 /// Whether a file has CRLF line endings, LF ones, and one on its last line.
@@ -512,11 +679,7 @@ fn line_endings(doc: &Document) -> (bool, bool, bool) {
     (crlf > 0, crlf < all, text.ends_with('\n'))
 }
 
-fn run(
-    a: Option<&Document>,
-    b: Option<&Document>,
-    detailed: bool,
-) -> Option<(StructureDiff, bool)> {
+fn run(a: Option<&Document>, b: Option<&Document>, detailed: bool) -> Option<DetailedDiff> {
     let kind = b.or(a)?.kind;
     if a.is_some_and(|d| d.kind != kind) {
         return None;
@@ -534,11 +697,17 @@ fn run(
         newline: "\n",
     };
     let (a, b) = (a.unwrap_or(&empty), b.unwrap_or(&empty));
-    let structure = match kind {
-        FileKind::Map => diff_maps(&mut d, a, b),
-        FileKind::Arch => diff_arches(&mut d, a, b),
+    let stray = d.comments(&stray_comments(a), &stray_comments(b));
+    let (structure, header_comments) = match kind {
+        FileKind::Map => diff_maps(&mut d, a, b, &stray),
+        FileKind::Arch => (diff_arches(&mut d, a, b, &stray), Vec::new()),
     };
-    Some((structure, d.hidden))
+    Some(DetailedDiff {
+        structure,
+        header_comments,
+        comments: stray.changes,
+        complete: !d.hidden,
+    })
 }
 
 #[cfg(test)]
@@ -736,6 +905,9 @@ mod tests {
             ("arch orc\nx 1\ny 1\nhp 5\nend\n", ""),
             ("name A", "name B"),
             ("hp 5\n", "hp 5\narch sword\nend\n"),
+            ("hp 5\n", "hp 7\n# strong\n"),
+            ("name A\n", "# the cave\nname A\n"),
+            ("arch wall", "# a wall\narch wall"),
             ("hp 5\n", "msg\nHi\nendmsg\nhp 5\n"),
         ] {
             let b = MAP.replace(from, to);
@@ -749,12 +921,12 @@ mod tests {
     fn detailed_says_when_a_map_change_is_not_shown() {
         for (from, to) in [
             // Each with an ordinary change beside it, which is shown.
-            ("hp 5\n", "hp 7\n# strong\n"),
+            ("hp 5\n", "hp 7\n# strong\n\n"),
             ("x 1\ny 1\nhp 5\n", "hp 7\ny 1\nx 1\n"),
             ("hp 5\n", "hp 7\nhp 8\n"),
             ("width 3\nheight 3\n", "height 3\nwidth 3\n"),
             ("width 3\n", "width 3\nwidth 4\n"),
-            ("arch wall", "# a wall\narch wall"),
+            ("arch wall", "\narch wall"),
             ("arch wall\nx 2\ny 0\nend\n", "arch wall\nx 2\ny 0\nend"),
             ("\n", "\r\n"),
             // Changed, and under the floor now.
@@ -787,8 +959,8 @@ mod tests {
                 true,
             ),
             ("More\n", "", false),
-            ("Object b", "# the last\nObject b", false),
-            ("Object b\nend\n", "# gone\n", false),
+            ("Object b", "# the last\nObject b", true),
+            ("Object b\nend\n", "# gone\n", true),
             ("hp 1\n", "hp 1\n\n", false),
             ("Object b\nend\n", "Object b\nend\nObject a\nend\n", false),
             (
@@ -801,5 +973,58 @@ mod tests {
             assert_eq!(detailed(a, &b).complete, complete, "{from} -> {to}");
             assert_eq!(detailed(&b, a).complete, complete, "{to} -> {from}");
         }
+    }
+
+    #[test]
+    fn detailed_lists_comments() {
+        let a = "# top\n# old\nObject a\n# weak\nhp 1\n# end\nend\n";
+        let b = "# top\n# new\nObject a\n# strong\nhp 1\n# end\nend\n";
+        let change = |change, text: &str| CommentChange {
+            change,
+            text: text.into(),
+        };
+        let d = detailed(a, b);
+        assert!(d.complete);
+        assert_eq!(
+            d.comments,
+            vec![
+                change(Change::Removed, "# old"),
+                change(Change::Added, "# new")
+            ]
+        );
+        let StructureDiff::Arch { arches } = d.structure else {
+            panic!()
+        };
+        assert_eq!(
+            arches[0].comments,
+            vec![
+                change(Change::Removed, "# weak"),
+                change(Change::Added, "# strong")
+            ]
+        );
+        // The web app's diff has the text beside it, and leaves them out.
+        assert_eq!(
+            diff(Some(&doc(a)), Some(&doc(b))),
+            Some(StructureDiff::Arch { arches: vec![] })
+        );
+        // In a map's header, and in an object that was added.
+        let b = MAP.replace("name A\n", "# cave\nname A\n") + "arch gem\n# shiny\nend\n";
+        let d = detailed(MAP, &b);
+        assert!(d.complete);
+        assert_eq!(d.header_comments, vec![change(Change::Added, "# cave")]);
+        let StructureDiff::Map { tiles, .. } = d.structure else {
+            panic!()
+        };
+        assert_eq!(
+            tiles[0].objects[0].comments,
+            vec![change(Change::Added, "# shiny")]
+        );
+        // One that is the same but elsewhere is not listed.
+        let moved = a.replace("# weak\nhp 1\n", "hp 1\n# weak\n");
+        assert!(!detailed(a, &moved).complete);
+        // Nor is it when another one, with the same text, was added.
+        let a = "# -\nObject a\nend\nObject b\nend\n";
+        let b = "Object a\nend\n# -\nObject b\nend\n# -\n";
+        assert!(!detailed(a, b).complete);
     }
 }

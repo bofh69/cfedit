@@ -76,8 +76,9 @@ The exit status is 0 when they are the same, 1 when they differ and 2 when somet
 ## What it shows
 
 - `+` is an object that was added, `-` one removed and `~` one changed, with the attributes that differ. Added and removed objects list all of theirs. Of a text of several lines, such as `msg`, you see the part that changed.
+- Comments that were added or removed are listed with the object they are in; those between objects are under "Comments outside objects". A comment that was edited is one removed and one added.
 - Files that are neither maps nor arch files, or cannot be read as such, get git's ordinary line by line diff. Options of `git diff` such as `-w` and `-U10` do not reach it, as git does not pass them on.
-- Some changes have no place in the list: comments, the order or spacing of lines, line endings, an attribute or arch given twice, or the order of arches or tiles in the file. When there are any, the changed lines follow the list, under "Changed lines".
-- Two things do not count as such a change: where in its tile's stack an added or removed object is, and the order of the lines in it. `--text` always shows the changed lines too.
+- Some changes have no place in the list: the order or spacing of lines, line endings, an attribute or arch given twice, or the order of arches or tiles in the file. When there are any, the changed lines follow the list, under "Changed lines".
+- Three things do not count as such a change: where in its tile's stack an added or removed object is, the order of the lines in it, and where in the object or file an added or removed comment is. `--text` always shows the changed lines too.
 
 Options go in the setting: `cfdiff --text`, or `cfdiff --color=always` for when git's output goes to another program. Without `--color`, it uses colour when git would (`color.diff`, and git's pager); `NO_COLOR` turns it off.

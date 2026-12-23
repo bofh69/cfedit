@@ -129,6 +129,31 @@ fn attributes_added_and_removed_can_be_told_apart() {
 }
 
 #[test]
+fn comments_are_listed_where_they_are() {
+    let old = MAP.replace("hp 5\n", "# weak\nhp 5\n");
+    let new = MAP
+        .replace("name Cave", "# dark\nname Cave")
+        .replace("hp 5\n", "# strong\nhp 5\n")
+        .replace("arch wall", "# north\narch wall");
+    let d = two(old, new);
+    assert_eq!(
+        cfdiff(d.path(), &["old", "new"]).0,
+        "\
+diff old new
+Comments outside objects
+  + # north
+Map header
+  + # dark
+1 tile changed
+  Tile 1, 1
+    ~ changed orc
+        - # weak
+        + # strong
+"
+    );
+}
+
+#[test]
 fn control_characters_are_escaped() {
     let d = two(ARC, ARC.replace("hp 50", "name \x1b[2Jx \nhp 50"));
     let (out, _) = cfdiff(d.path(), &["old", "new"]);
@@ -137,7 +162,7 @@ fn control_characters_are_escaped() {
 
 #[test]
 fn changes_the_structure_does_not_show_are_shown_as_lines() {
-    let d = two(MAP, MAP.replace("hp 5\n", "hp 7\n# tough\n"));
+    let d = two(MAP, MAP.replace("hp 5\n", "hp 7\nhp 8\n"));
     let (out, code) = cfdiff(d.path(), &["old", "new"]);
     assert_eq!(code, 1);
     assert!(out.contains("hp: 5 → 7"), "{out}");
@@ -145,15 +170,15 @@ fn changes_the_structure_does_not_show_are_shown_as_lines() {
         out.contains("not all of these changes are listed above"),
         "{out}"
     );
-    assert!(out.contains("\n+# tough\n"), "{out}");
+    assert!(out.contains("\n+hp 8\n"), "{out}");
     // Nothing at all to list.
-    let d = two(ARC, format!("# orcs\n{ARC}"));
+    let d = two(ARC, format!("{ARC}\n"));
     let (out, _) = cfdiff(d.path(), &["old", "new"]);
     assert!(
         out.starts_with("diff old new\n--- old\n+++ new\n@@"),
         "{out}"
     );
-    assert!(out.contains("\n+# orcs\n"), "{out}");
+    assert!(out.contains("\n+\n"), "{out}");
 }
 
 #[test]

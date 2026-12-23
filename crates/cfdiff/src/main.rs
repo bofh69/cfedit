@@ -201,7 +201,7 @@ fn compare(job: &Job, color: bool, with_text: bool) -> Result<(Vec<u8>, bool), S
     }
     let mut lines = true;
     if let Some(d) = &found {
-        let listed = render::structure(&mut out, &d.structure, old.is_none() || new.is_none());
+        let listed = render::structure(&mut out, d, old.is_none() || new.is_none());
         lines = with_text || !d.complete || !listed;
         if lines && listed {
             out.title(if d.complete {
