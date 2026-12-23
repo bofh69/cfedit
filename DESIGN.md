@@ -96,6 +96,7 @@ cfedit/
   crates/cf-formats/      # parser, serializer, diff, validation
   crates/cfedit-server/   # axum app, storage, auth, review, sync API
   crates/cfsync/          # sync agent
+  crates/cfdiff/          # structural diffs on the command line and in git
   web/                    # Svelte 5 + TypeScript + Vite app, with its own format models
   api/openapi.json        # generated; source of the TS client
 ```

@@ -1,5 +1,6 @@
 rust cf-formats serde: MIT OR Apache-2.0
 rust cf-formats serde_json: MIT OR Apache-2.0
+rust cfdiff tempfile: MIT OR Apache-2.0
 rust cfedit-server anyhow: MIT OR Apache-2.0
 rust cfedit-server argon2: MIT OR Apache-2.0
 rust cfedit-server axum: MIT
