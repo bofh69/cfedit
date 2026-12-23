@@ -47,16 +47,15 @@ async function make(
   return ((await res.json()) as { id: number }).id;
 }
 
-/** Saves with Ctrl+S and returns the copy's text. */
+/**
+ * Saves with Ctrl+S and returns the copy's text. It does not wait for a
+ * request: there is none when the map is unchanged, and the painted types
+ * are saved by themselves, at a time of their own.
+ */
 async function save(page: Page, id: number, map: Locator) {
   await map.focus();
-  const saved = page.waitForResponse(
-    (r) =>
-      r.url().includes(`/api/v1/copies/${id}`) &&
-      r.request().method() !== "GET",
-  );
   await page.keyboard.press("Control+s");
-  expect((await saved).ok()).toBe(true);
+  await expect(page.getByText("All changes saved")).toBeVisible();
   return (await page.request.get(`/api/v1/copies/${id}/content`)).text();
 }
 
