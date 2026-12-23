@@ -602,7 +602,10 @@
     () => (readonly ? undefined : copyId),
     (message) => (notice = message),
   );
-  $effect(() => overlay.load(copyId));
+  // Only when it is another copy: saving gives the same copy anew, and
+  // loading then would lose types painted but not saved yet.
+  const overlayCopy = $derived(copyId);
+  $effect(() => overlay.load(overlayCopy));
   // Save what is still waiting when the editor goes away.
   $effect(() => () => overlay.flush());
 

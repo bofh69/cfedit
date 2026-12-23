@@ -131,6 +131,13 @@ test("painted tiles are generated from an example, re-rolled and cleared", async
 }, info) => {
   const { id, map, fort, tools, bar, cleanup } = await setUp(page, info);
   try {
+    // Saving the map must not load the painted types again: that would lose
+    // those not saved yet.
+    let loads = 0;
+    page.on("request", (r) => {
+      if (r.method() === "GET" && r.url().endsWith(`/copies/${id}/overlay`))
+        loads++;
+    });
     // Choose the type, and paint three tiles with it.
     await page.getByRole("button", { name: `${fort} all layers` }).click();
     await tools.getByRole("button", { name: /^Paint/ }).click();
@@ -179,6 +186,7 @@ test("painted tiles are generated from an example, re-rolled and cleared", async
     // Re-rolling made no second step: one undo takes the walls off.
     await tools.getByRole("button", { name: /^Undo/ }).click();
     text = await save(page, id, map);
+    expect(loads).toBe(0);
     expect(archesAt(text, 0, 0)).toEqual(["grass"]);
     expect(archesAt(text, 1, 0)).toEqual(["grass"]);
     expect(archesAt(text, 0, 1)).toEqual(["grass"]);
