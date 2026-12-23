@@ -26,6 +26,18 @@ async function fillAndSubmit(page: Page, name: string, password: string) {
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
 }
 
+/**
+ * Waits for the answer to a wrong password. The server holds it back on
+ * purpose, and its debug build is slow to check passwords, so on a busy
+ * machine it can take longer than the usual 5 s.
+ */
+async function expectRefused(page: Page) {
+  await expect(page.getByRole("alert")).toHaveText(
+    "wrong user name or password",
+    { timeout: 15_000 },
+  );
+}
+
 test("a password signs in, a wrong one does not, and signing out signs out", async ({
   page,
 }) => {
@@ -43,16 +55,12 @@ test("a password signs in, a wrong one does not, and signing out signs out", asy
 
   // A wrong password is refused, with the same message for a wrong name.
   await fillAndSubmit(page, user.name, "not the password");
-  await expect(page.getByRole("alert")).toHaveText(
-    "wrong user name or password",
-  );
+  await expectRefused(page);
   await expect(
     page.getByRole("button", { name: "Sign in", exact: true }),
   ).toBeVisible();
   await fillAndSubmit(page, `${user.name}-nobody`, PASSWORD);
-  await expect(page.getByRole("alert")).toHaveText(
-    "wrong user name or password",
-  );
+  await expectRefused(page);
 
   // The right one signs in, and the session lasts across a reload.
   await fillAndSubmit(page, user.name, PASSWORD);
@@ -81,9 +89,7 @@ test("wrong passwords are held back, but the right one still signs in", async ({
   // The answers wait 1 s and then 2 s; the button is busy meanwhile.
   for (let i = 0; i < 2; i++) {
     await fillAndSubmit(page, user.name, `wrong ${i}`);
-    await expect(page.getByRole("alert")).toHaveText(
-      "wrong user name or password",
-    );
+    await expectRefused(page);
   }
   await fillAndSubmit(page, user.name, PASSWORD);
   await openMenu(page);

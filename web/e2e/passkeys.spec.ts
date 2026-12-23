@@ -152,7 +152,10 @@ test("a password user adds a passkey and drops the password", async ({
   await page.getByLabel("User name").fill(user.name);
   await page.getByLabel("Password").fill("a good password");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page.getByText("wrong user name or password")).toBeVisible();
+  // Held back on purpose, and slow in a debug build (see password.spec.ts).
+  await expect(page.getByText("wrong user name or password")).toBeVisible({
+    timeout: 15_000,
+  });
   await page.getByRole("button", { name: "Sign in with a passkey" }).click();
   await openMenu(page);
   await expect(passkeysLink(page)).toBeVisible();
