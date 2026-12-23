@@ -41,6 +41,7 @@ export const ADMIN_TABS = [
   "log",
   "problems",
   "review",
+  "announce",
 ] as const;
 export type AdminTab = (typeof ADMIN_TABS)[number];
 

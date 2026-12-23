@@ -54,7 +54,7 @@ export const TOUR: TourStep[] = [
   {
     target: "notifications",
     title: "Notifications",
-    text: "What happened to your review requests, and to those you review.",
+    text: "What happened to your review requests and to those you review, and announcements.",
   },
   {
     target: "account",

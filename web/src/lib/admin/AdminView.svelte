@@ -1,10 +1,12 @@
 <script lang="ts">
   import { listKeys } from "../keys";
   // The administration screen: users, groups, roles, grants, the access
-  // checker, the audit log, and problems (failed commits and pushes). Delegated administrators (who may change
+  // checker, the audit log, announcements to every user, and problems (failed
+  // commits and pushes). Delegated administrators (who may change
   // some grants but are not administrators) see grants and the checker.
   import { go, type AdminTab } from "../route";
   import { session } from "../session.svelte";
+  import Announce from "./Announce.svelte";
   import Check from "./Check.svelte";
   import Grants from "./Grants.svelte";
   import Groups from "./Groups.svelte";
@@ -26,6 +28,7 @@
     log: "Audit log",
     problems: "Problems",
     review: "Review",
+    announce: "Announce",
   };
 
   let tabs = $derived<AdminTab[]>(
@@ -37,6 +40,8 @@
           "roles",
           "grants",
           "review",
+          // Nobody else to tell in single-user mode.
+          ...(session.me.single_user ? [] : ["announce" as const]),
           "check",
           "log",
         ]
@@ -81,6 +86,8 @@
       <ProblemsView />
     {:else if shown === "review"}
       <ReviewPolicy />
+    {:else if shown === "announce"}
+      <Announce />
     {:else}
       <Log />
     {/if}

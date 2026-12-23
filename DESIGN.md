@@ -305,7 +305,7 @@ A request can also be rejected or withdrawn while Submitted. If the commit canno
 - **Header diff:** changed map attributes (`name`, `difficulty`, `region`, `reset_timeout`, exits) in a table.
 - **Text diff:** the raw file diff, always available.
 - **Validation report:** errors block approval (parse failure, unknown arch); warnings are shown (exit to a missing map, unreachable area, monster level far above `difficulty`).
-- **Threaded comments** anchored to a tile (x, y), an object, or a text line; resolved/unresolved state; in-app notifications, and e-mail (through `[mail]`'s SMTP server) of those still unread after a couple of minutes, one e-mail per user, only to an address an admin set or a provider verified.
+- **Threaded comments** anchored to a tile (x, y), an object, or a text line; resolved/unresolved state; in-app notifications, and e-mail (through `[mail]`'s SMTP server) of those still unread after a couple of minutes, one e-mail per user, only to an address an admin set or a provider verified. Announcements from admins (e-mailed only if they ask for it) and news of changes to cfedit (never e-mailed) are notifications to every user.
 - **Try it:** one click adds the request to the reviewer's own sync profile so they can walk the map on their test server.
 
 ### Arch impact check

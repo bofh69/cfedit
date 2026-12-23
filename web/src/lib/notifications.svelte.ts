@@ -1,4 +1,5 @@
-// Notifications of what happens to review requests: the API, and the
+// Notifications of what happens to review requests, announcements from
+// administrators and news about cfedit: the API, and the
 // latest list, read when someone signs in, every minute, when the window
 // comes to the front, and after anything that may change it.
 
@@ -18,17 +19,21 @@ export type NotificationKind =
   | "commit"
   | "commit_failed"
   | "comment"
-  | "files";
+  | "files"
+  | "announcement"
+  | "news";
 
 export interface Notification {
   id: number;
-  request_id: number;
+  /** The request it is about; null for announcements and news. */
+  request_id: number | null;
   /** The request's title. */
-  title: string;
+  title: string | null;
   kind: NotificationKind;
   /** Who did it. */
   actor: string;
-  /** The start of the comment or note that came with it. */
+  /** The start of the comment or note that came with it, or the whole
+   * announcement. */
   body: string;
   created_at: string;
   read: boolean;
@@ -73,6 +78,10 @@ export function whatHappened(n: Notification): string {
       return `${t} could not be committed`;
     case "files":
       return `${n.actor} changed the files of ${t}`;
+    case "announcement":
+      return `Announcement from ${n.actor}`;
+    case "news":
+      return "News about cfedit";
     default:
       return `${n.actor} commented on ${t}`;
   }

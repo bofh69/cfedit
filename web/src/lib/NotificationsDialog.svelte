@@ -1,6 +1,7 @@
 <script lang="ts">
-  // The newest notifications of what happened to review requests (each
-  // opens its request), and whether to get them by e-mail too.
+  // The newest notifications: what happened to review requests (each opens
+  // its request), announcements and news (read here), and whether to
+  // get them by e-mail too.
   import {
     markRead,
     notifications,
@@ -48,8 +49,10 @@
   }
 
   function show(n: Notification) {
-    dialog?.close();
-    go({ kind: "request", id: n.request_id });
+    if (n.request_id !== null) {
+      dialog?.close();
+      go({ kind: "request", id: n.request_id });
+    }
     if (!n.read)
       void markRead({ ids: [n.id] }).then(() => refreshNotifications());
   }
@@ -98,6 +101,7 @@
         <p class="muted">
           Nothing yet. You are told here when a request you may review comes in,
           and of reviews, comments and commits of requests you take part in.
+          Announcements and news about cfedit come here too.
         </p>
       {/if}
 

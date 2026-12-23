@@ -422,3 +422,16 @@ export async function addOptionalReview(
 export async function removeOptionalReview(id: number): Promise<void> {
   await request(`${BASE}/review-optional/${id}`, send("DELETE"));
 }
+
+// ── Announcements ───────────────────────────────────────────────────────
+
+/** Tells every other user something; says how many were told. */
+export async function announce(
+  message: string,
+  email: boolean,
+): Promise<{ users: number }> {
+  return sendJson<{ users: number }>(`${BASE}/notifications`, "POST", {
+    message,
+    email,
+  });
+}

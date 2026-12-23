@@ -1578,6 +1578,99 @@ async fn people_are_told_of_requests_in_the_app_and_by_e_mail() {
 }
 
 #[tokio::test]
+async fn administrators_announce_things_to_every_user() {
+    let w = setup().await;
+    let notes = |s: &Session| {
+        let app = w.app.clone();
+        let s = Session {
+            cookie: s.cookie.clone(),
+            csrf: s.csrf.clone(),
+        };
+        async move { s.get(&app, "/api/v1/me/notifications").await.json() }
+    };
+    let url = "/api/v1/notifications";
+    sqlx::query(
+        "UPDATE user SET git_email = name || '@example.org', git_email_trusted = 1 WHERE id != 1",
+    )
+    .execute(&w.store.pool)
+    .await
+    .unwrap();
+    let (port, mut inbox) = fake_smtp(Smtp::Plain).await;
+    let mail: cfedit_server::config::MailConfig = toml::from_str(&format!(
+        "host = \"127.0.0.1\"\nport = {port}\nsecurity = \"none\"\nfrom = \"cfedit <cfedit@example.org>\"\ndelay = 0\n"
+    ))
+    .unwrap();
+    let send = || cfedit_server::notify::send_pending(&w.store.pool, &mail, "https://cfedit.test");
+
+    // Only administrators, and only with something to say.
+    let r = w.bob.post(&w.app, url, json!({ "message": "Hi" })).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN, "{}", r.body);
+    for bad in [" \n ".to_string(), "x".repeat(2001), "a\u{7}b".into()] {
+        let r = w.admin.post(&w.app, url, json!({ "message": bad })).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.body);
+    }
+    assert_eq!(notes(&w.alice).await["unread"], 0);
+
+    // Everyone but the one who wrote it is told, without an e-mail.
+    let r = w
+        .admin
+        .post(
+            &w.app,
+            url,
+            json!({ "message": "Down at noon.\nBack at one." }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    assert_eq!(r.json(), json!({ "users": 2 }));
+    assert_eq!(notes(&w.admin).await["unread"], 0);
+    let n = notes(&w.alice).await;
+    assert_eq!(n["unread"], 1, "{n}");
+    let first = &n["notifications"][0];
+    assert_eq!(first["kind"], "announcement");
+    assert_eq!(first["request_id"], json!(null));
+    assert_eq!(first["title"], json!(null));
+    assert_eq!(first["body"], "Down at noon.\nBack at one.");
+    assert_eq!(send().await.unwrap(), 0);
+
+    // News, added as a migration does (see AGENTS.md), is not e-mailed either.
+    sqlx::query(
+        "INSERT INTO notification (user_id, kind, actor, body)
+         SELECT id, 'news', 'cfedit', 'Maps can be merged.' FROM user
+         WHERE disabled = 0 AND EXISTS (SELECT 1 FROM event)",
+    )
+    .execute(&w.store.pool)
+    .await
+    .unwrap();
+    assert_eq!(notes(&w.alice).await["unread"], 2);
+    assert_eq!(send().await.unwrap(), 0);
+
+    // Asked for, it is e-mailed too, alone, to those who have not read it.
+    let r = w
+        .admin
+        .post(
+            &w.app,
+            url,
+            json!({ "message": "New rules for maps.", "email": true }),
+        )
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.body);
+    let read = json!({ "all": true });
+    let r = w
+        .bob
+        .post(&w.app, "/api/v1/me/notifications/read", read)
+        .await;
+    assert_eq!(r.status, StatusCode::NO_CONTENT, "{}", r.body);
+    assert_eq!(send().await.unwrap(), 1);
+    let message = inbox.recv().await.unwrap();
+    assert!(message.contains("alice@example.org"), "{message}");
+    assert!(message.contains("Subject: cfedit: Announcement from"));
+    assert!(message.contains("New rules for maps."), "{message}");
+    assert!(!message.contains("Down at noon."), "{message}");
+    assert!(!message.contains("#request"), "{message}");
+    assert_eq!(send().await.unwrap(), 0);
+}
+
+#[tokio::test]
 async fn e_mail_goes_to_a_server_with_a_pinned_self_signed_certificate() {
     let w = setup().await;
     make_reviewer(&w).await;

@@ -133,7 +133,7 @@ async fn delete_review_optional(
     Ok(StatusCode::NO_CONTENT)
 }
 
-fn require_admin(user: &CurrentUser) -> ApiResult<()> {
+pub(crate) fn require_admin(user: &CurrentUser) -> ApiResult<()> {
     if user.is_admin {
         Ok(())
     } else {

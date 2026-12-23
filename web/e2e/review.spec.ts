@@ -102,21 +102,27 @@ test("a copy is submitted, commented on and approved", async ({ browser }) => {
   const thread = r.page.locator(".timeline > li", { hasText: "Is it locked?" });
   await expect(thread).toContainText("on the chest on tile 2, 2");
 
-  // The author is told, and opens the request from the notification.
+  // The author is told, and opens the request from the notification. (Other
+  // specs may announce things to everyone meanwhile.)
   await a.page.goto(ACCOUNTS);
-  const told = a.page.getByRole("button", { name: "Notifications, 1 unread" });
+  const bell = a.page.getByRole("button", { name: /^Notifications/ });
+  const told = a.page.getByRole("button", {
+    name: /^Notifications, \d+ unread/,
+  });
   await expect(told).toBeVisible();
   await told.click();
   const notes = a.page.getByRole("list", {
     name: "Notifications, newest first",
   });
-  await notes
-    .getByRole("button", { name: new RegExp(`commented on “${title}”`) })
-    .click();
+  const note = notes.getByRole("button", {
+    name: new RegExp(`commented on “${title}”`),
+  });
+  await expect(note).toContainText("Unread");
+  await note.click();
   await expect(a.page.getByRole("heading", { name: title })).toBeVisible();
-  await expect(
-    a.page.getByRole("button", { name: "Notifications", exact: true }),
-  ).toBeVisible();
+  await bell.click();
+  await expect(note).not.toContainText("Unread");
+  await a.page.keyboard.press("Escape");
 
   // The author answers.
   await a.page.reload();
