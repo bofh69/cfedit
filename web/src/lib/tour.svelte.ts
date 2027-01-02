@@ -13,7 +13,7 @@ export interface TourStep {
 
 export const TOUR: TourStep[] = [
   {
-    title: "Welcome to cfedit",
+    title: "Welcome to CF Creator",
     text: "Here you edit Crossfire's maps, arches and other files in the browser. This short tour shows where things are. Next and Back (or the arrow keys) move through it; Escape closes it.",
   },
   {
@@ -59,11 +59,11 @@ export const TOUR: TourStep[] = [
   {
     target: "account",
     title: "Account and settings",
-    text: "Your account, Sync, About cfedit, and this introduction again.",
+    text: "Your account, Sync, About CF Creator, and this introduction again.",
   },
 ];
 
-const SEEN = "cfedit.tour.seen";
+const SEEN = "crossfire-creator.tour.seen";
 
 class Tour {
   /** The step shown, or null when the tour is not on screen. */

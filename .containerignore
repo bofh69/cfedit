@@ -8,6 +8,6 @@ node_modules
 /web/test-results
 /web/playwright-report
 /data
-/cfedit.toml
+/crossfire-creator.toml
 *.local.toml
 /.credentials

@@ -1,6 +1,6 @@
-# Image for cfedit-server: the server and the built web client, run as a
+# Image for crossfire-creator-server: the server and the built web client, run as a
 # non-root user. Build from the repository root (see docs/podman.md):
-#   podman build -f deploy/Containerfile -t cfedit .
+#   podman build -f deploy/Containerfile -t crossfire-creator .
 
 # The web client (Node.js 22, as in CI). Vite writes it to web/dist.
 FROM docker.io/library/node:22-bookworm-slim AS web
@@ -15,7 +15,7 @@ FROM docker.io/library/rust:1-bookworm AS server
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates/ crates/
-RUN cargo build --release --locked -p cfedit-server
+RUN cargo build --release --locked -p crossfire-creator-server
 
 FROM docker.io/library/debian:bookworm-slim
 # git fetches the repositories, python3 checks the maps' scripts, ssh is for
@@ -24,18 +24,18 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         ca-certificates git openssh-client python3-minimal \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --system --uid 10001 --user-group --home-dir /srv/cfedit \
-        --create-home --shell /usr/sbin/nologin cfedit \
-    && mkdir -p /srv/cfedit/data /srv/cfedit/repos /etc/cfedit \
-    && chown cfedit:cfedit /srv/cfedit/data /srv/cfedit/repos
-COPY --from=server /src/target/release/cfedit-server /opt/cfedit/bin/cfedit-server
-COPY --from=web /web/dist /opt/cfedit/web
+    && useradd --system --uid 10001 --user-group --home-dir /srv/crossfire-creator \
+        --create-home --shell /usr/sbin/nologin crossfire-creator \
+    && mkdir -p /srv/crossfire-creator/data /srv/crossfire-creator/repos /etc/crossfire-creator \
+    && chown crossfire-creator:crossfire-creator /srv/crossfire-creator/data /srv/crossfire-creator/repos
+COPY --from=server /src/target/release/crossfire-creator-server /opt/crossfire-creator/bin/crossfire-creator-server
+COPY --from=web /web/dist /opt/crossfire-creator/web
 
-USER cfedit
-WORKDIR /srv/cfedit
-ENV HOME=/srv/cfedit
-# The config is a volume at /etc/cfedit/cfedit.toml; it listens on 0.0.0.0
-# inside the container (deploy/cfedit-container.toml).
+USER crossfire-creator
+WORKDIR /srv/crossfire-creator
+ENV HOME=/srv/crossfire-creator
+# The config is a volume at /etc/crossfire-creator/crossfire-creator.toml; it listens on 0.0.0.0
+# inside the container (deploy/crossfire-creator-container.toml).
 EXPOSE 8095
-ENTRYPOINT ["/opt/cfedit/bin/cfedit-server"]
-CMD ["/etc/cfedit/cfedit.toml"]
+ENTRYPOINT ["/opt/crossfire-creator/bin/crossfire-creator-server"]
+CMD ["/etc/crossfire-creator/crossfire-creator.toml"]

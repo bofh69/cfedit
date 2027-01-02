@@ -8,8 +8,8 @@
 #     --state-dir /var/lib/cfsync
 # with the API token in CFSYNC_TOKEN (or in the config, which is then 0600).
 [Unit]
-Description=cfsync: keeps Crossfire's files in step with a cfedit sync profile
-Documentation=https://github.com/bofh69/cfedit
+Description=cfsync: keeps Crossfire's files in step with a Crossfire Creator sync profile
+Documentation=https://github.com/bofh69/crossfire-creator
 After=network-online.target
 Wants=network-online.target
 

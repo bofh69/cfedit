@@ -1,5 +1,5 @@
 <script lang="ts">
-  // What cfedit is, its licence and source, and the projects it is built
+  // What Crossfire Creator is, its licence and source, and the projects it is built
   // on, with links.
   import { CREDITS } from "./credits";
   import pkg from "../../package.json";
@@ -10,14 +10,15 @@
     dialog?.showModal();
   }
 
-  const REPO = "https://github.com/bofh69/cfedit";
+  const REPO = "https://github.com/bofh69/crossfire-creator";
 </script>
 
 <dialog bind:this={dialog} aria-labelledby="about-title">
   <div class="body">
-    <h2 id="about-title">About cfedit</h2>
+    <h2 id="about-title">About CF Creator</h2>
     <p>
-      cfedit {pkg.version}: a web editor for Crossfire's maps &amp; other files.
+      CF Creator {pkg.version}: a web editor for Crossfire's maps &amp; other
+      files.
     </p>
     <p>
       Free software under the
@@ -27,7 +28,9 @@
       <a href={REPO} target="_blank" rel="noreferrer">{REPO}</a>.
     </p>
     <h3>Credits</h3>
-    <p class="muted">cfedit is built on, and with, these projects. Thanks!</p>
+    <p class="muted">
+      CF Creator is built on, and with, these projects. Thanks!
+    </p>
     {#each CREDITS as g (g.title)}
       <section aria-label={g.title}>
         <h4>{g.title}</h4>

@@ -111,8 +111,8 @@
     });
     // For tests and scripts: the whole text, which the page shows only in part.
     (
-      view.contentDOM as HTMLElement & { cfeditText?: () => string }
-    ).cfeditText = () => view?.state.doc.toString() ?? "";
+      view.contentDOM as HTMLElement & { creatorText?: () => string }
+    ).creatorText = () => view?.state.doc.toString() ?? "";
     // The names to check and offer come in after the editor is up.
     void Promise.all([
       faceIndex().then((f) => (faces = f)),

@@ -7,8 +7,8 @@ import { openMenu } from "./layout";
 test("the account menu opens About, with the credits", async ({ page }) => {
   await page.goto("/");
   await openMenu(page);
-  await page.getByRole("button", { name: "About cfedit" }).click();
-  const dialog = page.getByRole("dialog", { name: "About cfedit" });
+  await page.getByRole("button", { name: "About CF Creator" }).click();
+  const dialog = page.getByRole("dialog", { name: "About CF Creator" });
   await expect(dialog).toBeVisible();
   await expect(
     dialog.getByRole("link", { name: "GNU General Public License, version 2" }),
@@ -28,6 +28,6 @@ test("the account menu opens About, with the credits", async ({ page }) => {
   // The command palette has it too.
   await page.keyboard.press("Control+k");
   await page.keyboard.type("About");
-  await page.getByRole("option", { name: /About cfedit/ }).click();
+  await page.getByRole("option", { name: /About CF Creator/ }).click();
   await expect(dialog).toBeVisible();
 });

@@ -4,7 +4,7 @@
 
 import type { Destination } from "./exitlink";
 
-const STORE = "cfedit.destination";
+const STORE = "crossfire-creator.destination";
 
 function load(): Destination | null {
   try {

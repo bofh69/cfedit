@@ -7,7 +7,7 @@ const baseURL = `http://127.0.0.1:${port}`;
 /** The introduction counts as seen, so it does not cover what tests use. */
 const tourSeen = (origin: string) => ({
   origin,
-  localStorage: [{ name: "cfedit.tour.seen", value: "1" }],
+  localStorage: [{ name: "crossfire-creator.tour.seen", value: "1" }],
 });
 
 export default defineConfig({

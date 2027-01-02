@@ -3,7 +3,7 @@
 
 import { request } from "./api";
 
-const BASE = "api/v1"; // relative: cfedit may be served under a path
+const BASE = "api/v1"; // relative: CF Creator may be served under a path
 
 export type Overlay = { kind: "copy" | "request"; id: number };
 

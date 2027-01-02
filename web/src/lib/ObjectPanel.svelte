@@ -96,9 +96,9 @@
 
   /** How the attributes are shown; kept per browser. */
   let attrView = $state<"form" | "raw">(
-    loadString("cfedit.attrView") === "raw" ? "raw" : "form",
+    loadString("crossfire-creator.attrView") === "raw" ? "raw" : "form",
   );
-  $effect(() => saveString("cfedit.attrView", attrView));
+  $effect(() => saveString("crossfire-creator.attrView", attrView));
 
   /** What the target says when talked to, if anything. */
   const dialogue = $derived(dialogueOf(target.view, mapPath));

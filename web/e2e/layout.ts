@@ -12,7 +12,7 @@ import type { Browser, BrowserContext, Locator, Page } from "@playwright/test";
 export async function newContext(browser: Browser): Promise<BrowserContext> {
   const context = await browser.newContext();
   await context.addInitScript(() =>
-    localStorage.setItem("cfedit.tour.seen", "1"),
+    localStorage.setItem("crossfire-creator.tour.seen", "1"),
   );
   return context;
 }

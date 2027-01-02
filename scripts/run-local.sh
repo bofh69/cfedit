@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds cfedit and starts it against local clones of crossfire-maps and
+# Builds Crossfire Creator and starts it against local clones of crossfire-maps and
 # crossfire-arch (and crossfire-server's lib/ and doc/, when there is a
 # clone of it), for local testing.
 #
@@ -104,13 +104,13 @@ fi
 
 echo "==> Building server"
 profile_flag=()
-bin="target/debug/cfedit-server"
+bin="target/debug/crossfire-creator-server"
 if [[ "${RELEASE:-0}" == 1 ]]; then
     profile_flag=(--release)
-    bin="target/release/cfedit-server"
+    bin="target/release/crossfire-creator-server"
 fi
 # (The guard keeps an empty array working under `set -u` in old bash.)
-cargo build -p cfedit-server ${profile_flag[@]+"${profile_flag[@]}"}
+cargo build -p crossfire-creator-server ${profile_flag[@]+"${profile_flag[@]}"}
 
 # The config and the data (database, saved copies) live under target/ so
 # they are never committed. `cargo clean` deletes the data too.
@@ -217,7 +217,7 @@ elif [[ -n "${GITHUB_CLIENT_ID:-}" ]]; then
 fi
 
 if [[ $dev == 0 ]]; then
-    echo "==> Starting cfedit on http://$host:$port/ (Ctrl-C to stop)"
+    echo "==> Starting Crossfire Creator on http://$host:$port/ (Ctrl-C to stop)"
     exec "$bin" "$config"
 fi
 
@@ -229,9 +229,9 @@ trap 'kill "$server" 2>/dev/null || true' EXIT INT TERM
 # Stop here if the server did not start (the port is taken, say).
 sleep 1
 if ! kill -0 "$server" 2>/dev/null; then
-    echo "error: cfedit-server did not start; see the messages above" >&2
+    echo "error: crossfire-creator-server did not start; see the messages above" >&2
     exit 1
 fi
 echo "==> API on http://127.0.0.1:$port/, client on http://$host:5173/ (Ctrl-C to stop)"
 cd web
-CFEDIT_API="http://127.0.0.1:$port" npx vite --host "$host" --port 5173 --strictPort
+CROSSFIRE_CREATOR_API="http://127.0.0.1:$port" npx vite --host "$host" --port 5173 --strictPort

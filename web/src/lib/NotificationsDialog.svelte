@@ -101,7 +101,7 @@
         <p class="muted">
           Nothing yet. You are told here when a request you may review comes in,
           and of reviews, comments and commits of requests you take part in.
-          Announcements and news about cfedit come here too.
+          Announcements and news about CF Creator come here too.
         </p>
       {/if}
 
@@ -128,7 +128,7 @@
               {:else if !settings.address_trusted}
                 <p class="muted">
                   An administrator must confirm <code>{settings.address}</code> (under
-                  Administration › Users) before cfedit e-mails it.
+                  Administration › Users) before CF Creator e-mails it.
                 </p>
               {:else}
                 <p class="muted">To <code>{settings.address}</code>.</p>

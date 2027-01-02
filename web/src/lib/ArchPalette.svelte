@@ -46,8 +46,8 @@
   });
 
   // ── Browsing by folder ────────────────────────────────────────────
-  let folder = $state(loadString("cfedit.archFolder") ?? "");
-  $effect(() => saveString("cfedit.archFolder", folder));
+  let folder = $state(loadString("crossfire-creator.archFolder") ?? "");
+  $effect(() => saveString("crossfire-creator.archFolder", folder));
   const listing = $derived(
     index ? browse(index, folder) : { folders: [], arches: [] },
   );
@@ -77,10 +77,12 @@
   }
 
   // ── Favourites ────────────────────────────────────────────────────
-  let favourites = $state<string[]>(loadStringList("cfedit.favouriteArches"));
+  let favourites = $state<string[]>(
+    loadStringList("crossfire-creator.favouriteArches"),
+  );
   function toggle(arch: string) {
     favourites = toggleFavourite(favourites, arch);
-    saveStringList("cfedit.favouriteArches", favourites);
+    saveStringList("crossfire-creator.favouriteArches", favourites);
   }
 
   function thumb(arch: string): string | null {

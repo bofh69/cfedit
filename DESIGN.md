@@ -4,11 +4,11 @@ Sebastian Andersson · started 2026-11-23
 
 ## Overview
 
-Crossfire Map Editor (working name **cfedit**) is a browser-based workbench where builders edit private copies of Crossfire maps, archetypes and server text files taken from the git repositories, get them approved, and have cfedit commit the approved files back to git. It also pushes their work in progress to their own test servers. The web client is TypeScript built with Vite; the backend and the sync agent are Rust.
+Crossfire Map Editor (working name **Crossfire Creator**) is a browser-based workbench where builders edit private copies of Crossfire maps, archetypes and server text files taken from the git repositories, get them approved, and have Crossfire Creator commit the approved files back to git. It also pushes their work in progress to their own test servers. The web client is TypeScript built with Vite; the backend and the sync agent are Rust.
 
 ### Goals
 
-- **Git is the source of truth.** Official content is read from `crossfire-maps`, `crossfire-arch` and `crossfire-server` (`lib/`). Approved files are committed to the checked-out branch, and optionally pushed. The repositories may also change from elsewhere, and cfedit follows them.
+- **Git is the source of truth.** Official content is read from `crossfire-maps`, `crossfire-arch` and `crossfire-server` (`lib/`). Approved files are committed to the checked-out branch, and optionally pushed. The repositories may also change from elsewhere, and Crossfire Creator follows them.
 - View and edit maps (`arch map` files) visually and as text, with round-trip fidelity to the on-disk format.
 - View and edit archetypes (`.arc` files with `Object … end` blocks), their images (`.png`) and image licences (`.LICENSE`), face/animation files (`.face`) and treasure lists (`.trs`).
 - View and edit what goes with maps: NPC dialogues (`.msg`), quests (`.quests`) and scenes (`.animation`, `.anim`).
@@ -23,9 +23,9 @@ Crossfire Map Editor (working name **cfedit**) is a browser-based workbench wher
 
 ### Non-goals (first release)
 
-- Hosting git or rewriting its history: cfedit is a client of the existing repositories and only adds commits on top.
+- Hosting git or rewriting its history: Crossfire Creator is a client of the existing repositories and only adds commits on top.
 - Real-time multi-cursor co-editing of the same file.
-- Running or hosting game servers; cfedit only delivers files to them.
+- Running or hosting game servers; Crossfire Creator only delivers files to them.
 - Editing player files, unique-item files or other runtime state under `localdir`.
 
 ### Glossary
@@ -44,30 +44,30 @@ Crossfire Map Editor (working name **cfedit**) is a browser-based workbench wher
 
 ## Architecture
 
-cfedit is three deliverables sharing one Rust format library: a single-page web app, an HTTP server, and a sync agent that runs next to each user's Crossfire server.
+Crossfire Creator is three deliverables sharing one Rust format library: a single-page web app, an HTTP server, and a sync agent that runs next to each user's Crossfire server.
 
 | Component            | Language / stack                                                              | Responsibility                                                                                                                                      |
 | -------------------- | ----------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `cf-formats` (crate) | Rust                                                                          | Lossless parse/serialise of maps, `.arc`, `.face`, `.trs`, `.quests`, scenes and `.LICENSE` files (dialogues are JSON); structural diff; validation |
-| `cfedit-web`         | TypeScript, Svelte 5, Vite, CodeMirror 6, Canvas2D/WebGL map renderer         | All UI: browse git content, map/arch/text editors, private copies, reviews, admin                                                                   |
-| `cfedit-server`      | Rust, `axum` + `tokio`, `gix`/`git2`, `sqlx`, `argon2`, `webauthn-rs`, `zstd` | Auth, access control, git mirror and commits, private copies, reviews, sync API, notifications                                                      |
+| `crossfire-creator-web`         | TypeScript, Svelte 5, Vite, CodeMirror 6, Canvas2D/WebGL map renderer         | All UI: browse git content, map/arch/text editors, private copies, reviews, admin                                                                   |
+| `crossfire-creator-server`      | Rust, `axum` + `tokio`, `gix`/`git2`, `sqlx`, `argon2`, `webauthn-rs`, `zstd` | Auth, access control, git mirror and commits, private copies, reviews, sync API, notifications                                                      |
 | `cfsync` (agent)     | Rust, single static binary                                                    | Mirrors a sync profile into a server's `datadir`/`mapdir`, runs post-sync hooks                                                                     |
 
 ### Key decisions
 
-- **Git holds official content; cfedit holds work in progress.** The server keeps a local clone of each configured repository and reads all official files and history from it. Private copies, users, rights and reviews live in cfedit's database. Nothing becomes official except by a git commit.
+- **Git holds official content; Crossfire Creator holds work in progress.** The server keeps a local clone of each configured repository and reads all official files and history from it. Private copies, users, rights and reviews live in Crossfire Creator's database. Nothing becomes official except by a git commit.
 - **Two lossless models, checked against the same files.** `cf-formats` (Rust) reads files on the server: indexes, merges and validation of saves. The editors in the browser have their own TypeScript models of each format. Both keep every line they do not change, so unknown attributes and comments survive a round trip, and both are tested by round-tripping every file in crossfire-maps and crossfire-arch.
 - **Database + content-addressed blobs for copies.** Metadata lives in SQLite by default, PostgreSQL for larger installs (`sqlx` supports both). Copy file bytes are stored once by SHA-256 in a blob store (a directory by default, S3-compatible optional). Official files are served straight from git objects.
 - **Typed API contract.** The server publishes an OpenAPI document generated with `utoipa`; the TypeScript client and types are generated from it at build time, so the web app and server cannot drift.
 - **Push, then pull.** Clients and sync agents keep a WebSocket (or Server-Sent Events fallback) open for change notifications, then fetch only what changed over plain HTTPS.
-- **Single binary deploy.** `cfedit-server` embeds the built web assets, so an install is one binary, one config file and one data directory (database, blobs, git clones), typically behind nginx (see `doc/websocket-nginx.rst` in crossfire-server for a matching proxy setup).
+- **Single binary deploy.** `crossfire-creator-server` embeds the built web assets, so an install is one binary, one config file and one data directory (database, blobs, git clones), typically behind nginx (see `doc/websocket-nginx.rst` in crossfire-server for a matching proxy setup).
 
 The diagram below shows the components and what calls what.
 
 ```mermaid
 flowchart LR
-    web["cfedit-web<br/>TypeScript, Svelte, Vite<br/>Map, arch, text editors<br/>Review, sync, admin UI<br/>TypeScript models of each format"]
-    server["cfedit-server<br/>Rust, axum, tokio<br/>Auth and access rules<br/>Git mirror and commits<br/>Private copies, reviews<br/>uses cf-formats (native)"]
+    web["crossfire-creator-web<br/>TypeScript, Svelte, Vite<br/>Map, arch, text editors<br/>Review, sync, admin UI<br/>TypeScript models of each format"]
+    server["crossfire-creator-server<br/>Rust, axum, tokio<br/>Auth and access rules<br/>Git mirror and commits<br/>Private copies, reviews<br/>uses cf-formats (native)"]
     subgraph storage["Copy storage"]
         db[("Metadata DB<br/>SQLite or PostgreSQL")]
         blobs[("Blob store<br/>SHA-256 addressed")]
@@ -85,16 +85,16 @@ flowchart LR
     agent -->|writes files| cf
 ```
 
-Only `cfsync` runs outside the cfedit host, and it always connects outward, so test servers behind NAT or firewalls need no inbound ports.
+Only `cfsync` runs outside the Crossfire Creator host, and it always connects outward, so test servers behind NAT or firewalls need no inbound ports.
 
 ### Repository layout
 
-cfedit lives in its own git repository, separate from the Crossfire repositories it edits:
+Crossfire Creator lives in its own git repository, separate from the Crossfire repositories it edits:
 
 ```
-cfedit/
+crossfire-creator/
   crates/cf-formats/      # parser, serializer, diff, validation
-  crates/cfedit-server/   # axum app, storage, auth, review, sync API
+  crates/crossfire-creator-server/   # axum app, storage, auth, review, sync API
   crates/cfsync/          # sync agent
   crates/cfdiff/          # structural diffs and map merges on the command line and in git
   web/                    # Svelte 5 + TypeScript + Vite app, with its own format models
@@ -131,12 +131,12 @@ Most kinds come from the file name, but map files go by their `arch map` first l
 ### Git integration
 
 - **Repositories.** An admin configures each repository with its location, path prefix, and whether to push: `crossfire-maps` → `maps/`, `crossfire-arch` → `arch/`, and the `lib/` directory of `crossfire-server` → `lib/`. Files outside the configured directories are ignored.
-- **Working clones.** The server keeps a working clone of each repository with a branch checked out. cfedit commits to whatever branch is checked out; choosing or switching the branch is an admin task outside cfedit.
-- **Following upstream.** If the clone has a remote, the server fetches on a push webhook (GitHub, GitLab) or every few minutes, and fast-forwards the checked-out branch. It indexes per-file history (commit, author, date, message, blob id) so history views and diffs are fast. Commits made outside cfedit show up like any other.
-- **Committing.** When a review request is approved, the server writes the file(s) into the working tree and creates one commit per repository. The author and committer are cfedit's configured git identity. The message names the changed files and links the review, and ends with a `Co-authored-by: Name <email>` trailer for the requester and a `Reviewed-by:` trailer for the approver. Each user sets the git name and email used in these trailers in their profile. An address users set themselves is not used to link a first sign-in with an OIDC provider; only one an admin set (or a provider verified) is.
+- **Working clones.** The server keeps a working clone of each repository with a branch checked out. Crossfire Creator commits to whatever branch is checked out; choosing or switching the branch is an admin task outside Crossfire Creator.
+- **Following upstream.** If the clone has a remote, the server fetches on a push webhook (GitHub, GitLab) or every few minutes, and fast-forwards the checked-out branch. It indexes per-file history (commit, author, date, message, blob id) so history views and diffs are fast. Commits made outside Crossfire Creator show up like any other.
+- **Committing.** When a review request is approved, the server writes the file(s) into the working tree and creates one commit per repository. The author and committer are Crossfire Creator's configured git identity. The message names the changed files and links the review, and ends with a `Co-authored-by: Name <email>` trailer for the requester and a `Reviewed-by:` trailer for the approver. Each user sets the git name and email used in these trailers in their profile. An address users set themselves is not used to link a first sign-in with an OIDC provider; only one an admin set (or a provider verified) is.
 - **Optional push.** With _push after commit_ enabled for a repository, the server pushes the branch after each commit. If the push is rejected because the remote moved, it fetches, rebases its commit and retries. With push disabled, commits stay local until someone pushes the clone.
-- **Only its own files.** A commit stages exactly the paths in the approved request (`git add -- <paths>`, `git commit -- <paths>`). Other uncommitted or untracked changes in the working clone are left untouched and never included. If a path in the request itself has uncommitted local changes made outside cfedit, the commit is refused and admins are notified, so nobody's local work is overwritten.
-- **Conflicts.** If the same file changed in git since the copy's origin commit, nothing is committed and the request goes back to the author to update their copy. If a fetch cannot fast-forward because of unpushed cfedit commits (by cfedit's git identity), those are rebased; anyone else's local commits, or a conflict, stop the update and are reported to admins. A commit that fails for another reason leaves the request approved, with the reason in its thread, for a reviewer or an admin to try again.
+- **Only its own files.** A commit stages exactly the paths in the approved request (`git add -- <paths>`, `git commit -- <paths>`). Other uncommitted or untracked changes in the working clone are left untouched and never included. If a path in the request itself has uncommitted local changes made outside Crossfire Creator, the commit is refused and admins are notified, so nobody's local work is overwritten.
+- **Conflicts.** If the same file changed in git since the copy's origin commit, nothing is committed and the request goes back to the author to update their copy. If a fetch cannot fast-forward because of unpushed Crossfire Creator commits (by Crossfire Creator's git identity), those are rebased; anyone else's local commits, or a conflict, stop the update and are reported to admins. A commit that fails for another reason leaves the request approved, with the reason in its thread, for a reviewer or an admin to try again.
 - **Export.** Any sync profile can be downloaded as a `.tar.zst` with the repositories' directory layout.
 
 ## Versioning and private copies
@@ -147,12 +147,12 @@ Official versions are git commits; everything a user does before approval happen
 
 - A file's official versions are the commits on the configured branch that changed it, newest first, read from the server's clone.
 - Users can view any official version, diff any two, and render maps as they were at that commit.
-- cfedit never rewrites git history. Making an older official version live again is done like any other change: start a copy from that version, submit it, and the reviewer sees “restores content of `abc1234`”.
+- Crossfire Creator never rewrites git history. Making an older official version live again is done like any other change: start a copy from that version, submit it, and the reviewer sees “restores content of `abc1234`”.
 
 ### Starting a private copy
 
-1. The user opens a file and clicks **Edit**. cfedit asks which git version to start from, defaulting to the branch head; any older commit of the file can be picked from its history.
-2. cfedit creates the private copy with `origin = (path, commit)` and opens the editor. Only official versions from git can be a starting point, never another private copy or an older version of the user's own copy.
+1. The user opens a file and clicks **Edit**. Crossfire Creator asks which git version to start from, defaulting to the branch head; any older commit of the file can be picked from its history.
+2. Crossfire Creator creates the private copy with `origin = (path, commit)` and opens the editor. Only official versions from git can be a starting point, never another private copy or an older version of the user's own copy.
 3. A user has at most one open copy per path. Clicking **Edit** on a file that already has one reopens it, with the option to discard it and start again from a chosen git version.
 4. **New file:** the user picks a path and kind (e.g. a new map with its size and header) and gets a copy with no origin.
 
@@ -164,13 +164,13 @@ Official versions are git commits; everything a user does before approval happen
 
 ### Keeping up with git
 
-- If the file changes in git after the copy's origin commit (through cfedit or from elsewhere), the editor shows “3 newer commits” and offers to merge them in: line merge for text, per-tile merge for maps. The merge is saved as a new copy version and records `rebased_onto = commit`; the original origin is kept for the review.
+- If the file changes in git after the copy's origin commit (through Crossfire Creator or from elsewhere), the editor shows “3 newer commits” and offers to merge them in: line merge for text, per-tile merge for maps. The merge is saved as a new copy version and records `rebased_onto = commit`; the original origin is kept for the review.
 - If the file is deleted or renamed upstream, the copy is flagged and the user decides to keep it as a new file or discard it.
 - A copy can be moved (renamed) within its repository. It keeps the path it started from (`moved_from`): its origin, diff and "bring in changes" use the file there, and its commit adds the file at the new path and deletes the old one in one commit. Reviewing or committing it needs the rights on both paths. Moving a map rewrites the paths to it on other maps (exits, teleporters, `tile_path_N`, found by `/links-into`) in the user's copies of those maps, as for a shrink, and its own relative paths from its new folder.
 
 ### After the commit
 
-As soon as cfedit's commit for a copy is made, the copy and all its versions are deleted. The review request keeps the provenance (origin, commit created, author, approver) as a permanent record, and unreferenced blobs are garbage-collected. A copy whose request is rejected or withdrawn stays until its owner discards it.
+As soon as Crossfire Creator's commit for a copy is made, the copy and all its versions are deleted. The review request keeps the provenance (origin, commit created, author, approver) as a permanent record, and unreferenced blobs are garbage-collected. A copy whose request is rejected or withdrawn stays until its owner discards it.
 
 ### Data model (core tables)
 
@@ -253,21 +253,21 @@ This gives per-text-file control directly, e.g.:
   2. The code is traded at `<url>/login/oauth/access_token` (the client secret in the form, `Accept: application/json`; GitHub answers errors with 200 OK and an `error` field) for an access token.
   3. `GET /user` gives the numeric `id` (stable; the subject), `login` (for `preferred_username`) and `name`; `GET /user/emails` the addresses and whether each is verified: the primary one if verified, else any verified one, counts for `first_sign_in = "email"`. Without that permission only the public address is known, unverified.
 
-  Instead of a signed ID token, the proof is that cfedit asked GitHub's API itself, over HTTPS, with a token only it holds. Accounts are stored in `oidc_identity` with the issuer `https://github.com` (or the Enterprise URL) and the user id as the subject, so linking, invitations, `first_sign_in`, never losing the last way to sign in, the admin screens and the audit log work as for OIDC. Tests: a fake GitHub Enterprise Server in the server tests and under `/gh` in `web/e2e/fake-oidc.mjs`.
+  Instead of a signed ID token, the proof is that Crossfire Creator asked GitHub's API itself, over HTTPS, with a token only it holds. Accounts are stored in `oidc_identity` with the issuer `https://github.com` (or the Enterprise URL) and the user id as the subject, so linking, invitations, `first_sign_in`, never losing the last way to sign in, the admin screens and the audit log work as for OIDC. Tests: a fake GitHub Enterprise Server in the server tests and under `/gh` in `web/e2e/fake-oidc.mjs`.
 
-- API tokens: `cfe_` and 32 random bytes in hex, sent as `Authorization: Bearer`; only the SHA-256 is stored, in `api_token`, with a name, an optional expiry, the last use (written at most once a minute) and the scope: a list of path patterns, each with the permissions the token may use there (not `grant`). A request with a token acts for its user, with `Access` limited to what the scope also allows, so a token never outlives its user's rights; an administrator's token is limited by its scope the same way. Token requests have no session: they are refused on administration (`is_admin` is false for them), on account changes (passkeys, passwords, linked accounts, which need a session or a recent sign-in) and on token management, and they need no CSRF token since no cookie is involved. A wrong `Authorization` header is refused even when a session cookie comes with it. Making a token needs a recent sign-in, since it outlives the session; revoking needs only the session. Users make and revoke their own in the account menu; administrators see how many each user has and can revoke them all. Disabled users' tokens stop working. Profiles do not exist yet (milestone 7); a sync token is a token with `read` on the profile's paths.
+- API tokens: `cfc_` and 32 random bytes in hex, sent as `Authorization: Bearer`; only the SHA-256 is stored, in `api_token`, with a name, an optional expiry, the last use (written at most once a minute) and the scope: a list of path patterns, each with the permissions the token may use there (not `grant`). A request with a token acts for its user, with `Access` limited to what the scope also allows, so a token never outlives its user's rights; an administrator's token is limited by its scope the same way. Token requests have no session: they are refused on administration (`is_admin` is false for them), on account changes (passkeys, passwords, linked accounts, which need a session or a recent sign-in) and on token management, and they need no CSRF token since no cookie is involved. A wrong `Authorization` header is refused even when a session cookie comes with it. Making a token needs a recent sign-in, since it outlives the session; revoking needs only the session. Users make and revoke their own in the account menu; administrators see how many each user has and can revoke them all. Disabled users' tokens stop working. Profiles do not exist yet (milestone 7); a sync token is a token with `read` on the profile's paths.
 - Not yet: TOTP, admin-visible session lists, and trusting `X-Forwarded-For` for per-address sign-in limits (the limit is per user name for now).
 
 ## Review and approval
 
-A map reaches git only through a review request; one approval from someone other than the author makes cfedit commit the copy to the repository and remove the copy. A request may hold several copies (a new map with the `.arc` and `.png` files it needs, even across repositories): they are reviewed together, file by file, and committed together, one commit per repository. Until it is approved, the author can add copies to it and take files out. When a later repository's commit fails, the earlier ones stay, and “Commit again” commits the rest.
+A map reaches git only through a review request; one approval from someone other than the author makes Crossfire Creator commit the copy to the repository and remove the copy. A request may hold several copies (a new map with the `.arc` and `.png` files it needs, even across repositories): they are reviewed together, file by file, and committed together, one commit per repository. Until it is approved, the author can add copies to it and take files out. When a later repository's commit fails, the earlier ones stay, and “Commit again” commits the rest.
 
 ### Request lifecycle
 
 - **Draft** → the author is still working in their private copy.
 - **Submitted** → reviewers for the path are notified (those whose grants let them review all its files). The request shows the copy's current version; if the author saves again, the request follows and any pending review starts over.
 - **Changes requested** → back to the author, who revises and resubmits.
-- **Approved** → one reviewer with `review` on the path approves the version they looked at (a save in between makes the approval fail). The author can never approve their own request. The copy is locked from then on. cfedit immediately commits to the checked-out branch, and pushes if that is enabled.
+- **Approved** → one reviewer with `review` on the path approves the version they looked at (a save in between makes the approval fail). The author can never approve their own request. The copy is locked from then on. Crossfire Creator immediately commits to the checked-out branch, and pushes if that is enabled.
 - **Committed** → the commit is made; the request records the commit hash, and the private copy is deleted (see After the commit).
 - **Rejected / Withdrawn** → closed without a commit; the private copy stays until its owner discards it.
 
@@ -305,7 +305,7 @@ A request can also be rejected or withdrawn while Submitted. If the commit canno
 - **Header diff:** changed map attributes (`name`, `difficulty`, `region`, `reset_timeout`, exits) in a table.
 - **Text diff:** the raw file diff, always available.
 - **Validation report:** errors block approval (parse failure, unknown arch); warnings are shown (exit to a missing map, unreachable area, monster level far above `difficulty`).
-- **Threaded comments** anchored to a tile (x, y), an object, or a text line; resolved/unresolved state; in-app notifications, and e-mail (through `[mail]`'s SMTP server) of those still unread after a couple of minutes, one e-mail per user, only to an address an admin set or a provider verified. Announcements from admins (e-mailed only if they ask for it) and news of changes to cfedit (never e-mailed) are notifications to every user.
+- **Threaded comments** anchored to a tile (x, y), an object, or a text line; resolved/unresolved state; in-app notifications, and e-mail (through `[mail]`'s SMTP server) of those still unread after a couple of minutes, one e-mail per user, only to an address an admin set or a provider verified. Announcements from admins (e-mailed only if they ask for it) and news of changes to Crossfire Creator (never e-mailed) are notifications to every user.
 - **Try it:** one click adds the request to the reviewer's own sync profile so they can walk the map on their test server.
 
 ### Arch impact check
@@ -313,7 +313,7 @@ A request can also be rejected or withdrawn while Submitted. If the commit canno
 Whenever a request changes an `.arc`, `.face` or `.trs` file, the review page lists everything that uses the affected archetypes, so the reviewer can judge the blast radius before approving.
 
 - **What counts as affected:** `Object`s that are removed or renamed, and `Object`s whose attributes changed (each with the list of changed attributes, e.g. `face`, `type`, `move_block`, `level`). Multi-part arches count as changed when any `More` part changes.
-- **Where uses are found:** every map the game server uses, not only the files cfedit edits. That is the maps at the branch head, plus any extra map sources an admin registers as read-only scan sources (for example a server's overlay maps under `localdir/maps`, or another map repository). Also every open private copy (counted, not named, for copies the reviewer cannot see), treasure lists, `other_arch` references in other arches, `artifacts` and `formulae`.
+- **Where uses are found:** every map the game server uses, not only the files Crossfire Creator edits. That is the maps at the branch head, plus any extra map sources an admin registers as read-only scan sources (for example a server's overlay maps under `localdir/maps`, or another map repository). Also every open private copy (counted, not named, for copies the reviewer cannot see), treasure lists, `other_arch` references in other arches, `artifacts` and `formulae`.
 - **The list:** one row per using file with the affected arch names, the number of uses, and for maps the tiles (x, y). Rows are grouped as **breaks** (uses a removed or renamed arch) or **changes behaviour** (uses a changed arch), sortable and filterable by region. Each map row opens a render with the affected tiles highlighted.
 - **Gate:** a request with _breaks_ rows cannot be approved unless the same request also contains updated versions of those files, or the reviewer explicitly confirms with a reason, which goes into the commit message.
 - **Incremental scan:** the scan runs in batches and the reviewer sees results as they arrive. It stops after the first batch of impacted files (e.g. 50) or a few seconds of scanning, whichever comes first, and shows “50 impacted files so far, 1,240 of 4,930 maps scanned — Show more”. It continues from where it stopped only when the reviewer clicks **Show more** (or **Scan all**). The scan position is saved with the request, so it resumes after a reload, and starts over if the request's arch files change. Each scan has an id: a page that already has the first rows of a scan names it and how many rows it has, and gets only the new ones. API responses are gzip or brotli compressed when the client asks (1.2 MB of impact rows for `grass` on the real maps become 150–190 kB).
@@ -327,7 +327,7 @@ Review is mandatory for `map` files. For `arch`, `treasure`, `image` and `text` 
 
 ## Sync to a user's own server
 
-A small agent, `cfsync`, runs beside the user's Crossfire server, keeps an outbound connection to cfedit, and on every relevant change downloads only the changed files and swaps them in atomically.
+A small agent, `cfsync`, runs beside the user's Crossfire server, keeps an outbound connection to Crossfire Creator, and on every relevant change downloads only the changed files and swaps them in atomically.
 
 ### Sync profiles
 
@@ -377,7 +377,7 @@ The server materialises each profile as a _manifest_ — a list of (path, SHA-25
 
 - One static binary per target, built in CI with `rustls` (no OpenSSL dependency): Linux x86\_64/aarch64 (musl), FreeBSD, OpenBSD, NetBSD, macOS (universal), Windows x86\_64.
 - Runs as `cfsync watch` (service) or `cfsync once` (cron / Task Scheduler). Ships unit/service files for systemd, BSD `rc.d`, launchd, and a Windows service mode.
-- Setup is one command: `cfsync init --server https://cfedit.example.org --token … --datadir /usr/share/crossfire --confdir /etc/crossfire`.
+- Setup is one command: `cfsync init --server https://creator.example.org --token … --datadir /usr/share/crossfire --confdir /etc/crossfire`.
 
 ## Web client
 
@@ -418,17 +418,17 @@ The map editor's tools, and the editor-only objects it adds (tile groups and pre
 
 crossfire-web-client (`../crossfire-web-client`) is already a Svelte 5 + Vite + TypeScript app that draws Crossfire maps on a canvas, so the editor's map view starts from a copy of its drawing code rather than a new renderer.
 
-| From crossfire-web-client                                                                                                                  | Reuse in cfedit                                                                                                                              |
+| From crossfire-web-client                                                                                                                  | Reuse in Crossfire Creator                                                                                                                              |
 | ------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GameMap.svelte` drawing loop: per-layer tile drawing, multi-tile (big) faces, device-pixel-ratio canvas, `requestAnimationFrame` batching | Copy and adapt as the editor's `MapCanvas.svelte`                                                                                            |
 | `drawsmooth()` (port of the GTK client's smoothing)                                                                                        | Copy as is, so edge smoothing looks like in game                                                                                             |
 | `image.ts` face cache, PNG decoding to `ImageBitmap`, smooth-face lookup                                                                   | Copy the cache and decoding; replace the protocol-fed loading with HTTP fetches by face name                                                 |
-| `mapdata.ts` map cells and layers                                                                                                          | Not reused directly: it is fed by the server's `map2` protocol. cfedit builds the same cell/layer structure from the parsed map file instead |
+| `mapdata.ts` map cells and layers                                                                                                          | Not reused directly: it is fed by the server's `map2` protocol. Crossfire Creator builds the same cell/layer structure from the parsed map file instead |
 | Fog of war, darkness, magic map, player position                                                                                           | Left out at first; darkness could later become an optional “preview lighting” overlay                                                        |
 
 The adapter's main job is what the game server does before sending a map: turning each object on a tile into a face and a layer (from the arch's `map_layer` and visibility rules) and resolving multi-part arches. That logic lives in the client, next to the drawing code.
 
-Once both projects use the drawing code, it can move into a small shared package (e.g. `crossfire-map-render`) that both depend on. crossfire-web-client is GPL-2.0, so cfedit needs a GPL-compatible licence to copy its code.
+Once both projects use the drawing code, it can move into a small shared package (e.g. `crossfire-map-render`) that both depend on. crossfire-web-client is GPL-2.0, so Crossfire Creator needs a GPL-compatible licence to copy its code.
 
 ### Accessibility and performance
 
@@ -446,11 +446,11 @@ Once both projects use the drawing code, it can move into a small shared package
 
 ## Map editor
 
-The map editor works on the parsed map in the browser and adds its own editor objects — shape groups, random groups, prefabs, content types and examples — that exist only in cfedit and never appear in the map files they help produce.
+The map editor works on the parsed map in the browser and adds its own editor objects — shape groups, random groups, prefabs, content types and examples — that exist only in Crossfire Creator and never appear in the map files they help produce.
 
 ### Editor objects
 
-Editor objects are definitions stored in cfedit's database, not in git. Each has an owner and is either **private** (only the owner sees it) or **shared** (everyone with access to the map editor can use it). The owner and admins can change a shared object; anyone else can make their own copy and change that. Changing a group never changes maps already drawn with it.
+Editor objects are definitions stored in Crossfire Creator's database, not in git. Each has an owner and is either **private** (only the owner sees it) or **shared** (everyone with access to the map editor can use it). The owner and admins can change a shared object; anyone else can make their own copy and change that. Changing a group never changes maps already drawn with it.
 
 **Shape groups (auto-join)** know which piece to use depending on which neighbours belong to the same group, so drawing a big square gives straight pieces on the sides and the right corner pieces, and crossing lines give T pieces and four-way crossings.
 
@@ -459,7 +459,7 @@ Editor objects are definitions stored in cfedit's database, not in git. Each has
 - When a tile of the group is drawn or erased, the editor recomputes that tile and its four neighbours, so pieces always join up. Tiles of other groups are left alone.
 - A tile counts as “joined” if its neighbour holds any arch from the group's slots. A group can also list extra arches that count as joined, e.g. doors in a wall.
 - Missing slots fall back to the nearest available piece, and the editor warns about which slots are empty.
-- cfedit can seed shared shape groups from Crossfire's existing wall families (e.g. `wall_*`, `awall_*`, `dwall_*`, `swall_*`, whose names already encode the join shape) and lets users fix any that are wrong.
+- Crossfire Creator can seed shared shape groups from Crossfire's existing wall families (e.g. `wall_*`, `awall_*`, `dwall_*`, `swall_*`, whose names already encode the join shape) and lets users fix any that are wrong.
 
 Lines show the sides that join a neighbour from the same group (north is up).
 
@@ -502,7 +502,7 @@ Instead of choosing arches, the user paints _what kind of content_ an area shoul
 **Examples** teach the rules.
 
 - An example is a small region of tiles where each tile is labelled with a content type on an overlay. It can be cut from any map the user can read (in git or in their own copy) or drawn in a scratch map. It is stored as a snapshot in the database, so later changes to the source map do not change it.
-- From all examples of a type, cfedit learns which tile may sit next to which in each of the four directions, and how often, which gives the weights. A tile here is the stack of arches on the type's layers.
+- From all examples of a type, Crossfire Creator learns which tile may sit next to which in each of the four directions, and how often, which gives the weights. A tile here is the stack of arches on the type's layers.
 - Neighbours outside the labelled area count too, so an example can say that wood floor may border walls.
 - A shape group or random group can stand for a tile in an example, so “a wall” means any piece of that group and the rule does not have to be repeated for every wall piece.
 
@@ -517,7 +517,7 @@ Instead of choosing arches, the user paints _what kind of content_ an area shoul
 **Example: a house.**
 
 - The user draws the house with a wall shape group whose interior slot holds the content type `floor`. Inner walls split the house into rooms.
-- Two shared examples exist: a patch of wood floor surrounded by walls, and a patch of stone floor surrounded by walls. From them cfedit learns that wood floor may only border walls or wood floor, and the same for stone floor.
+- Two shared examples exist: a patch of wood floor surrounded by walls, and a patch of stone floor surrounded by walls. From them Crossfire Creator learns that wood floor may only border walls or wood floor, and the same for stone floor.
 - On Generate, the first floor tile chosen in a room decides its kind, and propagation forces the rest of that room to match, since no other floor may border it. Rooms are separated by walls, so one room can become wood and the next stone.
 - A random group only picks each tile on its own; HSWFC also keeps neighbouring tiles consistent, which is what keeps one room to one kind of floor.
 
@@ -595,7 +595,7 @@ The server treats every uploaded file as untrusted text, enforces permissions se
 - Passkeys via WebAuthn (`webauthn-rs`): the relying party ID and origin come from configuration (`public_url`), so passkeys only work over HTTPS (or `localhost`) and break if the site's domain changes. Challenges are single-use and expire after a few minutes; the server stores only the public key, credential id, sign count and a user-chosen name, and rejects a sign count that goes backwards (for authenticators that keep one). Passkey sign-ins and failures share the login rate limit and go to the audit log.
 - API tokens are random 256-bit values stored hashed, scoped to permissions and profiles, shown once.
 - Paths are normalised and validated on input (no `..`, no absolute paths, allowed characters only) both in the server and in `cfsync`.
-- Map Python scripts and `lib` files are stored and synced but never executed by cfedit.
+- Map Python scripts and `lib` files are stored and synced but never executed by Crossfire Creator.
 - Upload limits per kind (e.g. 2 MB for text, 1 MB per PNG) and per-user storage quotas for workspaces.
 - Behind a reverse proxy, the client address is taken from `X-Forwarded-For` only when the proxy is trusted by configuration.
 - Git push credentials (deploy keys or tokens) are stored encrypted, needed only for repositories with push enabled, used only by the push step, and scoped to the configured repositories. Webhooks are verified with a shared secret.

@@ -8,7 +8,7 @@
 -->
 <Task version="1.4" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
-    <Description>cfsync: keeps the Crossfire server's files in step with a cfedit sync profile</Description>
+    <Description>cfsync: keeps the Crossfire server's files in step with a Crossfire Creator sync profile</Description>
   </RegistrationInfo>
   <Triggers>
     <BootTrigger>

@@ -29,9 +29,9 @@ export interface Me {
   has_password: boolean;
 }
 
-/** Said when the server answers like an older cfedit than this page. */
+/** Said when the server answers like an older Crossfire Creator than this page. */
 export const OLD_SERVER =
-  "The server does not know this request. It is probably an older cfedit-server than this page: restart it with the new build.";
+  "The server does not know this request. It is probably an older crossfire-creator-server than this page: restart it with the new build.";
 
 /**
  * A readable message for a failed API response: the server's own
@@ -49,7 +49,7 @@ export async function errorMessage(res: Response): Promise<string> {
   if (res.status === 429)
     return "Too many attempts from your address. Wait a minute and try again.";
   if (res.status === 502 || res.status === 503 || res.status === 504)
-    return `cfedit-server is not answering (${res.status}). Is it running?`;
+    return `crossfire-creator-server is not answering (${res.status}). Is it running?`;
   return `The server failed: ${res.status} ${res.statusText}`.trim();
 }
 
@@ -80,7 +80,7 @@ export async function apiFetch(
     res = await fetch(input, { ...init, headers });
   } catch {
     throw new Error(
-      "Cannot reach the server. Check that cfedit-server is running and try again.",
+      "Cannot reach the server. Check that crossfire-creator-server is running and try again.",
     );
   }
   if (res.status === 401 && session.me && !input.includes("/auth/login")) {

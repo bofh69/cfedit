@@ -13,7 +13,7 @@ import {
 } from "node:crypto";
 import { createServer } from "node:http";
 
-export const CLIENT_ID = "cfedit-e2e";
+export const CLIENT_ID = "crossfire-creator-e2e";
 export const CLIENT_SECRET = "e2e secret";
 
 const b64url = (buf) => Buffer.from(buf).toString("base64url");

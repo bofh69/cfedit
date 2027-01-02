@@ -1,12 +1,12 @@
 [workspace]
 resolver = "3"
-members = ["crates/cf-formats", "crates/cfedit-server", "crates/cfsync", "crates/cfdiff"]
+members = ["crates/cf-formats", "crates/crossfire-creator-server", "crates/cfsync", "crates/cfdiff"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
 license = "GPL-2.0-only"
-repository = "https://github.com/bofh69/cfedit"
+repository = "https://github.com/bofh69/crossfire-creator"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

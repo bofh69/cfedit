@@ -13,7 +13,7 @@ function keptBase(page: Page, id: number): Promise<number | null> {
   return page.evaluate(
     (id) =>
       new Promise<number | null>((resolve, reject) => {
-        const open = indexedDB.open("cfedit");
+        const open = indexedDB.open("crossfire-creator");
         open.onerror = () => reject(open.error);
         open.onsuccess = () => {
           const d = open.result;

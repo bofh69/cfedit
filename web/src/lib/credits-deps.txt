@@ -1,33 +1,33 @@
 rust cf-formats serde: MIT OR Apache-2.0
 rust cf-formats serde_json: MIT OR Apache-2.0
 rust cfdiff tempfile: MIT OR Apache-2.0
-rust cfedit-server anyhow: MIT OR Apache-2.0
-rust cfedit-server argon2: MIT OR Apache-2.0
-rust cfedit-server axum: MIT
-rust cfedit-server base64: MIT OR Apache-2.0
-rust cfedit-server flate2: MIT OR Apache-2.0
-rust cfedit-server getrandom: MIT OR Apache-2.0
-rust cfedit-server hmac: MIT OR Apache-2.0
-rust cfedit-server jsonwebtoken: MIT
-rust cfedit-server lettre: MIT
-rust cfedit-server reqwest: MIT OR Apache-2.0
-rust cfedit-server rustls-pki-types: MIT OR Apache-2.0
-rust cfedit-server serde: MIT OR Apache-2.0
-rust cfedit-server serde_json: MIT OR Apache-2.0
-rust cfedit-server sha1: MIT OR Apache-2.0
-rust cfedit-server sha2: MIT OR Apache-2.0
-rust cfedit-server sqlx: MIT OR Apache-2.0
-rust cfedit-server tar: MIT OR Apache-2.0
-rust cfedit-server tempfile: MIT OR Apache-2.0
-rust cfedit-server tokio-util: MIT
-rust cfedit-server tokio: MIT
-rust cfedit-server toml: MIT OR Apache-2.0
-rust cfedit-server tower-http: MIT
-rust cfedit-server tracing-subscriber: MIT
-rust cfedit-server tracing: MIT
-rust cfedit-server url: MIT OR Apache-2.0
-rust cfedit-server uuid: Apache-2.0 OR MIT
-rust cfedit-server webauthn-rs: MPL-2.0
+rust crossfire-creator-server anyhow: MIT OR Apache-2.0
+rust crossfire-creator-server argon2: MIT OR Apache-2.0
+rust crossfire-creator-server axum: MIT
+rust crossfire-creator-server base64: MIT OR Apache-2.0
+rust crossfire-creator-server flate2: MIT OR Apache-2.0
+rust crossfire-creator-server getrandom: MIT OR Apache-2.0
+rust crossfire-creator-server hmac: MIT OR Apache-2.0
+rust crossfire-creator-server jsonwebtoken: MIT
+rust crossfire-creator-server lettre: MIT
+rust crossfire-creator-server reqwest: MIT OR Apache-2.0
+rust crossfire-creator-server rustls-pki-types: MIT OR Apache-2.0
+rust crossfire-creator-server serde: MIT OR Apache-2.0
+rust crossfire-creator-server serde_json: MIT OR Apache-2.0
+rust crossfire-creator-server sha1: MIT OR Apache-2.0
+rust crossfire-creator-server sha2: MIT OR Apache-2.0
+rust crossfire-creator-server sqlx: MIT OR Apache-2.0
+rust crossfire-creator-server tar: MIT OR Apache-2.0
+rust crossfire-creator-server tempfile: MIT OR Apache-2.0
+rust crossfire-creator-server tokio-util: MIT
+rust crossfire-creator-server tokio: MIT
+rust crossfire-creator-server toml: MIT OR Apache-2.0
+rust crossfire-creator-server tower-http: MIT
+rust crossfire-creator-server tracing-subscriber: MIT
+rust crossfire-creator-server tracing: MIT
+rust crossfire-creator-server url: MIT OR Apache-2.0
+rust crossfire-creator-server uuid: Apache-2.0 OR MIT
+rust crossfire-creator-server webauthn-rs: MPL-2.0
 rust cfsync hostname: MIT
 rust cfsync reqwest: MIT OR Apache-2.0
 rust cfsync serde: MIT OR Apache-2.0

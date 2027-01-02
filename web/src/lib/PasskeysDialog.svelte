@@ -160,7 +160,7 @@
     {#if data && !data.enabled}
       <p class="note">
         Passkeys are not set up on this server. An administrator needs to set
-        <code>public_url</code> to the address cfedit is opened at.
+        <code>public_url</code> to the address CF Creator is opened at.
       </p>
     {:else if data}
       {#if data.passkeys.length === 0}

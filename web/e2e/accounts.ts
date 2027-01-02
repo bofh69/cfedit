@@ -37,7 +37,7 @@ export async function adminApi(): Promise<Api> {
   let token = "";
   try {
     token = readFileSync(
-      join(tmpdir(), `cfedit-e2e-${port}.setup`),
+      join(tmpdir(), `crossfire-creator-e2e-${port}.setup`),
       "utf8",
     ).trim();
   } catch {

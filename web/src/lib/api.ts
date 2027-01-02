@@ -1,4 +1,4 @@
-// Typed access to the cfedit-server API.
+// Typed access to the crossfire-creator-server API.
 
 import { apiFetch, errorMessage } from "./session.svelte";
 
@@ -47,7 +47,7 @@ export interface MapInfo {
   objects: number;
 }
 
-const BASE = "api/v1"; // relative: cfedit may be served under a path
+const BASE = "api/v1"; // relative: CF Creator may be served under a path
 
 /** Encodes each path segment, keeping the slashes. */
 export function encodePath(path: string): string {
@@ -122,7 +122,7 @@ export function utf8Text(bytes: Uint8Array): string {
     const hex = (bytes[at] ?? 0).toString(16).padStart(2, "0");
     throw new Error(
       `The file is not UTF-8 text: line ${line} has the byte 0x${hex}, so it is probably Latin-1. ` +
-        "cfedit opens UTF-8 files only; convert it in git first (for example with `iconv -f latin1 -t utf-8`).",
+        "CF Creator opens UTF-8 files only; convert it in git first (for example with `iconv -f latin1 -t utf-8`).",
     );
   }
 }

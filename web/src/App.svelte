@@ -246,7 +246,7 @@
   <p class="loading muted">Loading…</p>
 {:else if session.error}
   <div class="loading" role="alert">
-    <p><strong>cfedit cannot start.</strong> {session.error}</p>
+    <p><strong>CF Creator cannot start.</strong> {session.error}</p>
     <button class="primary" onclick={() => location.reload()}>Try again</button>
   </div>
 {:else if setupToken}
@@ -265,7 +265,7 @@
 {:else}
   <div class="app">
     <header class="menubar">
-      <h1>cfedit</h1>
+      <h1>CF Creator</h1>
       <TabBar />
       <div class="tools">
         <span data-palette-toggle data-tour="commands">

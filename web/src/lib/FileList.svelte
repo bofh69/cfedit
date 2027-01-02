@@ -16,8 +16,12 @@
   const marks = $derived(bookmarks());
   const recent = $derived(recentMaps());
   /** Which of the two lists are open, kept in this browser. */
-  let marksOpen = $state(loadString("cfedit.files.bookmarks.open") !== "0");
-  let recentOpen = $state(loadString("cfedit.files.recent.open") !== "0");
+  let marksOpen = $state(
+    loadString("crossfire-creator.files.bookmarks.open") !== "0",
+  );
+  let recentOpen = $state(
+    loadString("crossfire-creator.files.recent.open") !== "0",
+  );
 
   /** A path as its name, then its folder. */
   function split(path: string): [string, string] {
@@ -292,7 +296,10 @@
           open={marksOpen}
           ontoggle={(e) => {
             marksOpen = (e.currentTarget as HTMLDetailsElement).open;
-            saveString("cfedit.files.bookmarks.open", marksOpen ? "1" : "0");
+            saveString(
+              "crossfire-creator.files.bookmarks.open",
+              marksOpen ? "1" : "0",
+            );
           }}
         >
           <summary>Bookmarks</summary>
@@ -304,7 +311,10 @@
           open={recentOpen}
           ontoggle={(e) => {
             recentOpen = (e.currentTarget as HTMLDetailsElement).open;
-            saveString("cfedit.files.recent.open", recentOpen ? "1" : "0");
+            saveString(
+              "crossfire-creator.files.recent.open",
+              recentOpen ? "1" : "0",
+            );
           }}
         >
           <summary>Recent maps</summary>

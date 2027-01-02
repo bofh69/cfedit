@@ -11,7 +11,7 @@ test("the introduction comes up once, and goes through the window", async ({
   page,
 }) => {
   await page.goto("/");
-  const balloon = page.getByRole("dialog", { name: "Welcome to cfedit" });
+  const balloon = page.getByRole("dialog", { name: "Welcome to CF Creator" });
   await expect(balloon).toBeVisible();
   // Single-user mode has no notifications: that step is left out.
   await expect(balloon).toContainText("1 of 9");
@@ -65,7 +65,7 @@ test("closing the introduction at once also keeps it away", async ({
   page,
 }) => {
   await page.goto("/");
-  const balloon = page.getByRole("dialog", { name: "Welcome to cfedit" });
+  const balloon = page.getByRole("dialog", { name: "Welcome to CF Creator" });
   await balloon.getByRole("button", { name: "Close" }).click();
   await expect(balloon).toBeHidden();
   await page.reload();

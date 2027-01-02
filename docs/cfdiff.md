@@ -1,6 +1,6 @@
 # Map and arch diffs and merges in git
 
-`cfdiff` (`crates/cfdiff`) shows what changed in Crossfire maps and arch files, tile by tile and object by object, as cfedit does. It runs by itself or as git's diff driver, and can merge maps as git's [merge driver](#merging-maps). It needs neither the cfedit server nor the web app:
+`cfdiff` (`crates/cfdiff`) shows what changed in Crossfire maps and arch files, tile by tile and object by object, as Crossfire Creator does. It runs by itself or as git's diff driver, and can merge maps as git's [merge driver](#merging-maps). It needs neither the Crossfire Creator server nor the web app:
 
 ```
 $ git diff
@@ -21,7 +21,7 @@ Map header
 
 ## Install
 
-You need Rust and git. In a clone of cfedit:
+You need Rust and git. In a clone of Crossfire Creator:
 
 ```bash
 cargo install --path crates/cfdiff

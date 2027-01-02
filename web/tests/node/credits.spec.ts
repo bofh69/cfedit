@@ -23,7 +23,7 @@ describe("credits", () => {
 
   it("credit every crate the server and cfsync use", () => {
     const all = [
-      ...crates("../../../crates/cfedit-server/Cargo.toml"),
+      ...crates("../../../crates/crossfire-creator-server/Cargo.toml"),
       ...crates("../../../crates/cfsync/Cargo.toml"),
       ...crates("../../../crates/cf-formats/Cargo.toml"),
     ];

@@ -69,7 +69,7 @@ test("a sync profile is made, reported on and deleted", async ({
   await expect(tokens.getByText("What it may do")).toBeHidden();
   await tokens.getByRole("button", { name: "Make the token" }).click();
   const token = await tokens.locator("#new-token").inputValue();
-  expect(token).toMatch(/^cfe_/);
+  expect(token).toMatch(/^cfc_/);
   await expect(
     tokens.getByText("cfsync for the sync profile “Test server” only"),
   ).toBeVisible();

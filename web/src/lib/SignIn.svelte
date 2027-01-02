@@ -151,7 +151,7 @@
 
 <div class="page">
   <form class="card" onsubmit={submit}>
-    <h1>cfedit</h1>
+    <h1>CF Creator</h1>
     {#if token}
       <p>Choose a password to finish setting up your account.</p>
     {:else if session.expired}
@@ -235,7 +235,7 @@
   </form>
   <a
     class="fork"
-    href="https://github.com/bofh69/cfedit"
+    href="https://github.com/bofh69/crossfire-creator"
     target="_blank"
     rel="noopener noreferrer"
   >

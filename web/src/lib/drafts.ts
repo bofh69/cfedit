@@ -15,7 +15,7 @@ export type Draft = {
   at: number;
 };
 
-const DB = "cfedit";
+const DB = "crossfire-creator";
 const STORE = "drafts";
 /** Drafts left this long are forgotten. */
 const KEEP_MS = 60 * 24 * 60 * 60 * 1000;

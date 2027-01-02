@@ -150,7 +150,7 @@ describe("licenceProblems", () => {
     ).toEqual([
       "- error: CRE reads the face from the file name: it must be name.faceset.LICENSE.",
       "2 error: CRE cannot read “broken”: a line is a field name, a space and its value.",
-      "1 warning: cfedit does not know the field “colour”; CRE shows it as it is.",
+      "1 warning: CF Creator does not know the field “colour”; CRE shows it as it is.",
       "5 warning: Comment is empty.",
       "3 warning: The licence is usually written “cc-by-3.0”, not “CC BY 3.0”.",
       "4 warning: The licence URL is not CC BY 3.0's (https://creativecommons.org/licenses/by/3.0/legalcode).",
@@ -159,7 +159,7 @@ describe("licenceProblems", () => {
     expect(messages("comment hi\n")).toEqual(["- error: No licence is given."]);
     expect(messages("license unknown\nlicense WTFPL\nlicense cc0\n")).toEqual([
       "1 warning: The licence is not known (unknown): the image may not be free to use.",
-      "2 warning: cfedit does not know the licence “WTFPL”.",
+      "2 warning: CF Creator does not know the licence “WTFPL”.",
       "3 warning: There is no licence URL (https://creativecommons.org/publicdomain/zero/1.0/).",
     ]);
   });

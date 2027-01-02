@@ -1,4 +1,4 @@
-//! cfsync against a running cfedit (single-user): writes, keeps others'
+//! cfsync against a running Crossfire Creator (single-user): writes, keeps others'
 //! and locally changed files, deletes, runs hooks and reports.
 
 use cfsync::{Agent, Config, Hook};
@@ -47,8 +47,8 @@ async fn syncs_a_profile_into_a_server_s_directories() {
         dir.path().join("data").display().to_string(),
         repo.display().to_string()
     );
-    let config = cfedit_server::config::Config::from_toml(&toml).unwrap();
-    let app = cfedit_server::app(&config).await.unwrap();
+    let config = crossfire_creator_server::config::Config::from_toml(&toml).unwrap();
+    let app = crossfire_creator_server::app(&config).await.unwrap();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let server = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, app).await });
@@ -153,7 +153,7 @@ async fn syncs_a_profile_into_a_server_s_directories() {
         "edited here"
     );
 
-    // cfedit shows what the agent did.
+    // Crossfire Creator shows what the agent did.
     let p: serde_json::Value = http
         .get(api(&format!("/sync/profiles/{profile}")))
         .send()

@@ -1,11 +1,11 @@
-// Starts cfedit for the end-to-end tests: builds throw-away git
+// Starts Crossfire Creator for the end-to-end tests: builds throw-away git
 // repositories of maps and arches, the web client and the server, then runs
 // two servers on the same repositories: one in single-user mode on
 // E2E_PORT (default 8790), and one with accounts on the next port, at
 // http://localhost (passkeys need a host name), which can also sign in with
 // a fake OpenID Connect provider and a fake GitHub on the port after that
 // (e2e/fake-oidc.mjs). A third, with accounts and the fake GitHub, sits
-// behind a proxy that serves it at http://localhost:<E2E_PORT + 3>/cfedit/
+// behind a proxy that serves it at http://localhost:<E2E_PORT + 3>/crossfire-creator/
 // and strips that path, as nginx does in production.
 // The second one's setup link
 // for the first administrator is written to `setupFile` (see
@@ -28,8 +28,8 @@ const multiPort = String(Number(port) + 1);
 const oidcPort = Number(port) + 2;
 const proxyPort = Number(port) + 3;
 const subPathPort = Number(port) + 4;
-const setupFile = join(tmpdir(), `cfedit-e2e-${port}.setup`);
-const dir = mkdtempSync(join(tmpdir(), "cfedit-e2e-"));
+const setupFile = join(tmpdir(), `crossfire-creator-e2e-${port}.setup`);
+const dir = mkdtempSync(join(tmpdir(), "crossfire-creator-e2e-"));
 
 function git(repo, ...args) {
   execFileSync(
@@ -385,7 +385,7 @@ const multiConfig = config(
 const subPathConfig = config(
   "subpath",
   subPathPort,
-  [`public_url = ${toml(`http://localhost:${proxyPort}/cfedit`)}`],
+  [`public_url = ${toml(`http://localhost:${proxyPort}/crossfire-creator`)}`],
   [
     "[[oidc]]",
     'id = "github"',
@@ -400,15 +400,15 @@ const subPathConfig = config(
 );
 
 /**
- * The proxy in front of the third server: /cfedit/… goes to it without
- * /cfedit, /cfedit is sent on to /cfedit/, and nothing else is there.
+ * The proxy in front of the third server: /crossfire-creator/… goes to it without
+ * /crossfire-creator, /crossfire-creator is sent on to /crossfire-creator/, and nothing else is there.
  */
 const proxy = createServer((req, res) => {
-  if (req.url === "/cfedit") {
-    res.writeHead(301, { location: "/cfedit/" });
+  if (req.url === "/crossfire-creator") {
+    res.writeHead(301, { location: "/crossfire-creator/" });
     return res.end();
   }
-  if (!req.url.startsWith("/cfedit/")) {
+  if (!req.url.startsWith("/crossfire-creator/")) {
     res.writeHead(404);
     return res.end();
   }
@@ -417,7 +417,7 @@ const proxy = createServer((req, res) => {
       host: "127.0.0.1",
       port: subPathPort,
       method: req.method,
-      path: req.url.slice("/cfedit".length),
+      path: req.url.slice("/crossfire-creator".length),
       headers: req.headers,
     },
     (up) => {
@@ -435,12 +435,12 @@ const proxy = createServer((req, res) => {
 // The client and server under test are the ones in this checkout.
 if (!process.env.E2E_SKIP_BUILD) {
   execFileSync("npm", ["run", "build"], { cwd: web, stdio: "inherit" });
-  execFileSync("cargo", ["build", "-p", "cfedit-server"], {
+  execFileSync("cargo", ["build", "-p", "crossfire-creator-server"], {
     cwd: root,
     stdio: "inherit",
   });
 }
-const bin = join(root, "target", "debug", "cfedit-server");
+const bin = join(root, "target", "debug", "crossfire-creator-server");
 rmSync(setupFile, { force: true });
 const servers = [];
 const stop = () => {

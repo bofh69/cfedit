@@ -9,7 +9,7 @@
 //! line terminator, and lines the parser does not understand (comments,
 //! blank lines, stray text) are kept as raw lines. Serialising an unchanged
 //! [`Document`] therefore gives back the exact input, which is what lets
-//! cfedit commit small, reviewable diffs.
+//! Crossfire Creator commit small, reviewable diffs.
 
 pub mod anim;
 pub mod check;

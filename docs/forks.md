@@ -1,6 +1,6 @@
 # Keeping the GitHub forks in step
 
-The Crossfire maps and arch live on SourceForge. cfedit's CI and `scripts/run-local.sh --clone` use two GitHub forks of them instead, [bofh69/crossfire-maps](https://github.com/bofh69/crossfire-maps) and [bofh69/crossfire-arch](https://github.com/bofh69/crossfire-arch). The workflow [`.github/workflows/sync-forks.yml`](../.github/workflows/sync-forks.yml) keeps the forks up to date with SourceForge. It is only needed by whoever maintains such forks; running cfedit does not depend on it. A server can track the forks (as [Installing on a server](install.md) does) or SourceForge directly.
+The Crossfire maps and arch live on SourceForge. Crossfire Creator's CI and `scripts/run-local.sh --clone` use two GitHub forks of them instead, [bofh69/crossfire-maps](https://github.com/bofh69/crossfire-maps) and [bofh69/crossfire-arch](https://github.com/bofh69/crossfire-arch). The workflow [`.github/workflows/sync-forks.yml`](../.github/workflows/sync-forks.yml) keeps the forks up to date with SourceForge. It is only needed by whoever maintains such forks; running Crossfire Creator does not depend on it. A server can track the forks (as [Installing on a server](install.md) does) or SourceForge directly.
 
 ## What it does
 
@@ -12,7 +12,7 @@ It runs every day at 04:17 UTC, and on request (see below). For each fork, in a 
 
 A branch whose history no longer follows on, because SourceForge rewrote it or because a commit was made only in the fork, is rejected by the push, and the run fails instead of overwriting it. Nothing is merged or resolved: fix the fork by hand (for a commit made only in the fork, move it elsewhere or reset the branch), and the next run picks up. A run also fails if the deploy key secret is not set, SourceForge cannot be reached, or the key cannot push.
 
-Commits made by cfedit itself (`push = true` in the repository's settings in `cfedit.toml`) go to whatever remote the server's clone has. If that is the fork, a branch cfedit has pushed to no longer follows SourceForge and the sync of that branch fails until the fork is brought back in line; point `push` at a repository that is not synced, or leave it off for repositories whose `origin` is a synced fork.
+Commits made by Crossfire Creator itself (`push = true` in the repository's settings in `crossfire-creator.toml`) go to whatever remote the server's clone has. If that is the fork, a branch Crossfire Creator has pushed to no longer follows SourceForge and the sync of that branch fails until the fork is brought back in line; point `push` at a repository that is not synced, or leave it off for repositories whose `origin` is a synced fork.
 
 ## Setting it up
 

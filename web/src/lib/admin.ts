@@ -11,7 +11,7 @@ import {
   type Permission,
 } from "./session.svelte";
 
-const BASE = "api/v1"; // relative: cfedit may be served under a path
+const BASE = "api/v1"; // relative: CF Creator may be served under a path
 
 function send(method: string, body?: unknown): RequestInit {
   return body === undefined

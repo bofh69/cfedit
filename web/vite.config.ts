@@ -3,10 +3,10 @@ import { configDefaults } from "vitest/config";
 import { defineConfig } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 
-// During development the API is served by cfedit-server.
+// During development the API is served by crossfire-creator-server.
 export default defineConfig({
   // Relative asset URLs, so the built client works under any path (such as
-  // https://example.org/cfedit/ behind a proxy). The client's API URLs are
+  // https://example.org/crossfire-creator/ behind a proxy). The client's API URLs are
   // relative too.
   base: "./",
   plugins: [svelte()],
@@ -19,7 +19,7 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      "/api": process.env.CFEDIT_API ?? "http://127.0.0.1:8080",
+      "/api": process.env.CROSSFIRE_CREATOR_API ?? "http://127.0.0.1:8080",
     },
   },
 });

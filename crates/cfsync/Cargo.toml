@@ -1,6 +1,6 @@
 [package]
 name = "cfsync"
-description = "Keeps a Crossfire server's files in step with a cfedit sync profile"
+description = "Keeps a Crossfire server's files in step with a Crossfire Creator sync profile"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -18,7 +18,7 @@ hostname = "0.4"
 
 [dev-dependencies]
 axum = "0.8.9"
-cfedit-server = { path = "../cfedit-server" }
+crossfire-creator-server = { path = "../crossfire-creator-server" }
 tempfile = "3.27.0"
 reqwest = { version = "0.12", default-features = false, features = ["json"] }
 serde_json = "1.0.154"

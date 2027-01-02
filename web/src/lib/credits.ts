@@ -1,4 +1,4 @@
-// Who and what cfedit is built on, for the About dialog. Each entry
+// Who and what Crossfire Creator is built on, for the About dialog. Each entry
 // names the packages it stands for, so a test can check that every
 // direct dependency of the web app and the Rust crates is credited.
 
@@ -7,7 +7,7 @@ export interface Credit {
   url: string;
   /** The licence, as an SPDX expression or in words. */
   licence?: string;
-  /** What cfedit uses it for. */
+  /** What Crossfire Creator uses it for. */
   what: string;
   /** The npm packages or Rust crates it stands for. */
   packages?: string[];
@@ -135,7 +135,7 @@ export const CREDITS: CreditGroup[] = [
         name: "reqwest and rustls",
         url: "https://github.com/seanmonstar/reqwest",
         licence: "MIT OR Apache-2.0",
-        what: "talking to sign-in providers, and cfsync to cfedit servers",
+        what: "talking to sign-in providers, and cfsync to CF Creator servers",
         packages: ["reqwest", "rustls-pki-types"],
       },
       {

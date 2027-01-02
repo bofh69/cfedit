@@ -498,7 +498,9 @@
       y1: aim.y + b[3],
     };
   });
-  let recent = $state<string[]>(loadStringList("cfedit.recentArches"));
+  let recent = $state<string[]>(
+    loadStringList("crossfire-creator.recentArches"),
+  );
   /** A state to go back to: the map and the content types painted on it. */
   interface MapStep {
     /** What the edit did, as the history panel lists it. */
@@ -1152,7 +1154,7 @@
     prefabTurns = [];
     lastRoll = null;
     recent = [a, ...recent.filter((r) => r !== a)].slice(0, 16);
-    saveStringList("cfedit.recentArches", recent);
+    saveStringList("crossfire-creator.recentArches", recent);
     if (tool === "pick" || tool === "select" || tool === "erase")
       tool = "paint";
   }
@@ -1925,7 +1927,7 @@
   }
 
   // ── Inventories ───────────────────────────────────────────────────
-  const SLOT_TYPE = "application/x-cfedit-slot";
+  const SLOT_TYPE = "application/x-crossfire-creator-slot";
 
   function dragStart(e: DragEvent, slot: Slot) {
     if (!e.dataTransfer) return;

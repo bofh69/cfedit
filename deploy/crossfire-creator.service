@@ -1,0 +1,65 @@
+# systemd unit for crossfire-creator-server. Install as /etc/systemd/system/crossfire-creator.service
+# (see docs/install.md), then:
+#   systemctl daemon-reload && systemctl enable --now crossfire-creator
+#
+# Layout:
+#   /opt/crossfire-creator/bin/crossfire-creator-server   the server   (root-owned, read-only)
+#   /opt/crossfire-creator/web                 the client   (root-owned, read-only)
+#   /etc/crossfire-creator/crossfire-creator.toml         the config   (root:crossfire-creator 0640)
+#   /etc/crossfire-creator/crossfire-creator.env          the secrets  (root:crossfire-creator 0640)
+#   /srv/crossfire-creator                     the crossfire-creator user's home: its git clones
+#                                   (repos/) and data (data/), the only
+#                                   place it may write
+[Unit]
+Description=Crossfire Creator, a web editor for Crossfire maps and arches
+Documentation=https://github.com/bofh69/crossfire-creator
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+User=crossfire-creator
+Group=crossfire-creator
+WorkingDirectory=/srv/crossfire-creator
+Environment=HOME=/srv/crossfire-creator
+# Secrets (the GitHub client secret, webhook secrets, later a push token)
+# are read from here, never from the config or the repository.
+EnvironmentFile=/etc/crossfire-creator/crossfire-creator.env
+ExecStart=/opt/crossfire-creator/bin/crossfire-creator-server /etc/crossfire-creator/crossfire-creator.toml
+Restart=on-failure
+RestartSec=5s
+UMask=0027
+
+# Hardening: Crossfire Creator needs the network (it listens on localhost and fetches
+# from git hosts and the sign-in provider), git and python3, and to write
+# under /srv/crossfire-creator; nothing else.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+ProtectSystem=strict
+ReadWritePaths=/srv/crossfire-creator
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

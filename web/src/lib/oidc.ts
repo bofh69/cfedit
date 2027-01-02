@@ -7,8 +7,8 @@
 import { request } from "./api";
 import { apiFetch } from "./session.svelte";
 
-const BASE = "api/v1"; // relative: cfedit may be served under a path
-const RETURN_KEY = "cfedit-oidc-return";
+const BASE = "api/v1"; // relative: CF Creator may be served under a path
+const RETURN_KEY = "crossfire-creator-oidc-return";
 
 export interface Provider {
   id: string;

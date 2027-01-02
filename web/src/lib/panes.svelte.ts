@@ -38,13 +38,16 @@ class Panes {
   /** The tab chosen in each pane, by name. */
   chosen = $state<Record<TabbedSide, string>>({
     // The tile's objects, until another tab is chosen.
-    right: loadString("cfedit.pane.right.tab") ?? "tile",
-    bottom: loadString("cfedit.pane.bottom.tab") ?? "",
+    right: loadString("crossfire-creator.pane.right.tab") ?? "tile",
+    bottom: loadString("crossfire-creator.pane.bottom.tab") ?? "",
   });
   /** Shrunk to the grip. */
   collapsed = $state<Record<Side, boolean>>(
     Object.fromEntries(
-      SIDES.map((s) => [s, loadString(`cfedit.pane.${s}.collapsed`) === "1"]),
+      SIDES.map((s) => [
+        s,
+        loadString(`crossfire-creator.pane.${s}.collapsed`) === "1",
+      ]),
     ) as Record<Side, boolean>,
   );
   /** Where each pane's tabs put their content. */
@@ -79,7 +82,7 @@ class Panes {
 
   choose(side: TabbedSide, id: string) {
     this.chosen[side] = id;
-    saveString(`cfedit.pane.${side}.tab`, id);
+    saveString(`crossfire-creator.pane.${side}.tab`, id);
   }
 
   /** Chooses the tab and opens its pane, such as for Ctrl+F. */
@@ -90,7 +93,7 @@ class Panes {
 
   setCollapsed(side: Side, value: boolean) {
     this.collapsed[side] = value;
-    saveString(`cfedit.pane.${side}.collapsed`, value ? "1" : "0");
+    saveString(`crossfire-creator.pane.${side}.collapsed`, value ? "1" : "0");
   }
 }
 

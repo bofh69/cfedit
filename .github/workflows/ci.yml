@@ -102,7 +102,7 @@ jobs:
           mkdir sbom
           cargo cyclonedx --format json
           find crates -name '*.cdx.json' -exec mv {} sbom/ \;
-          (cd web && npm sbom --sbom-format cyclonedx) > sbom/cfedit-web.cdx.json
+          (cd web && npm sbom --sbom-format cyclonedx) > sbom/crossfire-creator-web.cdx.json
           ls -l sbom
       - uses: actions/upload-artifact@v7
         with:

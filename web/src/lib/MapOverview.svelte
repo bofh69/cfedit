@@ -35,12 +35,12 @@
   ];
   let tab = $state<Tab>(
     loadChoice(
-      "cfedit.overview",
+      "crossfire-creator.overview",
       TABS.map(([k]) => k),
       "connections",
     ),
   );
-  $effect(() => saveString("cfedit.overview", tab));
+  $effect(() => saveString("crossfire-creator.overview", tab));
 
   const wires = $derived(connections(map, index));
   const exitList = $derived(exits(map, index, path));

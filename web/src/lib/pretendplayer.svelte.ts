@@ -5,7 +5,7 @@
 import { loadString, saveString } from "./storage";
 import { newPlayer, type PretendPlayer } from "./talk";
 
-const KEY = "cfedit.pretendPlayer";
+const KEY = "crossfire-creator.pretendPlayer";
 
 function load(): PretendPlayer {
   try {

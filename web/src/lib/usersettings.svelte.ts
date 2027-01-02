@@ -7,7 +7,7 @@ import { CHECKS } from "./checks";
 import { readKeymap, type Keymap } from "./keymap";
 import { apiFetch, session } from "./session.svelte";
 
-const BASE = "api/v1"; // relative: cfedit may be served under a path
+const BASE = "api/v1"; // relative: CF Creator may be served under a path
 
 let values = $state.raw<Record<string, unknown>>({});
 /** Whose settings `values` are, or are being fetched for. */

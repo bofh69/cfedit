@@ -49,11 +49,13 @@
 
   const TABS = ["arches", "groups", "prefabs", "palettes", "types"] as const;
   type Tab = (typeof TABS)[number];
-  let tab = $state<Tab>(loadChoice("cfedit.brushTab", TABS, "arches"));
+  let tab = $state<Tab>(
+    loadChoice("crossfire-creator.brushTab", TABS, "arches"),
+  );
   let query = $state("");
   let editing = $state<Editing | null>(null);
 
-  $effect(() => saveString("cfedit.brushTab", tab));
+  $effect(() => saveString("crossfire-creator.brushTab", tab));
 
   const builtins = $derived(index ? builtinShapes(index) : []);
 
@@ -69,8 +71,8 @@
       .catch((e: Error) => (pickmapError = e.message));
   });
   /** The palette shown: `obj:<id>` for a saved one, `pick:<name>` for a pickmap. */
-  let paletteKey = $state(loadString("cfedit.palette") ?? "");
-  $effect(() => saveString("cfedit.palette", paletteKey));
+  let paletteKey = $state(loadString("crossfire-creator.palette") ?? "");
+  $effect(() => saveString("crossfire-creator.palette", paletteKey));
   let removing = $state(false);
   let busy = $state(false);
   let paletteError = $state<string | null>(null);

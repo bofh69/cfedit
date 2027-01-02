@@ -54,7 +54,7 @@ function titleOf(r: TabRoute): string {
       : `Request ${r.id}`;
 }
 
-const STORE = "cfedit.tabs";
+const STORE = "crossfire-creator.tabs";
 
 class Tabs {
   list = $state<Tab[]>([]);

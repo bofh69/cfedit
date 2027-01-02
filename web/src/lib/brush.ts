@@ -66,7 +66,7 @@ export interface PaletteEdit {
 }
 
 /** The drag-and-drop type of a brush (its JSON), to drop on a palette. */
-export const BRUSH_TYPE = "application/x-cfedit-brush";
+export const BRUSH_TYPE = "application/x-crossfire-creator-brush";
 
 /**
  * A brush that draws `o`: its arch when it is plain, or a preset of it

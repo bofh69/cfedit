@@ -433,7 +433,7 @@ export function licenceProblems(
     if (!FIELD.has(x.key))
       warn(
         x.line,
-        `cfedit does not know the field “${x.key}”; CRE shows it as it is.`,
+        `CF Creator does not know the field “${x.key}”; CRE shows it as it is.`,
       );
     else if (!x.value.trim())
       warn(x.line, `${FIELD.get(x.key)!.label} is empty.`);
@@ -444,7 +444,7 @@ export function licenceProblems(
     if (!v) continue;
     const known = findLicence(v);
     if (!known) {
-      warn(lic.line, `cfedit does not know the licence “${v}”.`);
+      warn(lic.line, `CF Creator does not know the licence “${v}”.`);
       continue;
     }
     if (v !== known.id)

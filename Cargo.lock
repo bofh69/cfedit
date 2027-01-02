@@ -395,45 +395,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cfedit-server"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "argon2",
- "axum",
- "base64 0.23.1",
- "cf-formats",
- "flate2",
- "getrandom 0.4.4",
- "hmac",
- "http-body-util",
- "jsonwebtoken",
- "lettre",
- "p256",
- "reqwest",
- "rustls-pki-types",
- "serde",
- "serde_cbor_2",
- "serde_json",
- "sha1",
- "sha2",
- "sqlx",
- "tar",
- "tempfile",
- "tokio",
- "tokio-rustls",
- "tokio-util",
- "toml",
- "tower",
- "tower-http 0.7.1",
- "tracing",
- "tracing-subscriber",
- "url",
- "uuid",
- "webauthn-rs",
-]
-
-[[package]]
 name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -450,7 +411,7 @@ name = "cfsync"
 version = "0.1.0"
 dependencies = [
  "axum",
- "cfedit-server",
+ "crossfire-creator-server",
  "hostname",
  "reqwest",
  "serde",
@@ -595,6 +556,45 @@ name = "crossbeam-utils"
 version = "0.8.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
+
+[[package]]
+name = "crossfire-creator-server"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "argon2",
+ "axum",
+ "base64 0.23.1",
+ "cf-formats",
+ "flate2",
+ "getrandom 0.4.4",
+ "hmac",
+ "http-body-util",
+ "jsonwebtoken",
+ "lettre",
+ "p256",
+ "reqwest",
+ "rustls-pki-types",
+ "serde",
+ "serde_cbor_2",
+ "serde_json",
+ "sha1",
+ "sha2",
+ "sqlx",
+ "tar",
+ "tempfile",
+ "tokio",
+ "tokio-rustls",
+ "tokio-util",
+ "toml",
+ "tower",
+ "tower-http 0.7.1",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "uuid",
+ "webauthn-rs",
+]
 
 [[package]]
 name = "crunchy"

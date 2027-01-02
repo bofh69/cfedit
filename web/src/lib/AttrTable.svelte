@@ -81,8 +81,12 @@
     const own = new Set(object.view.attrs.map(([k]) => k.toLowerCase()));
     return (inherited ?? []).filter(([k]) => !own.has(k.toLowerCase()));
   });
-  let showInherited = $state(loadString("cfedit.rawInherited") === "1");
-  $effect(() => saveString("cfedit.rawInherited", showInherited ? "1" : "0"));
+  let showInherited = $state(
+    loadString("crossfire-creator.rawInherited") === "1",
+  );
+  $effect(() =>
+    saveString("crossfire-creator.rawInherited", showInherited ? "1" : "0"),
+  );
 
   let newKey = $state("");
   let newValue = $state("");

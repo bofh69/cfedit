@@ -1,6 +1,6 @@
 # Syncing to your own server
 
-`cfsync` (`crates/cfsync`) keeps a Crossfire server's files in step with what you have in cfedit. Under "Sync" in the account bar, make a sync profile: the files to sync (path patterns, e.g. `maps/**` and `arch/**`, within what you may read), the copies and open requests to lay over git, in order (each puts its files at their paths; a copy committed or a request closed adds nothing more), and, if you like, a commit or tag pinned per repository (the others follow their branch). Without a server to sync, "Download its files" gives the profile's files in a `.tar.gz`, at their paths in cfedit (`maps/…`, `arch/…`). The dialog shows how the agent stands: in sync or behind, where, when, and the conflicts and errors it reported.
+`cfsync` (`crates/cfsync`) keeps a Crossfire server's files in step with what you have in Crossfire Creator. Under "Sync" in the account bar, make a sync profile: the files to sync (path patterns, e.g. `maps/**` and `arch/**`, within what you may read), the copies and open requests to lay over git, in order (each puts its files at their paths; a copy committed or a request closed adds nothing more), and, if you like, a commit or tag pinned per repository (the others follow their branch). Without a server to sync, "Download its files" gives the profile's files in a `.tar.gz`, at their paths in Crossfire Creator (`maps/…`, `arch/…`). The dialog shows how the agent stands: in sync or behind, where, when, and the conflicts and errors it reported.
 
 On a copy's page, "Push to your test server" under "Test server" lays the copy over git in one of your sync profiles (or makes one, "Test server", if you have none), and shows how its agent stands; each version you save then goes there by itself, until you take it off.
 
@@ -9,7 +9,7 @@ On an open review request's page, "Try it" does the same with the request, so a 
 On the Crossfire server's host, with an API token for the profile ("Make a token for it" under "Set up cfsync" in the dialog; it may only read that profile's files and report how the server stands, and it goes when the profile does):
 
 ```bash
-CFSYNC_TOKEN=cfe_… cfsync --config /etc/cfsync/cfsync.toml init --server https://cfedit.example.org --profile 1 --datadir /usr/share/crossfire --confdir /etc/crossfire --state-dir /var/lib/cfsync
+CFSYNC_TOKEN=cfc_… cfsync --config /etc/cfsync/cfsync.toml init --server https://creator.example.org --profile 1 --datadir /usr/share/crossfire --confdir /etc/crossfire --state-dir /var/lib/cfsync
 ```
 
 ```bash

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Lists the direct dependencies of cfedit's Rust crates and web app, with
+// Lists the direct dependencies of Crossfire Creator's Rust crates and web app, with
 // their licences (not their versions), one per line, so that CI can tell
 // when one is added, removed or changes its licence: then the credits in
 // the About dialog (web/src/lib/credits.ts) may need updating.

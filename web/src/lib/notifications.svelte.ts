@@ -1,5 +1,5 @@
 // Notifications of what happens to review requests, announcements from
-// administrators and news about cfedit: the API, and the
+// administrators and news about Crossfire Creator: the API, and the
 // latest list, read when someone signs in, every minute, when the window
 // comes to the front, and after anything that may change it.
 
@@ -81,7 +81,7 @@ export function whatHappened(n: Notification): string {
     case "announcement":
       return `Announcement from ${n.actor}`;
     case "news":
-      return "News about cfedit";
+      return "News about CF Creator";
     default:
       return `${n.actor} commented on ${t}`;
   }

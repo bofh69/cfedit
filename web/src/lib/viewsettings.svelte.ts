@@ -46,66 +46,88 @@ export interface ViewSettings {
 export type ViewKind = "view" | "edit";
 
 function create(kind: ViewKind): ViewSettings {
-  const depth = load(`cfedit.${kind}.neighbours`);
-  const smoothing = load(`cfedit.${kind}.smoothing`);
-  const minimap = load(`cfedit.${kind}.minimap`);
-  const at = /^(\d+),(\d+)$/.exec(load(`cfedit.${kind}.minimapAt`) ?? "");
-  const hidden = (load(`cfedit.${kind}.hidden`) ?? "")
+  const depth = load(`crossfire-creator.${kind}.neighbours`);
+  const smoothing = load(`crossfire-creator.${kind}.smoothing`);
+  const minimap = load(`crossfire-creator.${kind}.minimap`);
+  const at = /^(\d+),(\d+)$/.exec(
+    load(`crossfire-creator.${kind}.minimapAt`) ?? "",
+  );
+  const hidden = (load(`crossfire-creator.${kind}.hidden`) ?? "")
     .split(",")
     .filter((l): l is Layer => (LAYERS as readonly string[]).includes(l));
   const state = $state<ViewSettings>({
     zoom: 32,
     smoothing: smoothing === null ? true : smoothing === "1",
-    animate: load(`cfedit.${kind}.animate`) === "1",
-    showExits: load(`cfedit.${kind}.showExits`) === "1",
-    grid: load(`cfedit.${kind}.grid`) === "1",
-    showLight: load(`cfedit.${kind}.showLight`) === "1",
-    showMovement: load(`cfedit.${kind}.showMovement`) === "1",
-    movementSelected: load(`cfedit.${kind}.movementSelected`) === "1",
+    animate: load(`crossfire-creator.${kind}.animate`) === "1",
+    showExits: load(`crossfire-creator.${kind}.showExits`) === "1",
+    grid: load(`crossfire-creator.${kind}.grid`) === "1",
+    showLight: load(`crossfire-creator.${kind}.showLight`) === "1",
+    showMovement: load(`crossfire-creator.${kind}.showMovement`) === "1",
+    movementSelected:
+      load(`crossfire-creator.${kind}.movementSelected`) === "1",
     depth: depth !== null && /^\d+$/.test(depth) ? Number(depth) : 8,
     minimap: minimap === null ? true : minimap === "1",
     minimapAt: at
       ? { right: Number(at[1]), bottom: Number(at[2]) }
       : { right: 8, bottom: 8 },
     hidden,
-    showInvisible: load(`cfedit.${kind}.showInvisible`) !== "0",
-    showChanges: load(`cfedit.${kind}.showChanges`) === "1",
+    showInvisible: load(`crossfire-creator.${kind}.showInvisible`) !== "0",
+    showChanges: load(`crossfire-creator.${kind}.showChanges`) === "1",
   });
   $effect.root(() => {
     $effect(() =>
-      save(`cfedit.${kind}.showExits`, state.showExits ? "1" : "0"),
-    );
-    $effect(() => save(`cfedit.${kind}.grid`, state.grid ? "1" : "0"));
-    $effect(() =>
-      save(`cfedit.${kind}.showLight`, state.showLight ? "1" : "0"),
+      save(`crossfire-creator.${kind}.showExits`, state.showExits ? "1" : "0"),
     );
     $effect(() =>
-      save(`cfedit.${kind}.showMovement`, state.showMovement ? "1" : "0"),
+      save(`crossfire-creator.${kind}.grid`, state.grid ? "1" : "0"),
+    );
+    $effect(() =>
+      save(`crossfire-creator.${kind}.showLight`, state.showLight ? "1" : "0"),
     );
     $effect(() =>
       save(
-        `cfedit.${kind}.movementSelected`,
+        `crossfire-creator.${kind}.showMovement`,
+        state.showMovement ? "1" : "0",
+      ),
+    );
+    $effect(() =>
+      save(
+        `crossfire-creator.${kind}.movementSelected`,
         state.movementSelected ? "1" : "0",
       ),
     );
     $effect(() =>
-      save(`cfedit.${kind}.smoothing`, state.smoothing ? "1" : "0"),
+      save(`crossfire-creator.${kind}.smoothing`, state.smoothing ? "1" : "0"),
     );
-    $effect(() => save(`cfedit.${kind}.minimap`, state.minimap ? "1" : "0"));
-    $effect(() => save(`cfedit.${kind}.animate`, state.animate ? "1" : "0"));
+    $effect(() =>
+      save(`crossfire-creator.${kind}.minimap`, state.minimap ? "1" : "0"),
+    );
+    $effect(() =>
+      save(`crossfire-creator.${kind}.animate`, state.animate ? "1" : "0"),
+    );
     $effect(() =>
       save(
-        `cfedit.${kind}.minimapAt`,
+        `crossfire-creator.${kind}.minimapAt`,
         `${Math.round(state.minimapAt.right)},${Math.round(state.minimapAt.bottom)}`,
       ),
     );
-    $effect(() => save(`cfedit.${kind}.neighbours`, String(state.depth)));
-    $effect(() => save(`cfedit.${kind}.hidden`, state.hidden.join(",")));
     $effect(() =>
-      save(`cfedit.${kind}.showInvisible`, state.showInvisible ? "1" : "0"),
+      save(`crossfire-creator.${kind}.neighbours`, String(state.depth)),
     );
     $effect(() =>
-      save(`cfedit.${kind}.showChanges`, state.showChanges ? "1" : "0"),
+      save(`crossfire-creator.${kind}.hidden`, state.hidden.join(",")),
+    );
+    $effect(() =>
+      save(
+        `crossfire-creator.${kind}.showInvisible`,
+        state.showInvisible ? "1" : "0",
+      ),
+    );
+    $effect(() =>
+      save(
+        `crossfire-creator.${kind}.showChanges`,
+        state.showChanges ? "1" : "0",
+      ),
     );
   });
   return state;

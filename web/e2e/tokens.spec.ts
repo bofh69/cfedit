@@ -32,7 +32,7 @@ test("a token is made, used and revoked", async ({ page }) => {
   await dialog.getByRole("button", { name: "Make the token" }).click();
 
   const shown = dialog.locator("#new-token");
-  await expect(shown).toHaveValue(/^cfe_[0-9a-f]{64}$/);
+  await expect(shown).toHaveValue(/^cfc_[0-9a-f]{64}$/);
   const token = await shown.inputValue();
   await expect(dialog.getByText("maps/test/**: read, edit")).toBeVisible();
 
@@ -71,7 +71,7 @@ test("an administrator makes a token for Prometheus metrics", async ({
   await dialog.getByLabel("For").selectOption("metrics");
   await dialog.getByRole("button", { name: "Make the token" }).click();
   const shown = dialog.locator("#new-token");
-  await expect(shown).toHaveValue(/^cfe_[0-9a-f]{64}$/);
+  await expect(shown).toHaveValue(/^cfc_[0-9a-f]{64}$/);
   const token = await shown.inputValue();
   await expect(
     dialog.getByText("Prometheus metrics only").first(),

@@ -2,7 +2,7 @@
   // The right of the menu bar: notifications (and how many are unread),
   // the signed-in user's name, and a menu of administration, a password
   // change, passkeys, linked accounts, API tokens, the git name and e-mail
-  // for commits, signing out, the introduction again, and what cfedit is
+  // for commits, signing out, the introduction again, and what Crossfire Creator is
   // built on (About).
   import { onMount, tick } from "svelte";
   import AboutDialog from "./AboutDialog.svelte";
@@ -107,7 +107,7 @@
       run: () => sync?.open(),
     };
     const aboutIt = {
-      label: "About cfedit",
+      label: "About CF Creator",
       group,
       run: () => about?.open(),
     };
@@ -266,7 +266,7 @@
             </button>
           {/if}
           <button onclick={() => tour.start()}>Introduction</button>
-          <button onclick={() => about?.open()}>About cfedit</button>
+          <button onclick={() => about?.open()}>About CF Creator</button>
           {#if !me.single_user}
             <button onclick={signOut}>Sign out</button>
           {/if}

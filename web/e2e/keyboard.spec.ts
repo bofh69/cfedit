@@ -13,7 +13,7 @@ async function press(page: Page, key: string, n = 1) {
 /** The whole text of the text editor (it shows only what is in view). */
 function editorText(box: Locator): Promise<string> {
   return box.evaluate((el) =>
-    (el as HTMLElement & { cfeditText: () => string }).cfeditText(),
+    (el as HTMLElement & { creatorText: () => string }).creatorText(),
   );
 }
 

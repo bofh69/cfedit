@@ -1,4 +1,4 @@
-//! `cfsync`: keeps a Crossfire server's files in step with a cfedit sync
+//! `cfsync`: keeps a Crossfire server's files in step with a Crossfire Creator sync
 //! profile.
 //!
 //! It reads the profile's manifest (every file's path, git blob id and
@@ -9,7 +9,7 @@
 //! it wrote itself, listed in its state file: someone else's file at a
 //! path is left alone and reported, and a file of its own changed there
 //! since is kept as `<file>.local-<time>` first. Then it runs the hooks
-//! whose patterns match what changed, and reports to cfedit.
+//! whose patterns match what changed, and reports to Crossfire Creator.
 
 use serde::{Deserialize, Serialize};
 use sha1::Digest as _;
@@ -23,9 +23,9 @@ const BATCH: u64 = 32 << 20;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Config {
-    /// cfedit's address, e.g. `https://cfedit.example.org`.
+    /// Crossfire Creator's address, e.g. `https://creator.example.org`.
     pub server: String,
-    /// An API token of the profile's owner; empty for a single-user cfedit.
+    /// An API token of the profile's owner; empty for a single-user Crossfire Creator.
     #[serde(default)]
     pub token: String,
     /// The sync profile's id.
@@ -35,7 +35,7 @@ pub struct Config {
     /// The name the agent reports itself by (default: the host name).
     #[serde(default)]
     pub agent: Option<String>,
-    /// Where each tree goes: a path prefix in cfedit (`maps`, `lib/help`)
+    /// Where each tree goes: a path prefix in Crossfire Creator (`maps`, `lib/help`)
     /// to a directory. The longest prefix wins; files under none are not
     /// synced.
     pub destinations: BTreeMap<String, PathBuf>,
@@ -46,7 +46,7 @@ pub struct Config {
 /// A command run after a sync that changed a file matching `paths`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct Hook {
-    /// Patterns of cfedit paths: `*` within a directory, `**` across.
+    /// Patterns of Crossfire Creator paths: `*` within a directory, `**` across.
     pub paths: Vec<String>,
     /// Run by `sh -c` (`cmd /C` on Windows), with `CFSYNC_CHANGED` (the
     /// changed paths, one per line), `CFSYNC_CHANGED_FILE` (a file of
@@ -90,7 +90,7 @@ impl Config {
         toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
     }
 
-    /// Where a cfedit path goes, or `None` if it is not synced. Errors
+    /// Where a Crossfire Creator path goes, or `None` if it is not synced. Errors
     /// for a path that would leave its destination.
     pub fn target(&self, path: &str) -> Result<Option<PathBuf>, String> {
         let Some((prefix, dir)) = self
@@ -118,7 +118,7 @@ impl Config {
 #[derive(Debug, Default, Clone, Serialize)]
 pub struct Report {
     pub generation: i64,
-    /// cfedit paths written or deleted.
+    /// Crossfire Creator paths written or deleted.
     pub changed: Vec<String>,
     /// Files not written as asked, and why.
     pub conflicts: Vec<String>,
@@ -224,7 +224,10 @@ impl Agent {
     }
 
     async fn send(&self, r: reqwest::RequestBuilder) -> Result<reqwest::Response, String> {
-        let res = r.send().await.map_err(|e| format!("cfedit: {e}"))?;
+        let res = r
+            .send()
+            .await
+            .map_err(|e| format!("Crossfire Creator: {e}"))?;
         if res.status().is_success() {
             Ok(res)
         } else {
@@ -234,7 +237,7 @@ impl Agent {
                 .ok()
                 .and_then(|j| j["error"].as_str().map(str::to_string))
                 .unwrap_or(body);
-            Err(format!("cfedit: {status}: {why}"))
+            Err(format!("Crossfire Creator: {status}: {why}"))
         }
     }
 
@@ -271,7 +274,7 @@ impl Agent {
         let j: serde_json::Value = res.json().await.map_err(|e| e.to_string())?;
         j["generation"]
             .as_i64()
-            .ok_or_else(|| "cfedit: no generation".to_string())
+            .ok_or_else(|| "Crossfire Creator: no generation".to_string())
     }
 
     /// Fetches the blobs that are not in the cache.
@@ -307,21 +310,29 @@ impl Agent {
                     .timeout(Duration::from_secs(600)),
             )
             .await?;
-        let body = res.bytes().await.map_err(|e| format!("cfedit: {e}"))?;
+        let body = res
+            .bytes()
+            .await
+            .map_err(|e| format!("Crossfire Creator: {e}"))?;
         let mut rest = &body[..];
         for _ in ids {
             let nl = rest
                 .iter()
                 .position(|&b| b == b'\n')
-                .ok_or("cfedit: a short batch of files")?;
-            let header = std::str::from_utf8(&rest[..nl]).map_err(|_| "cfedit: a bad batch")?;
-            let (id, len) = header.split_once(' ').ok_or("cfedit: a bad batch")?;
-            let len: usize = len.parse().map_err(|_| "cfedit: a bad batch")?;
+                .ok_or("Crossfire Creator: a short batch of files")?;
+            let header =
+                std::str::from_utf8(&rest[..nl]).map_err(|_| "Crossfire Creator: a bad batch")?;
+            let (id, len) = header
+                .split_once(' ')
+                .ok_or("Crossfire Creator: a bad batch")?;
+            let len: usize = len.parse().map_err(|_| "Crossfire Creator: a bad batch")?;
             let bytes = rest
                 .get(nl + 1..nl + 1 + len)
-                .ok_or("cfedit: a short batch of files")?;
+                .ok_or("Crossfire Creator: a short batch of files")?;
             if !valid_id(id) || git_blob_id(bytes, id.len() == 64) != id {
-                return Err(format!("cfedit: the file {id} does not match its id"));
+                return Err(format!(
+                    "Crossfire Creator: the file {id} does not match its id"
+                ));
             }
             write_atomically(&self.cache(id), bytes).map_err(|e| format!("the cache: {e}"))?;
             rest = rest.get(nl + 2 + len..).unwrap_or(&[]);
@@ -330,8 +341,8 @@ impl Agent {
     }
 
     /// One sync: brings the destinations in step with the manifest, runs
-    /// the hooks, and reports to cfedit. Errors that stop it are returned
-    /// (and reported if cfedit can be reached).
+    /// the hooks, and reports to Crossfire Creator. Errors that stop it are returned
+    /// (and reported if Crossfire Creator can be reached).
     pub async fn sync_once(&self) -> Result<Report, String> {
         match self.sync().await {
             Ok(report) => {
@@ -383,7 +394,7 @@ impl Agent {
             .await?
             .json()
             .await
-            .map_err(|e| format!("cfedit: {e}"))?;
+            .map_err(|e| format!("Crossfire Creator: {e}"))?;
         let mut state = self.load_state()?;
         let mut report = Report {
             generation: manifest.generation,

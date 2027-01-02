@@ -2,7 +2,7 @@
 node_modules/
 /web/dist/
 *.local.toml
-/cfedit.toml
+/crossfire-creator.toml
 /data/
 /web/test-results/
 /web/playwright-report/

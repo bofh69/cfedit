@@ -373,9 +373,9 @@
 
   $effect(() => {
     if (!titleName || !tab.active()) return;
-    document.title = `cfedit - ${titleName}`;
+    document.title = `CF Creator - ${titleName}`;
     return () => {
-      document.title = "cfedit";
+      document.title = "CF Creator";
     };
   });
 

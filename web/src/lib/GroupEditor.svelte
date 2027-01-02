@@ -335,7 +335,7 @@
   );
 </script>
 
-<datalist id="cfedit-arch-names">
+<datalist id="crossfire-creator-arch-names">
   {#each archNames as a (a)}<option value={a}></option>{/each}
 </datalist>
 
@@ -388,7 +388,7 @@
               <td>
                 <input
                   bind:value={e.arch}
-                  list="cfedit-arch-names"
+                  list="crossfire-creator-arch-names"
                   aria-label="Arch"
                 />
               </td>
@@ -463,7 +463,7 @@
             {#if slotKind(p) === "arch"}
               <input
                 value={(p as string | null) ?? ""}
-                list="cfedit-arch-names"
+                list="crossfire-creator-arch-names"
                 aria-label={`${SLOT_NAMES[m]} arch`}
                 oninput={(e) =>
                   (shape.slots[m] = e.currentTarget.value || null)}
@@ -519,7 +519,7 @@
         {#if typeof shape.interior === "string"}
           <input
             value={shape.interior}
-            list="cfedit-arch-names"
+            list="crossfire-creator-arch-names"
             aria-label="Interior arch"
             oninput={(e) => (shape.interior = e.currentTarget.value)}
           />

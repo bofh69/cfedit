@@ -27,7 +27,7 @@
     children: Snippet;
   } = $props();
 
-  const key = $derived(`cfedit.pane.${side}.size`);
+  const key = $derived(`crossfire-creator.pane.${side}.size`);
   // Read once, as the pane is made.
   let size = $state(untrack(() => loadNumber(key, initial, min)));
   let dragging = $state(false);
